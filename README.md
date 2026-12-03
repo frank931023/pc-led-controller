@@ -157,8 +157,8 @@ python app.py
 │⚙ │   CPU 12%   │ HEALTH  Agent CPU Memory … Uptime  History ▸   │
 │  │ ● front 1 a │ PARKING  X 200 mm · Y 500 mm   Edit  Home&park │
 │  │             │ CONTROLS                                       │
-│  │             │ [X Axis] [Y Axis] [Z Axis] [Rotation]          │
-│  │             │ [Tilt] [LED Test]                              │
+│  │             │ [X Axis] [Y Axis] [Z Axis] [Rotation] [Cart]   │
+│  │             │ （按鈕依那台的車種，見下方 Controls）            │
 │  │ Home all    │ Custom command ................... [Send]      │
 │● │ Test all    │ 指令紀錄（最近 30 筆，最新在上）                │
 └──┴─────────────┴───────────────────────────────────────────────┘
@@ -173,23 +173,23 @@ python app.py
 | 面板標題 | 點大標題直接改名（Enter 或點旁邊儲存、Esc 取消、清空 = 恢復原名）；下方小字是正式名稱、位址、Pi 程式版本 |
 | Health | 目前的 CPU／記憶體／磁碟／溫度；**History** 開歷史圖表，見 [Pi 健康監控](#pi-健康監控beszel) |
 | Parking | 這台的停車位置；**Edit** 設定、**Home & park** 只對這台執行歸位 + 停車 |
-| Controls | X/Y/Z 軸 Calibrate／Home／Position／Move、Rotation、Tilt、LED Test；Move 欄位按 Enter 即送出。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致 |
+| Controls | 依那台的車種（inventory 的 `cart`）：滑軌 Calibrate／Home／Position、**Move to**（`SXMA,<mm>`）與 **Move by**（`SXMR,<mm>`）、Rotation（`RM`）、Camera lift 的升降（`ESP`，82–182 cm）與左右攝影機（`SXML` / `SXMR`）、Dixie 的上下（`RT` / `RB`）、Table 的打開／收起（`TO`，725–775 mm／`TF`）。輸入欄按 Enter 即送出，超出韌體範圍的值不會送出。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致 |
 | Custom command | 按鈕清單以外的韌體指令（例如除錯用），Enter 即送出；逾時用那台 Pi 的 `COMMAND_TIMEOUT` |
 | 指令紀錄 | 每台各自保留最近 30 筆；執行中顯示經過秒數；結果為 **Done** / **Out of range**（超出行程、沒有實際移動）/ **Unknown command**（韌體回 ERR）/ 錯誤原因 |
 
 ### 歸位與停車位置
 
 **歸位（Home）** 由韌體定義：每一軸往極限開關移動，碰到後就是該軸的 0 點，所以每台都一樣、不用設定。
-順序寫在 Pi 專案的 `commands.py`（`HOME_SEQUENCE`，目前是 `SXH → SYH → SZH → RH`）。
-傾角沒有歸位指令；歸位前要先校正過。
+順序依車種寫在 Pi 專案的 `commands.py`（`home_sequence`，例如 HAT cart 是 `SXH → SYH → SZH → RH`、
+Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指令；歸位前要先校正過。
 
 **停車位置（Parking）** 是每台各自的待命位置，在裝置面板的 Parking 列按 **Edit** 設定：
 
-- 每個可移動的軸一格（X / Y / Z mm、Rotation / Tilt 角度），欄位從那台 Pi 的指令表產生
+- 每個有絕對移動的軸一格（X / Y / Z mm、Rotation 角度、升降 cm、桌面 mm），欄位從那台 Pi 的指令表產生
 - 留空 = 那一軸停在歸位的位置；**Clear all** 清除全部
 - 設定後，**Home all devices** 和 **Home & park** 都會：先跑完歸位，再依序移動到停車位置
-  （例如 `SXH → SYH → SZH → RH → SXM,200 → SYM,500 → RM,90`）
-- 存在 `data/pi_config.json` 的 `park`（以韌體的移動指令為鍵，例如 `{"SXM": 200, "RM": 90}`）；
+  （例如 `SXH → SYH → SZH → RH → SXMA,200 → SYMA,500 → RM,90`）
+- 存在 `data/pi_config.json` 的 `park`（以韌體的絕對移動指令為鍵，例如 `{"SXMA": 200, "RM": 90}`）；
   Ansible 重新部署（`PUT /api/pi/<id>`）不會清掉它
 
 ### Monitoring 頁
@@ -229,27 +229,38 @@ python app.py
 
 #### 補上實機對應（`room.json`）
 
-目前每根軸接在哪台 Pi、哪個馬達**都還沒跟實機對過**：`mcc/room.json` 裡的 `device` / `ch` 只是預定的規劃
-（跟 ACQUA 的 `acqua/crane.py` 一樣），行程 `min` / `max` 也還沒校正。每一列分成兩半：
+7 台 Pi 各控制一台車（`deploy/ansible/inventory.yml`）：
+
+| Pi | 車 | 韌體軸 |
+|---|---|---|
+| `pi-01` | Camera lift cart | `E` 升降；左右攝影機 `SXML` / `SXMR` 只有兩個位置，不是軸 |
+| `pi-02` / `pi-03` | Front / Rear ceiling cart | `SX` `SY` `SZ` 滑軌、`R` 旋轉 |
+| `pi-04` | Dixie cart | `SY` 滑軌；攝影機上 / 下 `RT` / `RB` 只有兩個位置，不是軸 |
+| `pi-05` | HAT cart | `SX` `SY` `SZ` 滑軌、`R` 旋轉（沒有頭部傾角） |
+| `pi-06` / `pi-07` | Front / Rear table cart | `SY` 滑軌、`T` 桌面高度 |
+
+但 3D 房間裡**哪個物件是哪台車的哪一軸，還沒在實機對過**：`mcc/room.json` 的 `device` / `ch` 是照車的指令表
+推測的規劃（`note` 以 `GUESS` 開頭的那幾列），行程 `min` / `max` 也還沒校正。每一列分成兩半：
 
 ```jsonc
-//  ── 場景（3D 房間和 setup 用，id 不要改）──────────────────────────────   ── 實機對應（到現場補）──────────────────────────
-{"id": "hats.z", "label": "HATS — Z (lower rail)", "unit": "m", "min": -1.85, "max": 1.85, ...,   "device": "pi-03", "ch": "SZ", "verified": false, "note": ""}
+//  ── 場景（3D 房間和 setup 用，id 和範圍不要改）─────────────────────────   ── 實機對應（到現場確認）────────────────────────
+{"id": "hats.mrp", "label": "HATS — MRP height", "unit": "m", "min": 0.75, "max": 1.5, ...,   "device": "pi-05", "ch": "SZ", "verified": false, "note": "GUESS: ..."}
 ```
 
 | 欄位 | 填什麼 |
 |---|---|
-| `device` | 驅動這根軸的 Pi（裝置清單的 Device ID，`pi-01` ~ `pi-07`）；還沒接就填 `null`（`ch` 也填 `null`） |
-| `ch` | 那台 Arduino 上的韌體軸：`SX` / `SY` / `SZ`（滑軌）、`R`（轉盤）、`T`（傾角）。不確定的話在 Devices 頁對那台送 `<ch>H`，看哪個馬達歸位 |
-| `min` / `max` | 行程（房間座標，公尺或度）。滑軌的韌體 0 mm = 歸位開關 = `min`，所以 `max = min + 校正行程 mm / 1000` |
+| `device` | 驅動這根軸的 Pi（`pi-01` ~ `pi-07`）；沒有對應的車就填 `null`（`ch` 也填 `null`） |
+| `ch` | 那台車的韌體軸：`SX` / `SY` / `SZ`（滑軌，`SXMA,<mm>`）、`R`（旋轉，`RM,<度>`）、`E`（升降，`ESP,<cm>`）、`T`（桌面，`TO,<mm>`）。不確定的話在 Devices 頁按 Home / Move to，看哪個馬達動 |
+| `min` / `max` | 行程（房間座標，公尺或度）。滑軌的韌體 0 mm = 歸位開關 = `min`，所以 `max = min + 校正行程 mm / 1000`。`E`、`T` 是絕對值（`ESP,120` = 1.20 m），超出韌體範圍的目標會被拒絕 |
 | `verified` | 上面都在實機確認過了就改成 `true` |
-| `note` | 隨意備註（馬達型號、Arduino 腳位、注意事項） |
+| `note` | 隨意備註 |
 
 **`verified: false` 的軸絕對不會真的動**：3D 房間（Live 模式顯示為灰色）和模擬模式照常可以用，
 但真的 setup 只要包含它就整個拒絕（`503`，一軸都不動），訊息會列出是哪幾軸。
-所以可以一台一台補：先把 `pi-03` 的五根軸對好、改成 `true`，就只有它們能動。
+所以可以一台一台補：先把 `pi-05` 的四根軸對好、改成 `true`，就只有它們能動。
 
 改法：複製到 `data/room.json` 再改（存檔就生效，不用重建 image）；JSON 寫壞時會沿用上一版並在 3D 房間顯示錯誤。
+`ch` 跟 `unit` 不合（例如 `R` 配 `m`）、或整段行程都在韌體範圍外，也會被當成寫壞。
 ⚠️ ACQUA 是用「Pi + 指令」送目標的，所以 `device` / `ch` 改了之後，ACQUA 的 `acqua/crane.py` 也要改成一樣。
 
 #### 工作視窗（ACQUA 送擺位時跳出來）
@@ -532,7 +543,7 @@ python app.py
       "alternative_name": "Left rail",
       "beszel_system_id": "6vybygh6a8h4829",
       "beszel_name": "Left rail",
-      "park": { "SXM": 200, "SYM": 500, "RM": 90 }
+      "park": { "SXMA": 200, "SYMA": 500, "RM": 90 }
     }
   }
 }
@@ -540,7 +551,7 @@ python app.py
 
 - `beszel_system_id`：綁定的 Beszel 系統 ID；`""` = 還沒綁定（可自動綁定）、`"none"` = 手動解除綁定（不再自動綁定）
 - `beszel_name`：上次同步時兩邊一致的名稱，用來判斷之後是哪一邊改了名，**不要手動改**
-- `park`：停車位置，鍵是韌體的移動指令（`SXM` / `SYM` / `SZM` / `RM` / `TM`），沒列出的軸停在歸位位置
+- `park`：停車位置，鍵是韌體的絕對移動指令（`SXMA` / `SYMA` / `SZMA` / `RM` / `ESP` / `TO`），沒列出的軸停在歸位位置
 - **只存設定**：連線狀態只放在記憶體，輪詢不會一直改寫檔案。舊版的 `status`、`brightness` 欄位會被忽略，下次存檔時自動拿掉。
 - **可以直接手動編輯**：伺服器偵測到檔案修改時間改變就重新讀取，不用重啟。
 - **壞掉時不會被覆蓋**：JSON 格式錯誤時，伺服器把壞檔另存成 `pi_config.json.broken-<時間>`、記錄錯誤，
@@ -576,7 +587,7 @@ python app.py
 | `GET` | `/api/alerts` | 告警規則、觸發中的告警、最近的觸發 / 解除紀錄 |
 | `PUT` | `/api/alerts` | 儲存告警規則 / webhook URL |
 | `POST` | `/api/alerts/test` | 對 webhook 送一則測試訊息 |
-| `POST` | `/api/motion/jobs` | **ACQUA 送擺位**：`{label, targets: {pi: {SZM: 3350}}}`，馬上回 `job_id` |
+| `POST` | `/api/motion/jobs` | **ACQUA 送擺位**：`{label, targets: {pi: {SZMA: 350}}}`，馬上回 `job_id` |
 | `GET` | `/api/motion/jobs/<id>` | ACQUA 輪詢：`running` / `done` / `error` / `aborted` + `positions` |
 | `GET` | `/api/room/axes` | 軸對應表（順序 = 移動順序） |
 | `GET` | `/api/room/live` | 每根軸目前位置、目前的 setup 工作、相關裝置狀態 |
@@ -600,7 +611,7 @@ python app.py
 { "status": "success", "pis": { "pi-01": {
     "host": "172.18.177.105", "port": 5000, "name": "pi-01", "alternative_name": "floor c",
     "status": "online", "running": null, "checked_ago": 2.1,
-    "app_version": "main@1a2b3c4", "rig_name": "Ceiling Rig Front", "board": "mega",
+    "app_version": "main@1a2b3c4", "rig_name": "Ceiling Rig Front", "cart": "ceiling",
     "command_timeout": 130, "max_command_timeout": 300,
     "health": { "status": "up", "cpu": 12.3, "mem": 41.0, "disk": 23.5, "temp": 48.2,
                 "uptime": 86400, "load": 0.42, "agent_version": "0.21.1", "system_id": "..." } } } }
@@ -610,8 +621,9 @@ python app.py
 - `running`：這台正在跑的指令（例如 `"SXC"`），包含不是從這裡送的（Pi 本機網頁、腳本）；沒有則為 `null`
 - `checked_ago`：距離上次檢測幾秒。只要有任何 API 呼叫（網頁、腳本、Ansible），背景每 5 秒檢測一次；
   30 秒沒有任何 API 呼叫就暫停，所以這個數字變大代表狀態可能過時了
-- `app_version`、`rig_name`、`board`、`command_timeout`、`max_command_timeout`：那台 Pi 上次回報的資訊。
-  `board` 是那台 Pi `.env` 的 `BOARD`（`mega` / `uno`），網頁顯示在裝置清單與標題下；不同板子的按鈕不同
+- `app_version`、`rig_name`、`cart`、`command_timeout`、`max_command_timeout`：那台 Pi 上次回報的資訊。
+  `cart` 是那台 Pi `.env` 的 `CART`（`camera-lift` / `ceiling` / `dixie` / `hat` / `table`），決定那台的按鈕；
+  名稱裡沒提到車種時，網頁會在裝置清單與標題下顯示它
 - `health`：綁定的 Beszel 系統的健康資料；沒有綁定或沒開健康監控時為 `null`。`temp` 沒有感測器時為 `null`
 - 回應最外層另有 `beszel`（同 `GET /api/beszel`），網頁每 5 秒用它更新 Unlinked agents
 
@@ -646,7 +658,7 @@ python app.py
 ### `PATCH /api/pi/<id>`
 
 ```json
-{ "alternative_name": "Left rail", "park": { "SXM": 200, "RM": 90 } }
+{ "alternative_name": "Left rail", "park": { "SXMA": 200, "RM": 90 } }
 ```
 
 兩個欄位都可以單獨送。回傳更新後的裝置：`{ "status": "success", "pi_id": "pi-01", "pi": { ... } }`
@@ -687,7 +699,7 @@ python app.py
 
 ### `POST /api/pi/<id>/command`
 
-指令字串直接對應韌體指令表（`SXC`、`SXH`、`SXM,500`、`RC`、`TM,45`……完整列表見 Pi 端 README）。
+指令字串直接對應韌體指令表（`SXC`、`SXH`、`SXMA,500`、`SXMR,-20`、`RM,90`、`ESP,120`、`TO,750`……完整列表見 Pi 端 `commands.py`）。
 
 ```json
 { "command": "SXC", "timeout": 40 }
@@ -704,7 +716,7 @@ python app.py
 
 ```json
 {
-  "status": "success", "pi_id": "pi-01", "command": "SXM,500",
+  "status": "success", "pi_id": "pi-01", "command": "SXMA,500",
   "pi_response": {
     "arduino_result": "DONE",
     "arduino_response": ["Calling move x", "Max Travel = 1000", "moving toward: 500", "DONE"]
@@ -775,19 +787,31 @@ python app.py
 
 ```json
 { "label": "location2",
-  "targets": { "pi-03": { "SZM": 3350, "SXM": 1100, "SYM": 450, "RM": 0, "TM": 0 },
-               "pi-04": { "SZM": 650,  "SYM": 500 } } }
+  "targets": { "pi-05": { "SXMA": 300, "SYMA": 1100, "SZMA": 450, "RM": 0 },
+               "pi-01": { "ESP": 120 } } }
 ```
+
+指令鍵就是韌體的**絕對移動指令**：
+
+| 鍵 | 軸 | 數值 |
+|---|---|---|
+| `SXMA` / `SYMA` / `SZMA` | 滑軌 | 離歸位開關幾 mm |
+| `RM` | 旋轉（HAT、ceiling cart） | 角度，-180 ~ 180 |
+| `ESP` | Camera lift 升降 | cm，82 ~ 182 |
+| `TO` | 桌面打開的高度（table cart） | mm，725 ~ 775 |
+
+⚠️ 舊的 `SXM` / `SYM` / `SZM` / `TM` 已經不收（回 `400`，訊息會列出正確的鍵）；ACQUA 的 `acqua/crane.py` 要改成上面的鍵，
+裝置 ID 也要用 `pi-01` ~ `pi-07`。
 
 收到之後控制中心這樣處理：
 
-1. **翻譯**：每個「裝置 + 指令」對照軸對應表 `room.json`（`pi-03` + `SZM` → `hats.z`），
+1. **翻譯**：每個「裝置 + 指令」對照軸對應表 `room.json`（`pi-05` + `SZMA` → `hats.mrp`），
    韌體數值換回公尺 / 度，交給和 3D 房間**同一個 setup 工作**。送來的順序不重要
 2. **先全部檢查**，有任何一項不通過就整個拒絕、一軸都不動，`error` 是一句看得懂的原因（ACQUA 會照抄記錄）：
 
    | 狀態碼 | 什麼時候 |
    |---|---|
-   | `400` | 裝置不在軸對應表（例如 `pi-003`）、不認得的指令鍵、那台 Pi 沒有這個軸、不是數字、超出行程 |
+   | `400` | 裝置不在軸對應表（例如 `pi-003`）、不認得的指令鍵、那台 Pi 沒有這個軸、不是數字、超出行程或韌體範圍（例如 `ESP,200`） |
    | `409` | 已經有工作在跑、某台裝置正在執行別的指令（例如有人在網頁手動操作） |
    | `503` | 某台裝置不在清單 / offline / no-arduino，或某根軸還沒在實機確認（`room.json` 的 `"verified": false`） |
    | `401` | 有設 `API_TOKEN` 但沒帶或帶錯 |
@@ -800,17 +824,16 @@ python app.py
 ```json
 { "status": "success",
   "job": { "job_id": "4766a66731a7", "label": "location2", "state": "done", "error": null,
-           "positions": { "pi-03": { "SZM": 3350, "SXM": 1100, "SYM": 450, "RM": 0 }, "pi-04": { ... } },
-           "progress": { "done": 6, "total": 6, "unchanged": 0 }, "eta_seconds": 36.0,
-           "simulated": false, "warnings": [] } }
+           "positions": { "pi-05": { "SXMA": 300, "SYMA": 1100, "SZMA": 450, "RM": 0 }, "pi-01": { "ESP": 120 } },
+           "progress": { "done": 5, "total": 5, "unchanged": 0 }, "eta_seconds": 36.0,
+           "simulated": false } }
 ```
 
 - `state`：`running` → `done` / `error` / `aborted`（不會出現 `queued`，收到就開始）
 - `done` 的條件：每個指令都回 `DONE`，**而且**沒有 `Exceeded Max travel.` / `ERROR:`。
-  超出行程算 `error`，例如 `"pi-03 HATS — Z (lower rail): SZM,3350: beyond the calibrated travel (...)"`
+  超出行程算 `error`，例如 `"pi-05 HATS — MRP height: SZMA,450: beyond the calibrated travel (...)"`
 - `positions` 只在結束時給：每根要求的軸最後在哪（韌體數值）；失敗那一軸位置未知就不列
-- `warnings`：有 `TM` 時提醒「韌體還沒實作傾角，頭不會動」
-- `progress`、`eta_seconds`、`simulated`、`warnings` 是額外資訊，ACQUA 不需要讀
+- `progress`、`eta_seconds`、`simulated` 是額外資訊，ACQUA 不需要讀
 - 找不到 job（控制中心重啟過）回 `404`
 
 > ⚠️ ACQUA 的 `acqua/crane.py` 目前寫 `pi-001` ~ `pi-007`，這邊是 `pi-01` ~ `pi-07`，要改成兩位數才對得上
@@ -834,7 +857,7 @@ python app.py
 ```json
 { "status": "success", "job": { "id": "3f9c1a2b4d5e", "name": "0915-1", "state": "running",
     "index": 0, "eta": 42.5, "unchanged": ["hats.rot"],
-    "steps": [ { "axis": "screen.z", "device": "pi-02", "command": "SZM,130", "state": "pending",
+    "steps": [ { "axis": "hats.mrp", "device": "pi-05", "command": "SZMA,130", "state": "pending",
                  "homed_first": false, "from": 2.05, "to": 1.33, "error": null }, ... ] } }
 ```
 
@@ -921,6 +944,7 @@ python -m pytest
 |---|---|
 | `test_pc.py` | 裝置清單 upsert、逾時決定方式、Pi 的 busy / 409 對應、指令表轉發、健康歷史、容器、停車位置、告警、API token |
 | `test_room.py` | 軸對應表驗證（含未接線 / 未確認的軸）、移動順序、未歸位先歸位、Arduino 重開後重新歸位、失敗與停止、送出前的檢查、setup 存取、overlays |
+| `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、`ERR`、超出行程、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、先歸位、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
@@ -950,17 +974,16 @@ curl http://localhost:5000/api/ping
 
 也可以直接開那台 Pi 的本機網頁 `http://<Pi IP>:5000/` 看 Arduino 狀態與最近錯誤。詳見 Pi 端 README 的「故障排除」。
 
-### 燈號不亮，但顯示 🟢 Online（LED 模擬版韌體）
+### 顯示 🟢 Online，但車沒有動
 
-綠燈代表指令有送到 Arduino 並收到 `DONE`／`ERR`，問題多半在硬體接線：
+綠燈代表指令有送到 Arduino 並收到 `DONE`／`ERR`，問題多半在韌體狀態或設定：
 
-1. 按 **LED Test**：`Action`(L1) 只有動作燈亮、`Status`(L2) 只有狀態燈亮、`All on`(L3) 兩顆全亮、`All off`(L0) 兩顆全暗。
-   這組不牽涉軸控邏輯，能直接排除「哪顆燈根本沒接對」
-2. 動作燈 = **D9**、狀態燈 = **D10**，確認接線腳位、極性、限流電阻
-3. 按了 Move 卻沒反應：**先跑過該軸的 Calibrate 了嗎？** 沒校正過的軸，移動一律回報超出行程，
-   紀錄會顯示 **Out of range**，這是正常行為
-4. Rotation、Tilt 沒反應：目前韌體這幾個指令是空 stub，本來就不會動燈（見 Pi 端 README）
-5. 動作燈跑完**不會熄**，會停在代表目前位置的亮度；兩顆燈所有軸共用，只反映最後一個動過的軸
+1. 紀錄顯示 **Unknown command**（韌體回 `ERR`）：那台 Pi 的車種設錯了，按鈕跟韌體對不起來。
+   檢查 inventory 的 `cart`（標題下小字、Pi 本機網頁的 Cart 欄位），改好重跑 Ansible
+2. 紀錄顯示 **Out of range**（`Exceeded Max travel.`）：那一軸還沒校正，或目標超出校正行程。這是正常行為
+3. Arduino 重開機（Pi 重開、重新部署、USB 拔插）之後，滑軌 / 旋轉 / 桌面要先 **Home** 才能用絕對位置移動；
+   setup 工作會自己先歸位，手動操作時要自己按
+4. Camera lift 的升降只收 82 ~ 182 cm、桌面只收 725 ~ 775 mm，超出的值網頁不會送出
 
 ### 指令顯示 Busy
 
@@ -1065,7 +1088,7 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 - **健康監控全部原生**：數值、圖表、容器、告警都由控制中心向 Beszel 取資料自己畫，風格一致、不用登入 Beszel；
   Beszel 只負責收集與儲存。
 - **告警要連續兩次成立才觸發**：一次 CPU 尖峰不會吵人；agent 斷線時不判斷數值（那是斷線前的舊資料）。
-- **停車位置跟著指令表走**：以韌體的移動指令（`SXM`…）為鍵、欄位從 Pi 的指令表產生，韌體加了新軸不用改控制中心。
+- **停車位置跟著指令表走**：以韌體的絕對移動指令（`SXMA`…）為鍵、欄位從 Pi 的指令表產生，韌體加了新軸不用改控制中心。
 - **前端非阻塞**：所有請求經過 `core.js` 的 `api()`——一定有逾時、不拋例外、非 JSON 回應（例如 proxy 的 HTML 錯誤頁）
   也轉成看得懂的訊息。
 - **前端不用 inline `onclick`**：按鈕用 `data-*` 屬性 + 單一事件委派，顯示文字一律跳脫，後端也限制裝置 ID 字元，

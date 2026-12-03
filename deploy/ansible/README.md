@@ -9,7 +9,7 @@
 2. 安裝 git、iptables（Raspberry Pi OS trixie 沒有它 Docker 容器會沒網路），沒有 Docker 就安裝（官方腳本）
 3. 取得 Pi 程式碼（`pi_repo_url` 的 `pi_repo_version`）
 4. 找出 Arduino：`/dev/serial/by-id` 底下只有一個裝置就用它，否則用 `serial_port` 或 `/dev/ttyUSB0`
-5. 產生 Pi 的 `.env`（`PI_ID` = inventory 的主機名稱，`BOARD` = inventory 的 `board`）
+5. 產生 Pi 的 `.env`（`PI_ID` = inventory 的主機名稱，`CART` = inventory 的 `cart`）
 6. 有設 `pi_image` 就 `docker compose pull`，否則在 Pi 上 build；然後 `docker compose up -d`
 7. 等 Pi 的 `/api/health` 回應
 8. `PUT /api/pi/<id>` 註冊到控制中心（已存在就只更新 host / port / name，網頁上改的別名和 Beszel 綁定會保留）
@@ -63,9 +63,11 @@ ansible-playbook site.yml -e pc_api_token=xxxx     # 控制中心有設 API_TOKE
 | `pi_image` | `group_vars/all.yml` | CI 建好的 image（例如 `ghcr.io/frank931023/pi-arduino-connection-test-0717:main`）；空 = 在 Pi 上 build |
 | `pi_dir` | `group_vars/all.yml` | Pi 上的安裝位置，預設 `/opt/pi-arduino-controller` |
 | `monitoring` | `group_vars/all.yml` | `true` = 啟動 Beszel agent；`false` = 移除 |
-| `board` | inventory（每台，**必填**） | 那台 Pi 接的 Arduino：`mega` 或 `uno`，決定控制中心顯示哪些軸。沒填或填錯，playbook 會停在那台 |
-| `serial_port` | inventory（每台） | Arduino 的序列埠；不填就自動偵測 |
-| `pi_port` / `pi_name` / `register_host` | inventory（每台） | API 埠、控制中心顯示名稱、控制中心連這台 Pi 用的位址 |
+| `cart` | inventory（每台，**必填**） | 那台 Pi 控制的車：`camera-lift` / `ceiling` / `dixie` / `hat` / `table`，決定控制中心顯示哪些按鈕。沒填或填錯，playbook 會停在那台 |
+| `alias` | inventory（每台） | 用途名稱，控制中心顯示的名字（例如 `HAT cart`）；不填就用主機名稱 |
+| `board` | inventory（每台） | 那台車接的 Arduino：`mega` 或 `uno`，只是記錄（部署結果會印出來），指令由 `cart` 決定；`""` = 還沒確認 |
+| `serial_port` | inventory（每台） | Arduino 的序列埠；不填或 `""` 就自動偵測（`/dev/serial/by-id` 底下唯一的裝置） |
+| `pi_port` / `register_host` | inventory（每台） | API 埠、控制中心連這台 Pi 用的位址 |
 | `command_timeout` / `max_command_timeout` / `baud_rate` | `group_vars/all.yml` | 寫進每台 Pi 的 `.env` |
 
 **inventory 是唯一的裝置清單**：主機名稱同時是 Pi 的 `PI_ID`、控制中心的 Device ID、Beszel agent 的名稱，

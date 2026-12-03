@@ -24,12 +24,19 @@ pi_image: ""
 
 # Pi service settings (see the Pi project's .env.example)
 pi_id: "{{ inventory_hostname }}"
-pi_name: "{{ inventory_hostname }}"
+# Name shown in the control center: the host's alias in inventory.yml (e.g. "HAT cart")
+pi_name: "{{ alias | default(inventory_hostname) }}"
 pi_port: 5000
 register_host: "{{ ansible_host }}"
 baud_rate: 115200
 command_timeout: 130
 max_command_timeout: 300
+
+# serial_port: "" in inventory.yml means "not set": the playbook looks for the Arduino itself
+serial_port_given: "{{ (serial_port | default('')) | length > 0 }}"
+
+# The kinds of cart (the Pi project's commands.py CARTS); each host's `cart` must be one of them
+pi_carts: [camera-lift, ceiling, dixie, hat, table]
 
 # Health monitoring: fetch the Beszel agent settings from the control center and
 # start the agent on every Pi. false = stop and remove the agent.

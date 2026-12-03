@@ -32,9 +32,15 @@ const POLL_MS = 5000;
 const HISTORY_MAX = 30;
 const ID_RE = /^[A-Za-z0-9_.-]{1,32}$/;                 // same rule as the server
 const STATUS_TEXT = { online: 'Online', busy: 'Busy', 'no-arduino': 'No Arduino', offline: 'Offline', checking: 'Checking' };
-// Arduino board each Pi reports (BOARD in the Pi's .env); it decides which axes the Pi offers.
-const BOARD_TEXT = { mega: 'Mega', uno: 'Uno' };
-const boardText = (board) => (board ? BOARD_TEXT[board] || board : '');
+// Kind of cart each Pi reports (CART in the Pi's .env); it decides which buttons the Pi offers.
+const CART_TEXT = { 'camera-lift': 'Camera lift cart', ceiling: 'Ceiling cart', dixie: 'Dixie cart',
+                    hat: 'HAT cart', table: 'Table cart' };
+const cartText = (cart) => (cart ? CART_TEXT[cart] || cart : '');
+/** The cart type, unless the device's name already says it ("Front ceiling cart"). */
+const cartNote = (id) => {
+  const text = cartText(state.devices[id] && state.devices[id].cart);
+  return text && !label(id).toLowerCase().includes(text.toLowerCase()) ? text : '';
+};
 const TOKEN_KEY = 'mcc-api-token';
 
 // ===== State =====

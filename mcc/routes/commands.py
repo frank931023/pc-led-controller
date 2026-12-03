@@ -42,13 +42,13 @@ def command_catalog(pi_id):
         catalog = pi_client.commands(device)
     except pi_client.PiError as e:
         return fail(str(e), e.http_status)
-    return ok(pi_id=pi_id, **{k: catalog.get(k) for k in ('board', 'groups', 'home_sequence', 'default_timeout')})
+    return ok(pi_id=pi_id, **{k: catalog.get(k) for k in ('cart', 'cart_label', 'groups', 'home_sequence', 'default_timeout')})
 
 
 @bp.post('/api/pi/<pi_id>/command')
 def send_command(pi_id):
     """
-    Send one firmware command, e.g. {"command": "SXM,500", "timeout": 40}.
+    Send one firmware command, e.g. {"command": "SXMA,500", "timeout": 40}.
     timeout (seconds) is optional; without it the Pi's own COMMAND_TIMEOUT is used.
     """
     if services.store.get(pi_id) is None:

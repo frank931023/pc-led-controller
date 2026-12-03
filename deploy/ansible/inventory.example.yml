@@ -5,14 +5,23 @@
 # center, and the Beszel agent's name, so all three always match.
 #
 # Required per Pi:
-#   board         the Arduino on this Pi: mega or uno. Picks the Pi's command catalog (which axes the
-#                 control center shows); the playbook stops if it is missing.
+#   cart          which cart this Pi drives, i.e. which firmware it talks to; picks the Pi's command
+#                 catalog (the buttons the control center shows). The playbook stops if it is missing:
+#                   camera-lift  Camera lift cart (elevator ESP, left / right cameras SXML / SXMR)
+#                   ceiling      Front / Rear ceiling cart (X / Y / Z rails, rotation)
+#                   dixie        Dixie cart (camera top / bottom RT / RB, Y rail)
+#                   hat          HAT cart (X / Y / Z rails, rotation)
+#                   table        Front / Rear table cart (table open / fold TO / TF, Y rail)
 #
-# Per-Pi overrides (all optional):
-#   serial_port   Arduino port; default = the only device in /dev/serial/by-id, else /dev/ttyUSB0
+# Per-Pi options:
+#   alias         what the cart is for; the name shown in the control center (default = host name).
+#                 Keep one pattern: "<where> <what> cart", e.g. "Front ceiling cart".
+#                 A different label can still be set in the web UI; Ansible never overwrites it
+#   board         the Arduino on that cart: mega or uno. Only recorded (printed when deploying); the
+#                 commands come from cart. "" = not checked yet
+#   serial_port   Arduino port; "" or left out = the only device in /dev/serial/by-id, else /dev/ttyUSB0.
+#                 Genuine Mega / Uno: usually /dev/ttyACM0; CH340 clones: /dev/ttyUSB0
 #   pi_port       port the Pi's API listens on (default 5000)
-#   pi_name       name shown in the control center (default = host name);
-#                 a nicer label can still be set in the web UI, Ansible never overwrites it
 #   register_host address the control center uses to reach the Pi (default = ansible_host)
 all:
   children:
@@ -21,9 +30,14 @@ all:
         ansible_user: pi
       hosts:
         pi-01:
-          ansible_host: 172.18.177.105
+          alias: Camera lift cart
+          cart: camera-lift
           board: mega
+          serial_port: ""
+          ansible_host: 172.18.177.105
         pi-02:
-          ansible_host: 172.18.177.104
+          alias: Front ceiling cart
+          cart: ceiling
           board: uno
           serial_port: /dev/ttyACM0
+          ansible_host: 172.18.177.104

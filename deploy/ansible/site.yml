@@ -8,7 +8,7 @@
 #
 # 流程：
 #   pre_tasks（只在 PC 上跑一次）：找到控制中心 → 檢查 API token → 取得監控 agent 設定
-#   tasks（每台 Pi 各跑一次）：檢查板子 → 裝套件與 Docker → 下載程式 → 找 Arduino
+#   tasks（每台 Pi 各跑一次）：檢查車種與 IP → 裝套件與 Docker → 下載程式 → 找 Arduino
 #                             → 寫 .env → 啟動容器 → 等它回應 → 註冊到控制中心 → 印出結果
 - name: Deploy Pi controllers
   # 對 inventory.yml 裡 pis 群組的每一台執行
@@ -105,13 +105,21 @@
   # tasks：在每一台 Pi 上執行（除非註明 delegate_to: localhost）
   # ════════════════════════════════════════════════════════════════════════════
   tasks:
-    # 【檢查板子】inventory.yml 每台都要寫 board: mega 或 board: uno，
-    # 它決定 Pi 提供哪一套指令（控制中心顯示哪些軸）。
-    # 故意不給預設值：把 Uno 當成 Mega 部署，網頁會出現那台根本沒有的軸。
-    - name: Check that the Pi's Arduino board is set
+    # 【檢查車種】inventory.yml 每台都要寫 cart（camera-lift / ceiling / dixie / hat / table），
+    # 每種車的韌體指令不同，它決定 Pi 提供哪一套指令（控制中心顯示哪些按鈕）。
+    # 故意不給預設值：把 HAT cart 當成 table cart 部署，網頁會出現那台根本沒有的按鈕。
+    - name: Check that the Pi's cart is set
       ansible.builtin.assert:
-        that: board is defined and board in ['mega', 'uno']
-        fail_msg: "Set board: mega or board: uno for {{ inventory_hostname }} in inventory.yml"
+        that: cart is defined and cart in pi_carts
+        fail_msg: "Set cart: one of {{ pi_carts | join(', ') }} for {{ inventory_hostname }} in inventory.yml"
+        quiet: true
+
+    # 【檢查板子】board（mega / uno）只是記錄那台接的是哪種 Arduino，不影響指令（指令由 cart 決定）。
+    # 填了就要是 mega 或 uno，免得打錯字沒發現；空字串 = 還沒確認。
+    - name: Check the Arduino board name when it is filled in
+      ansible.builtin.assert:
+        that: board | default('') in ['', 'mega', 'uno']
+        fail_msg: "board must be mega, uno or empty for {{ inventory_hostname }} in inventory.yml"
         quiet: true
 
     # 【裝 git 和 iptables】git 用來下載 Pi 程式；iptables 是 Docker 建立容器網路需要的，
@@ -143,9 +151,9 @@
 
     # 【找 Arduino：1/4】看 /dev/serial/by-id 這個資料夾在不在。
     # 有接 USB 序列裝置（Arduino）時 Linux 才會建立它。
-    # inventory 已經手動指定 serial_port 時，找 Arduino 的這幾步都跳過。
+    # inventory 已經手動指定 serial_port 時，找 Arduino 的這幾步都跳過（serial_port: "" = 沒指定，自動偵測）。
     - name: Check for USB serial devices
-      when: serial_port is not defined
+      when: not (serial_port_given | bool)
       ansible.builtin.stat:
         path: /dev/serial/by-id
       register: serial_dir
@@ -154,31 +162,31 @@
     # 這裡的名稱包含 Arduino 的序號（例如 usb-Arduino__..._054403A4...-if00），
     # 拔插或重開機都不會變，比 /dev/ttyACM0 這種會跳號的名稱可靠。
     - name: Look for the Arduino in /dev/serial/by-id
-      when: serial_port is not defined and serial_dir.stat.exists
+      when: not (serial_port_given | bool) and serial_dir.stat.exists
       ansible.builtin.find:
         paths: /dev/serial/by-id
         file_type: link
       register: serial_ids
 
     # 【找 Arduino：3/4】決定要用的序列埠，存成 pi_serial_port：
-    #   inventory 有寫 serial_port → 用它；否則用上一步找到的第一個；都沒有 → /dev/ttyUSB0。
+    #   inventory 有寫 serial_port（不是空字串）→ 用它；否則用上一步找到的第一個；都沒有 → /dev/ttyUSB0。
     # 沒接 Arduino 也能部署成功，只是控制中心會顯示 No Arduino。
     - name: Choose the serial port
       ansible.builtin.set_fact:
         pi_serial_port: >-
-          {{ serial_port if serial_port is defined
+          {{ serial_port if (serial_port_given | bool)
              else (serial_ids.files | default([]) | map(attribute='path') | first | default('/dev/ttyUSB0')) }}
 
     # 【找 Arduino：4/4】那台 Pi 接了不只一個 USB 序列裝置時印出警告：
     # 自動選的不一定是 Arduino，要你在 inventory 為那台指定 serial_port。
     - name: Warn when several USB serial devices are attached
-      when: serial_port is not defined and (serial_ids.matched | default(0)) > 1
+      when: not (serial_port_given | bool) and (serial_ids.matched | default(0)) > 1
       ansible.builtin.debug:
         msg: >-
           {{ inventory_hostname }} has {{ serial_ids.matched }} USB serial devices; using {{ pi_serial_port }}.
           Set serial_port for this host in inventory.yml if that is not the Arduino.
 
-    # 【寫 .env】用 templates/pi.env.j2 產生 Pi 的設定檔：PI_ID、BOARD、序列埠、逾時、
+    # 【寫 .env】用 templates/pi.env.j2 產生 Pi 的設定檔：PI_ID、CART、序列埠、逾時、
     # 版本、監控 agent 設定。權限 0600（只有 root 能讀），因為裡面有監控的註冊 token。
     # 內容沒變就不會重寫。
     - name: Write the Pi's .env
@@ -262,12 +270,13 @@
       check_mode: false
 
     # 【印出結果】每台一行，例如：
-    #   pi-01: online · board mega · version main@d7447a8 · serial /dev/serial/by-id/usb-Arduino...
+    #   pi-05: online · HAT cart (hat) · version main@d7447a8 · serial /dev/serial/by-id/usb-Arduino...
     # online = 正常；no-arduino = 程式有跑但找不到 Arduino；offline = 控制中心連不到這台 Pi。
     - name: Report
       ansible.builtin.debug:
         msg: >-
           {{ pi_id }}: {{ seen.json.pi.status }}
-          · board {{ board }}
+          · {{ pi_name }} ({{ cart }})
+          · Arduino {{ board | default('', true) or '?' }}
           · version {{ seen.json.pi.app_version }}
           · serial {{ pi_serial_port }}

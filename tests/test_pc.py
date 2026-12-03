@@ -165,9 +165,11 @@ def test_remote_command_shows_as_running(client):
 def test_command_catalog_is_proxied(client, monkeypatch):
     client.put('/api/pi/pi-01', json=DEVICE)
     monkeypatch.setattr(pi_client, 'commands', lambda device: {
-        'status': 'success', 'board': 'uno', 'groups': [], 'home_sequence': ['SXH'], 'default_timeout': 130})
+        'status': 'success', 'cart': 'camera-lift', 'cart_label': 'Camera lift cart', 'groups': [],
+        'home_sequence': ['SXH'], 'default_timeout': 130})
     body = client.get('/api/pi/pi-01/commands').get_json()
-    assert body['home_sequence'] == ['SXH'] and body['default_timeout'] == 130 and body['board'] == 'uno'
+    assert body['home_sequence'] == ['SXH'] and body['default_timeout'] == 130
+    assert body['cart'] == 'camera-lift' and body['cart_label'] == 'Camera lift cart'
 
 
 # ----- health history -----
@@ -232,17 +234,17 @@ def test_token_protects_writes_only(client, monkeypatch):
 
 def test_park_is_saved_validated_and_kept_on_upsert(client):
     client.put('/api/pi/pi-01', json=DEVICE)
-    body = client.patch('/api/pi/pi-01', json={'park': {'SXM': 200, 'RM': -90.5, 'SZM': None}}).get_json()
-    assert body['pi']['park'] == {'SXM': 200, 'RM': -90.5}       # None = leave that axis at home
+    body = client.patch('/api/pi/pi-01', json={'park': {'SXMA': 200, 'RM': -90.5, 'SZMA': None}}).get_json()
+    assert body['pi']['park'] == {'SXMA': 200, 'RM': -90.5}       # None = leave that axis at home
 
-    bad = client.patch('/api/pi/pi-01', json={'park': {'SXM': 'far'}})
-    assert bad.status_code == 400 and 'SXM' in bad.get_json()['error']
+    bad = client.patch('/api/pi/pi-01', json={'park': {'SXMA': 'far'}})
+    assert bad.status_code == 400 and 'SXMA' in bad.get_json()['error']
     assert client.patch('/api/pi/pi-01', json={'park': [1, 2]}).status_code == 400
     assert client.patch('/api/pi/pi-01', json={}).status_code == 400
 
     # A deploy tool re-applying its inventory must not wipe what the UI set.
     client.put('/api/pi/pi-01', json=DEVICE)
-    assert services.store.get('pi-01')['park'] == {'SXM': 200, 'RM': -90.5}
+    assert services.store.get('pi-01')['park'] == {'SXMA': 200, 'RM': -90.5}
 
     assert client.patch('/api/pi/pi-01', json={'park': {}}).get_json()['pi']['park'] == {}
 

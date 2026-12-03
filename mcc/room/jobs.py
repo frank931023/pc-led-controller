@@ -51,6 +51,10 @@ def check_targets(by_id, targets):
             problems.append(f'{aid}: target must be a number, got {raw!r}')
         elif not ax.min <= raw <= ax.max:
             problems.append(f'{aid} ({ax.label}): {raw:g} is outside {ax.min:g} … {ax.max:g} {ax.unit}')
+        elif ax.wired and ax.firmware_limits_problem(ax.to_device(raw)):
+            # e.g. the 3D room's display height reaches lower than the camera elevator can go
+            problems.append(f'{aid} ({ax.label}): {raw:g} {ax.unit} — '
+                            f'{ax.firmware_limits_problem(ax.to_device(raw))}')
         else:
             wanted[aid] = float(raw)
     if problems:
@@ -124,7 +128,7 @@ class Room:
         return self.state.position(ax.device, ax.ch)
 
     def device_positions(self, axis_ids, simulated=False):
-        """{device: {"<ch>M": firmware value}} for the given axes whose position is known
+        """{device: {"SZMA": firmware value}} for the given axes whose position is known
         (the format ACQUA sends its targets in)."""
         out = {}
         for ax in self.config.axes():

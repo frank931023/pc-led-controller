@@ -179,13 +179,13 @@ def _clean(device_id, info):
         'beszel_system_id': str(info.get('beszel_system_id') or '').strip(),
         # Name both sides agreed on at the last sync; tells which side renamed since.
         'beszel_name': str(info.get('beszel_name') or '').strip(),
-        # Parking position, by move command prefix: {"SXM": 200, "RM": 90}. "Home all"
+        # Parking position, by absolute-move command: {"SXMA": 200, "RM": 90}. "Home all"
         # homes every axis, then moves each listed axis here. Axes left out stay home.
         'park': clean_park(info.get('park')),
     }
 
 
-PARK_KEY_RE = re.compile(r'^[A-Z]{1,8}$')     # firmware move prefixes: SXM, SYM, SZM, RM, TM ...
+PARK_KEY_RE = re.compile(r'^[A-Z]{1,8}$')     # absolute-move commands: SXMA, SZMA, RM, ESP, TO ...
 
 
 def clean_park(park):

@@ -20,7 +20,7 @@ function renderList() {
         ${indicator}
         <div class="t">
           <b>${esc(label(id))}</b>
-          <small>${esc([`${d.host}:${d.port}`, boardText(d.board)].filter(Boolean).join(' · '))}</small>
+          <small>${esc([`${d.host}:${d.port}`, cartNote(id)].filter(Boolean).join(' · '))}</small>
           ${healthLine(d.health)}
         </div>
         ${alertsFor(id).length ? `<span class="badge offline" title="${esc(alertsFor(id).map((a) => a.text).join('\n'))}">⚠ ${alertsFor(id).length}</span>` : ''}
@@ -48,20 +48,35 @@ function unlinkedHtml() {
     </div>`;
 }
 
+/** A number input + button for one move ("Move to" / "Move by") of a group. */
+function moveHtml(m) {
+  const range = 'min' in m ? ` min="${m.min}" max="${m.max}"` : '';
+  return `
+    <div class="mv">
+      <input type="number" step="1"${range} id="mv-${esc(m.prefix)}" placeholder="${esc(m.unit)}" data-enter="move-${esc(m.prefix)}">
+      <button class="cmd primary" id="move-${esc(m.prefix)}" data-action="move"
+        data-prefix="${esc(m.prefix)}" data-timeout="${m.timeout}" title="${esc(m.prefix)},&lt;value&gt;">${esc(m.label)}</button>
+    </div>`;
+}
+
+/** The value typed for a move, or null (with a message) when it is missing or out of range. */
+function moveValue(input) {
+  const v = input.value.trim();
+  if (v === '' || !Number.isFinite(Number(v))) { toast('Enter a number first', 'error'); input.focus(); return null; }
+  if (input.min !== '' && (Number(v) < Number(input.min) || Number(v) > Number(input.max))) {
+    toast(`The firmware accepts ${input.min} … ${input.max}`, 'error'); input.focus(); return null;
+  }
+  return v;
+}
+
 function groupHtml(g) {
   const buttons = g.actions.map((a) => `
     <button class="cmd" data-action="cmd" data-cmd="${esc(a.cmd)}" data-timeout="${a.timeout}" title="${esc(a.cmd)}">${esc(a.label)}</button>`).join('');
-  const move = g.move ? `
-    <div class="mv">
-      <input type="number" step="any" id="mv-${esc(g.move.prefix)}" placeholder="${esc(g.move.unit)}" data-enter="move-${esc(g.move.prefix)}">
-      <button class="cmd primary" id="move-${esc(g.move.prefix)}" data-action="move"
-        data-prefix="${esc(g.move.prefix)}" data-timeout="${g.move.timeout}" title="${esc(g.move.prefix)},&lt;value&gt;">${esc(g.move.label)}</button>
-    </div>` : '';
   return `
     <div class="grp">
       <div class="gh"><b>${esc(g.title)}</b><span>${esc(g.range)}</span></div>
       <div class="btns">${buttons}</div>
-      ${move}
+      ${[g.move, g.move_by].filter(Boolean).map(moveHtml).join('')}
     </div>`;
 }
 
@@ -148,7 +163,7 @@ function updateHeader() {
   const d = state.devices[id];
   if (!d || !$('#d-badge')) return;
   if (!state.renaming) $('#d-title').textContent = label(id);
-  $('#d-sub').textContent = [d.name, `${d.host}:${d.port}`, boardText(d.board) && `Arduino ${boardText(d.board)}`, d.app_version]
+  $('#d-sub').textContent = [d.name, `${d.host}:${d.port}`, cartNote(id), d.app_version]
     .filter(Boolean).join(' · ');
   const s = statusOf(id);
   $('#d-badge').className = `badge ${s}`;

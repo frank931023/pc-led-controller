@@ -43,7 +43,7 @@ class RigRunner:
 
     def _home(self, step, ax, timeout):
         step['homed_first'] = True
-        self._send(step, ax, ax.home_command, timeout, 'homing', ax.to_room(0))
+        self._send(step, ax, ax.home_command, timeout, 'homing', ax.home_position)
 
     def _send(self, step, ax, command, timeout, phase, goal):
         self.room.begin_phase(step, phase, goal)
@@ -70,7 +70,7 @@ class SimulatedRunner:
         sim = self.room.sim
         if ax.needs_home and not step['known_from']:
             step['homed_first'] = True
-            self._play(step, 'homing', ax.to_room(0), job['speed'])
+            self._play(step, 'homing', ax.home_position, job['speed'])
         fault = job['_fault']
         if fault and fault['step'] == job['index']:
             # stops halfway, as a real failure would: where it is now is unknown

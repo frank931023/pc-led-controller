@@ -14,7 +14,7 @@ import math
 import threading
 
 from ..storage import write_json_atomic
-from .axes import CALIBRATE_RE, HOME_RE, HOMING_CHANNELS, MOVE_RE
+from .axes import CHANNELS, parse_command
 
 log = logging.getLogger('mcc.room')
 
@@ -89,7 +89,7 @@ class RoomState:
 
     def position(self, device_id, ch):
         """Last firmware value sent to a channel (None = unknown). Only meaningful when
-        the channel is homed (or is the tilt servo)."""
+        the channel is homed (or needs no homing, like the camera elevator)."""
         with self._lock:
             return self._entry(device_id)['pos'].get(ch)
 
@@ -101,30 +101,33 @@ class RoomState:
     def observe(self, device_id, command, body, failed):
         """Update from a command that came back from the Pi (whoever sent it)."""
         self.note_session(device_id, body.get('arduino_session'))
+        parsed = parse_command(command)
+        if parsed is None:
+            return
+        kind, ch, value = parsed
         with self._lock:
             e = self._entry(device_id)
-            m = MOVE_RE.match(command)
+            pos, homed = e['pos'], e['homed']
             if failed:
-                if m:                                   # it may have stopped anywhere
-                    e['pos'].pop(m.group(1), None)
-            elif HOME_RE.match(command):
-                ch = command[:-1]
-                e['homed'].add(ch)
-                e['pos'][ch] = 0
-            elif CALIBRATE_RE.match(command):
+                if kind in ('move', 'move_by'):         # it may have stopped anywhere
+                    pos.pop(ch, None)
+            elif kind == 'home':
+                homed.add(ch)
+                pos[ch] = 0
+            elif kind == 'calibrate':
                 # Calibration finds the home switch, then runs to the far end: homed, but
-                # the end position in mm is not known here.
-                ch = command[:-1]
-                e['homed'].add(ch)
-                e['pos'].pop(ch, None)
-            elif m:
-                ch, value = m.group(1), int(m.group(2))
-                if ch in HOMING_CHANNELS and ch not in e['homed']:
-                    e['pos'].pop(ch, None)              # moved relative to an unknown zero
-                else:
-                    e['pos'][ch] = value
+                # the end position is not known here.
+                homed.add(ch)
+                pos.pop(ch, None)
+            elif kind == 'forget':
+                pos.pop(ch, None)
+            elif kind == 'move_by':
+                if ch in pos:                           # only known once homed
+                    pos[ch] += value
+            elif CHANNELS[ch].home and ch not in homed:
+                pos.pop(ch, None)                       # moved relative to an unknown zero
             else:
-                return
+                pos[ch] = value
             self._save()
 
 

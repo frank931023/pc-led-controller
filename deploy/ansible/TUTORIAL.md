@@ -29,9 +29,9 @@
 
 ```
 你的 Windows 電腦
- ├─ WSL (Ubuntu) ── Ansible ──SSH──▶ pi-01 ─ Arduino Uno
- │                         ──SSH──▶ pi-02 ─ Arduino Uno
- │                         ──SSH──▶ ...   ─ Arduino Mega
+ ├─ WSL (Ubuntu) ── Ansible ──SSH──▶ pi-01 ─ Arduino（Camera lift cart）
+ │                         ──SSH──▶ pi-02 ─ Arduino（Front ceiling cart）
+ │                         ──SSH──▶ ...   ─ Arduino（Rear table cart）
  │                                    │
  │                                    └─ git clone ◀── GitHub（Pi 程式）
  └─ Docker ── PC 控制中心 :5001 ◀─────── Ansible 登記每台 Pi
@@ -52,18 +52,21 @@ Ansible 對**每一台 Pi** 做的事：
 | 東西 | 說明 |
 |---|---|
 | Windows 電腦 | 跑 PC 控制中心（Docker Desktop）和 Ansible（WSL） |
-| N 台 Raspberry Pi + microSD | 每台 Pi 接 **一台** Arduino（Uno 或 Mega 都可以） |
+| N 台 Raspberry Pi + microSD | 每台 Pi 接 **一台** 車的 Arduino |
 | 同一個區網 | 電腦和所有 Pi 互相連得到 |
 | GitHub 帳號 | Pi 程式要在 GitHub 上，Pi 才抓得到 |
 
 先準備一張表，邊做邊填（後面會一直用到）：
 
-| inventory 名稱 | IP | Arduino |
-|---|---|---|
-| pi-01 | | Uno |
-| pi-02 | | Uno |
-| … | | |
-| pi-07 | | Mega |
+| inventory 名稱 | IP | alias（用途） | cart（車種） |
+|---|---|---|---|
+| pi-01 | | Camera lift cart | camera-lift |
+| pi-02 | | Front ceiling cart | ceiling |
+| pi-03 | | Rear ceiling cart | ceiling |
+| pi-04 | | Dixie cart | dixie |
+| pi-05 | | HAT cart | hat |
+| pi-06 | | Front table cart | table |
+| pi-07 | | Rear table cart | table |
 
 > **名稱很重要**：inventory 名稱 = Pi 的 `PI_ID` = 控制中心的 Device ID = Beszel 裡的名稱。
 > 取好就不要再改。建議用 `pi-01`、`pi-02` … 這種格式。
@@ -298,39 +301,52 @@ all:
         ansible_user: pi
       hosts:
         pi-01:
+          alias: Camera lift cart
+          cart: camera-lift
           ansible_host: 172.18.177.105
-          board: mega
         pi-02:
+          alias: Front ceiling cart
+          cart: ceiling
           ansible_host: 172.18.177.104
-          board: mega
         pi-03:
+          alias: Rear ceiling cart
+          cart: ceiling
           ansible_host: 172.18.177.106
-          board: uno
         pi-04:
+          alias: Dixie cart
+          cart: dixie
           ansible_host: 172.18.177.107
-          board: uno
         pi-05:
+          alias: HAT cart
+          cart: hat
           ansible_host: 172.18.177.108
-          board: uno
         pi-06:
+          alias: Front table cart
+          cart: table
           ansible_host: 172.18.177.109
-          board: uno
         pi-07:
+          alias: Rear table cart
+          cart: table
           ansible_host: 172.18.177.110
-          board: uno
 ```
 
 注意事項：
 
 - **縮排要用空白，不能用 Tab**，而且要對齊（YAML 很在意縮排）
-- **`board` 每台都要填**：`mega` 或 `uno`，照那台 Pi 實際接的 Arduino 填（上面哪幾台是 Mega 只是範例）。
-  它決定控制中心顯示哪些軸的按鈕；沒填或填錯，playbook 會在那台停下來並告訴你
+- **`cart` 每台都要填**：`camera-lift` / `ceiling` / `dixie` / `hat` / `table`，照那台 Pi 控制的車填。
+  每種車的韌體指令不同，它決定控制中心顯示哪些按鈕；沒填或填錯，playbook 會在那台停下來並告訴你
+- **`alias`** 是控制中心顯示的名稱，統一用「位置 + 用途 + cart」的格式（例如 `Front ceiling cart`）
+- **`board`**（`mega` / `uno`）記錄那台接哪種 Arduino，部署結果會印出來；不影響指令（指令由 `cart` 決定）
+- **`serial_port`** 填 `""` 或不寫 = 自動偵測；兩種板子的差別只在埠名（原廠板通常 `/dev/ttyACM0`、CH340 副廠板 `/dev/ttyUSB0`），
+  自動偵測兩種都找得到
+- IP 還沒確定的 Pi 可以先寫 `ansible_host: ""`，部署時用 `--limit` 跳過它（例如 `--limit pi-01,pi-02`）
 - 每台 Pi 只接一台 Arduino 時**不用填** `serial_port`，會自動偵測
 - 某台 Pi 接了不只一個 USB 序列裝置，才需要指定，用 `/dev/serial/by-id/` 的完整路徑（步驟 3.3 看到的那個）：
   ```yaml
         pi-07:
+          alias: Rear table cart
+          cart: table
           ansible_host: 172.18.177.110
-          board: uno
           serial_port: /dev/serial/by-id/usb-Arduino__www.arduino.cc__0042_xxxx-if00
   ```
 
@@ -418,7 +434,7 @@ ansible-playbook site.yml --limit pi-01
 ```
 TASK [Report] ****
 ok: [pi-01] =>
-  msg: 'pi-01: online · board mega · version main@abc1234 · serial /dev/serial/by-id/usb-Arduino...'
+  msg: 'pi-01: online · Camera lift cart (camera-lift) · version main@abc1234 · serial /dev/serial/by-id/usb-Arduino...'
 
 PLAY RECAP ****
 pi-01 : ok=16  changed=6  unreachable=0  failed=0  skipped=3 ...

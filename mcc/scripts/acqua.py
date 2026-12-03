@@ -2,7 +2,7 @@
 A stand-in for ACQUA Automation: talks to the motion API exactly as ACQUA's HttpCrane
 does (acqua/crane.py, docs/MCC_MOTION_API.md):
 
-    POST /api/motion/jobs   {"label", "targets": {"pi-03": {"SZM": 3350, ...}}}
+    POST /api/motion/jobs   {"label", "targets": {"pi-05": {"SZMA": 350, ...}}}
     GET  /api/motion/jobs/<id>  once per poll interval, until done / error / aborted
 
 It goes through Flask's test client instead of the network on purpose: every request
@@ -36,7 +36,7 @@ class AcquaClient:
 
     @staticmethod
     def targets(axes, room_targets):
-        """Room units by axis id -> ACQUA's format {device: {"SZM": firmware value}}.
+        """Room units by axis id -> ACQUA's format {device: {"SZMA": firmware value}}.
         Axes not wired to a Pi cannot be addressed by ACQUA and are left out."""
         by_id = {a.id: a for a in axes}
         out = {}

@@ -12,6 +12,7 @@ import pytest
 from helpers import apply, finished, motion, simulate
 from mcc import pi_client, services
 from mcc.room import Axis, RoomConfig, RoomConfigError, RoomState, firmware_failure, parse_axes
+from mcc.room.jobs import check_targets
 from conftest import AXES
 from mcc.setups import SetupStore, clean_overlays
 
@@ -20,11 +21,10 @@ from mcc.setups import SetupStore, clean_overlays
 
 def test_axis_conversion():
     lift = Axis('a', 'pi-01', 'SY', 0.75, 1.5, 'm', 'Lift', 0.07, 1.0)
-    assert lift.move_command(1.2) == 'SYM,450'          # mm from the home end
+    assert lift.move_command(1.2) == 'SYMA,450'          # mm from the home end
     assert lift.to_room(450) == pytest.approx(1.2)
     rot = Axis('r', 'pi-01', 'R', -180, 180, 'deg', 'Rot', 12, 0)
-    assert rot.move_command(-90) == 'RM,-90'
-    assert not Axis('t', 'pi-01', 'T', -15, 35, 'deg', 'Tilt', 6, 0).needs_home
+    assert rot.move_command(-90) == 'RM,-90' and rot.home_command == 'RH'
 
 
 @pytest.mark.parametrize('row, message', [
@@ -50,7 +50,19 @@ def test_same_firmware_axis_twice_is_rejected():
 def test_bundled_axis_table_is_valid():
     axes = parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8')))
     assert len(axes) == 19
-    assert {a.device for a in axes} == {f'pi-0{i}' for i in range(1, 8)}
+    assert {a.device for a in axes if a.wired} <= {f'pi-0{i}' for i in range(1, 8)}
+    assert not any(a.verified for a in axes)                 # only a plan until checked on the rig
+
+
+# Which firmware axes each cart has (the Pi project's commands.py), by the Pi it is on.
+CART_CHANNELS = {'pi-01': {'E'}, 'pi-02': {'SX', 'SY', 'SZ', 'R'}, 'pi-03': {'SX', 'SY', 'SZ', 'R'},
+                 'pi-04': {'SY'}, 'pi-05': {'SX', 'SY', 'SZ', 'R'}, 'pi-06': {'SY', 'T'}, 'pi-07': {'SY', 'T'}}
+
+
+def test_bundled_axis_table_only_uses_axes_the_carts_have():
+    for ax in parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8'))):
+        if ax.wired:
+            assert ax.ch in CART_CHANNELS[ax.device], f'{ax.id}: {ax.device} has no {ax.ch}'
 
 
 def test_broken_edit_keeps_the_last_good_table(tmp_path):
@@ -66,12 +78,12 @@ def test_broken_edit_keeps_the_last_good_table(tmp_path):
 # ----- running a setup -----
 
 def test_setup_homes_then_moves_in_table_order(rig):
-    resp = apply(rig, {'b.z': 1.0, 'a.x': 0.0, 'a.lift': 1.0, 'a.tilt': 10})
+    resp = apply(rig, {'b.z': 1.0, 'a.x': 0.0, 'a.lift': 1.0, 'a.cam': 1.5})
     assert resp.status_code == 202
     job = finished(rig, resp.get_json()['job']['id'])
     assert job['state'] == 'done'
-    # table order: a.lift, a.x, a.tilt, b.z; rails are homed first, the tilt servo is not
-    assert rig.commands() == ['SYH', 'SYM,500', 'SXH', 'SXM,1000', 'TM,10', 'SZH', 'SZM,1000']
+    # table order: a.lift, a.x, a.cam, b.z; rails are homed first, the camera elevator is not
+    assert rig.commands() == ['SYH', 'SYMA,500', 'SXH', 'SXMA,1000', 'ESP,150', 'SZH', 'SZMA,1000']
     assert [s['homed_first'] for s in job['steps']] == [True, True, False, True]
 
 
@@ -79,7 +91,7 @@ def test_homed_axes_are_not_homed_again_and_unchanged_axes_are_skipped(rig):
     finished(rig, apply(rig, {'a.lift': 1.0, 'a.x': 0.0}).get_json()['job']['id'])
     rig.sent.clear()
     job = finished(rig, apply(rig, {'a.lift': 1.0, 'a.x': 0.5}).get_json()['job']['id'])
-    assert rig.commands() == ['SXM,1500']
+    assert rig.commands() == ['SXMA,1500']
     assert job['unchanged'] == ['a.lift']
 
 
@@ -94,16 +106,16 @@ def test_arduino_restart_means_homing_again(rig):
     rig.session['pi-01'] = 's2'               # e.g. the Pi rebooted: the status poll shows a new session
     rig.sent.clear()
     finished(rig, apply(rig, {'a.lift': 1.2}).get_json()['job']['id'])
-    assert rig.commands() == ['SYH', 'SYM,700']
+    assert rig.commands() == ['SYH', 'SYMA,700']
 
 
 def test_restart_during_a_move_homes_and_moves_again(rig):
     finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
     rig.sent.clear()
-    rig.restart_on = 'SYM,700'
+    rig.restart_on = 'SYMA,700'
     job = finished(rig, apply(rig, {'a.lift': 1.2}).get_json()['job']['id'])
     assert job['state'] == 'done'
-    assert rig.commands() == ['SYM,700', 'SYH', 'SYM,700']
+    assert rig.commands() == ['SYMA,700', 'SYH', 'SYMA,700']
 
 
 def test_manual_home_counts(rig):
@@ -111,11 +123,11 @@ def test_manual_home_counts(rig):
     assert resp.status_code == 200
     rig.sent.clear()
     finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
-    assert rig.commands() == ['SYM,500']
+    assert rig.commands() == ['SYMA,500']
 
 
 def test_exceeded_travel_fails_the_job_and_skips_the_rest(rig):
-    rig.extra['SYM,500'] = ['Max Travel = -1', 'Exceeded Max travel.']
+    rig.extra['SYMA,500'] = ['Max Travel = -1', 'Exceeded Max travel.']
     job = finished(rig, apply(rig, {'a.lift': 1.0, 'b.z': 1.0}).get_json()['job']['id'])
     assert job['state'] == 'error'
     assert 'calibrated travel' in job['error']
@@ -124,10 +136,10 @@ def test_exceeded_travel_fails_the_job_and_skips_the_rest(rig):
 
 
 def test_firmware_failure_detection():
-    assert firmware_failure('SXM,5', {'arduino_result': 'ERR'})
+    assert firmware_failure('SXMA,5', {'arduino_result': 'ERR'})
     assert firmware_failure('SXH', {'arduino_result': 'DONE',
                                     'arduino_response': ['ERROR: limit switch timeout on pin 5', 'DONE']})
-    assert firmware_failure('SXM,5', {'arduino_result': 'DONE', 'arduino_response': ['DONE']}) is None
+    assert firmware_failure('SXMA,5', {'arduino_result': 'DONE', 'arduino_response': ['DONE']}) is None
 
 
 # ----- refusing before anything moves -----
@@ -265,6 +277,7 @@ def test_bundled_teams_examples_are_valid():
     for s in examples:
         assert set(s['axes']) == set(by_id), s['id']                 # every axis written
         assert all(by_id[k].min <= v <= by_id[k].max for k, v in s['axes'].items()), s['id']
+        check_targets(by_id, s['axes'])         # within the firmware's limits too (e.g. ESP 82 … 182 cm)
         assert clean_overlays(s['overlays']) == s['overlays'], s['id']        # stored already clean
 
 
@@ -287,9 +300,9 @@ def test_unverified_or_unwired_axes_never_move_for_real(rig):
 def test_unverified_and_unwired_axes_work_in_simulation(rig):
     simulate(rig, mode='manual')
     job = apply(rig, {'b.lift': 0.5, 'c.x': 0.5}).get_json()['job']
-    assert [s['command'] for s in job['steps']] == ['SYM,500', '(not wired: 500)']
+    assert [s['command'] for s in job['steps']] == ['SYMA,500', '(not wired: 500)']
     assert job['devices'] == ['pi-02']
     # ACQUA can reach a planned (unverified) axis by Pi + command, not an unwired one
-    assert motion(rig, {'pi-02': {'SYM': 100}}).status_code == 409        # a job is waiting
+    assert motion(rig, {'pi-02': {'SYMA': 100}}).status_code == 409        # a job is waiting
     rig.client.post(f'/api/room/jobs/{job["id"]}/finish', json={'result': 'done'})
-    assert motion(rig, {'pi-02': {'SYM': 100}}).status_code == 202
+    assert motion(rig, {'pi-02': {'SYMA': 100}}).status_code == 202

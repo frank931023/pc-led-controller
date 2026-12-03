@@ -194,7 +194,7 @@ def bad_requests(ctx):
         return {'label': 'bad', 'targets': {ax.device: {ax.move_key: value}}}
 
     cases = [
-        ('a Pi that does not exist', {'label': 'bad', 'targets': {'pi-999': {'SXM': 0}}}, None, 'no such device'),
+        ('a Pi that does not exist', {'label': 'bad', 'targets': {'pi-999': {'SXMA': 0}}}, None, 'no such device'),
         ('an unknown command', {'label': 'bad', 'targets': {ax.device: {'XYZ': 0}}}, None, 'unknown command'),
         (f'1 past the far end ({high + 1})', one(high + 1), None, 'outside its travel'),
         (f'1 before the near end ({low - 1})', one(low - 1), None, 'outside its travel'),

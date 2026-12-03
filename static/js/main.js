@@ -92,10 +92,8 @@ document.addEventListener('click', (e) => {
       runOnSelected(el.dataset.cmd, Number(el.dataset.timeout));
       break;
     case 'move': {
-      const input = $(`#mv-${el.dataset.prefix}`);
-      const v = input.value.trim();
-      if (v === '' || !Number.isFinite(Number(v))) { toast('Enter a number first', 'error'); input.focus(); return; }
-      runOnSelected(`${el.dataset.prefix},${v}`, Number(el.dataset.timeout));
+      const v = moveValue($(`#mv-${el.dataset.prefix}`));
+      if (v !== null) runOnSelected(`${el.dataset.prefix},${v}`, Number(el.dataset.timeout));
       break;
     }
     case 'custom': {

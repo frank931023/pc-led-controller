@@ -23,7 +23,8 @@ from mcc.setups import SetupStore                                       # noqa: 
 AXES = {'axes': [
     {'id': 'a.lift', 'device': 'pi-01', 'ch': 'SY', 'min': 0.5, 'max': 1.5, 'unit': 'm', 'speed': 10, 'verified': True},
     {'id': 'a.x', 'device': 'pi-01', 'ch': 'SX', 'min': -1.0, 'max': 1.0, 'unit': 'm', 'speed': 10, 'verified': True},
-    {'id': 'a.tilt', 'device': 'pi-01', 'ch': 'T', 'min': -15, 'max': 35, 'unit': 'deg', 'speed': 100, 'verified': True},
+    # camera elevator: absolute cm, nothing to home; wider than the firmware's 82 … 182 cm on purpose
+    {'id': 'a.cam', 'device': 'pi-01', 'ch': 'E', 'min': 0.8, 'max': 1.9, 'unit': 'm', 'speed': 10, 'verified': True},
     {'id': 'b.z', 'device': 'pi-02', 'ch': 'SZ', 'min': 0.0, 'max': 2.0, 'unit': 'm', 'speed': 10, 'verified': True},
     {'id': 'b.lift', 'device': 'pi-02', 'ch': 'SY', 'min': 0.0, 'max': 1.0, 'unit': 'm', 'speed': 10},
     {'id': 'c.x', 'device': None, 'ch': None, 'min': 0.0, 'max': 1.0, 'unit': 'm', 'speed': 10},

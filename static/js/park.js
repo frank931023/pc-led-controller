@@ -14,7 +14,7 @@ function parkSummary(id) {
   if (!keys.length) return 'Not set — Home leaves every axis at its home position';
   if (!catalog) {
     // Pi not reachable yet: names for the current firmware, raw prefix for anything else.
-    const names = { SXM: 'X', SYM: 'Y', SZM: 'Z', RM: 'Rotation', TM: 'Tilt' };
+    const names = { SXMA: 'X', SYMA: 'Y', SZMA: 'Z', RM: 'Rotation', ESP: 'Elevator', TO: 'Table' };
     return Object.keys(names).filter((k) => k in park).concat(keys.filter((k) => !(k in names)))
       .map((k) => `${names[k] || k} ${park[k]}`).join(' · ');
   }

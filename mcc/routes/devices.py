@@ -94,7 +94,7 @@ def update_pi(pi_id):
     """
     Change what the UI edits in place:
       {"alternative_name": "Left rail"}       "" clears it (the UI falls back to name)
-      {"park": {"SXM": 200, "RM": 90}}        parking position; {} clears it
+      {"park": {"SXMA": 200, "RM": 90}}       parking position; {} clears it
     """
     data = json_object()
     if data is None:
@@ -110,7 +110,7 @@ def update_pi(pi_id):
     if 'park' in data:
         park = data['park']
         if not isinstance(park, dict):
-            return fail('park must be an object like {"SXM": 200}', 400)
+            return fail('park must be an object like {"SXMA": 200}', 400)
         cleaned = clean_park(park)
         dropped = [k for k, v in park.items() if v is not None and k not in cleaned]
         if dropped:

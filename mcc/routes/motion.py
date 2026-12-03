@@ -2,13 +2,14 @@
 Motion jobs for ACQUA Automation (its docs/MCC_MOTION_API.md).
 
   POST /api/motion/jobs          {"label": "location2",
-                                  "targets": {"pi-03": {"SZM": 3350, "SXM": 1100, "RM": 0}, ...}}
+                                  "targets": {"pi-05": {"SZMA": 350, "SXMA": 1100, "RM": 0}, ...}}
                                  -> 202 {"job_id"}
   GET  /api/motion/jobs/<id>     -> {"job": {job_id, label, state, error, positions, ...}}
 
-ACQUA sends firmware values (mm from the home switch / degrees) per Pi and command. This is
-only a translation layer: every (device, command) is looked up in the axis table
-(room.json: pi-03 + SZ = hats.z), turned back into room units and handed to the same setup
+ACQUA sends firmware values per Pi and absolute-move command, exactly what the firmware takes:
+SXMA / SYMA / SZMA (mm from the home switch), RM (degrees), ESP (cm), TO (mm). This is only a
+translation layer: every (device, command) is looked up in the axis table (room.json:
+pi-05 + SZMA = hats.mrp), turned back into room units and handed to the same setup
 job the 3D room uses. So the order (axis-table order, one axis at a time), homing after
 an Arduino restart, the checks before anything moves and simulation all apply as they are.
 
@@ -17,33 +18,27 @@ the setup was not applied.
 """
 
 import math
-import re
 
 from flask import Blueprint
 
 from .. import services
 from ..room import RoomError
+from ..room.axes import MOVE_KEYS
 from ..web import BAD_JSON, fail, json_object, ok
 
 bp = Blueprint('motion', __name__)
 
-MOVE_KEY = re.compile(r'^(SX|SY|SZ|R|T)M$')
 STATES = {'running': 'running', 'aborting': 'running'}     # others map to themselves
-TILT_WARNING = 'TM (head tilt) is not implemented in the firmware yet: the head does not move'
-
-
-def _travel(ax):
-    """The axis's travel in firmware units (what ACQUA sends)."""
-    return (0, ax.to_device(ax.max)) if ax.unit == 'm' else (int(math.ceil(ax.min)), int(math.floor(ax.max)))
+KNOWN_KEYS = ' / '.join(MOVE_KEYS)
 
 
 def to_room_targets(targets):
     """
-    {device: {"SZM": value}} -> ({axis id: room value}, problems).
+    {device: {"SZMA": value}} -> ({axis id: room value}, problems).
     Everything is checked before a single axis moves.
     """
     if not isinstance(targets, dict) or not targets:
-        return None, ['targets must be a non-empty object: {"<device id>": {"SZM": 3350, ...}}']
+        return None, ['targets must be a non-empty object: {"<device id>": {"SZMA": 350, ...}}']
     wiring = {(ax.device, ax.ch): ax for ax in services.room.axes() if ax.wired}
     devices = {device for device, _ in wiring}
     out, problems = {}, []
@@ -55,21 +50,21 @@ def to_room_targets(targets):
             problems.append(f'{device}: no commands')
             continue
         for key, value in commands.items():
-            m = MOVE_KEY.match(str(key))
-            if not m:
-                problems.append(f'{device}: unknown command {key} (use SXM / SYM / SZM / RM / TM)')
+            ch = MOVE_KEYS.get(str(key))
+            if ch is None:
+                problems.append(f'{device}: unknown command {key} (use {KNOWN_KEYS})')
                 continue
-            ax = wiring.get((device, m.group(1)))
+            ax = wiring.get((device, ch))
             if ax is None:
-                problems.append(f'{device} {key}: nothing is wired to {device} {m.group(1)} in room.json')
+                problems.append(f'{device} {key}: nothing is wired to {device} {ch} in room.json')
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 problems.append(f'{device} {key}: not a number ({value!r})')
                 continue
-            low, high = _travel(ax)
+            low, high = ax.device_travel()
             if not low <= value <= high:
                 problems.append(f'{device} {key},{value:g}: outside its travel {low} … {high} '
-                                f'{"mm" if ax.unit == "m" else "°"} ({ax.id})')
+                                f'{ax.firmware_unit} ({ax.id})')
                 continue
             out[ax.id] = ax.to_room(round(value))
     return out, problems
@@ -77,7 +72,6 @@ def to_room_targets(targets):
 
 def motion_view(job):
     """A setup job in the shape ACQUA polls for."""
-    by_id = {ax.id: ax for ax in services.room.axes()}
     finished = job['state'] not in STATES
     steps = job['steps']
     view = {
@@ -85,12 +79,11 @@ def motion_view(job):
         'label': job['name'],
         'state': STATES.get(job['state'], job['state']),
         'error': job['error'] if job['state'] in ('error', 'aborted') else None,
-        # extras ACQUA may ignore: progress, time estimate, simulation, warnings
+        # extras ACQUA may ignore: progress, time estimate, simulation
         'progress': {'done': sum(s['state'] == 'done' for s in steps), 'total': len(steps),
                      'unchanged': len(job['unchanged'])},
         'eta_seconds': job['eta'],
         'simulated': job['simulated'],
-        'warnings': [TILT_WARNING] if any(by_id.get(a) and by_id[a].ch == 'T' for a in job['targets']) else [],
     }
     if job['state'] == 'aborted' and not view['error']:
         view['error'] = 'Stopped from the control center'

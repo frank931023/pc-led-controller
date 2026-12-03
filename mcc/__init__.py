@@ -1,5 +1,5 @@
 """
-Motion Control Center (PC side) - controls X/Y/Z rails, rotation and tilt on several
+Motion Control Center (PC side) - controls the rails, rotations, camera elevator and tables on several
 Arduinos, each behind a Raspberry Pi running the Flask service in
 ../pi-arduino-connection-test-0717.
 
