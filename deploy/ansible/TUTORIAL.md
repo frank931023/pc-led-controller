@@ -70,6 +70,9 @@ Ansible 對**每一台 Pi** 做的事：
 
 > **名稱很重要**：inventory 名稱 = Pi 的 `PI_ID` = 控制中心的 Device ID = Beszel 裡的名稱。
 > 取好就不要再改。建議用 `pi-01`、`pi-02` … 這種格式。
+>
+> 這 7 台也固定寫在控制中心的 `mcc/fleet.json`：還沒部署的會在網頁上顯示 **No IP yet**。
+> alias / cart 要跟那邊一樣，改名就兩邊一起改。
 
 ---
 

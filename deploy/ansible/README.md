@@ -64,7 +64,7 @@ ansible-playbook site.yml -e pc_api_token=xxxx     # 控制中心有設 API_TOKE
 | `pi_dir` | `group_vars/all.yml` | Pi 上的安裝位置，預設 `/opt/pi-arduino-controller` |
 | `monitoring` | `group_vars/all.yml` | `true` = 啟動 Beszel agent；`false` = 移除 |
 | `cart` | inventory（每台，**必填**） | 那台 Pi 控制的車：`camera-lift` / `ceiling` / `dixie` / `hat` / `table`，決定控制中心顯示哪些按鈕。沒填或填錯，playbook 會停在那台 |
-| `alias` | inventory（每台） | 用途名稱，控制中心顯示的名字（例如 `HAT cart`）；不填就用主機名稱 |
+| `alias` | inventory（每台） | 用途名稱，控制中心顯示的名字（例如 `HAT cart`）；不填就用主機名稱。要跟控制中心的 `mcc/fleet.json` 一樣 |
 | `board` | inventory（每台） | 那台車接的 Arduino：`mega` 或 `uno`，只是記錄（部署結果會印出來），指令由 `cart` 決定；`""` = 還沒確認 |
 | `serial_port` | inventory（每台） | Arduino 的序列埠；不填或 `""` 就自動偵測（`/dev/serial/by-id` 底下唯一的裝置） |
 | `pi_port` / `register_host` | inventory（每台） | API 埠、控制中心連這台 Pi 用的位址 |

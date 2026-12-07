@@ -31,7 +31,8 @@
 const POLL_MS = 5000;
 const HISTORY_MAX = 30;
 const ID_RE = /^[A-Za-z0-9_.-]{1,32}$/;                 // same rule as the server
-const STATUS_TEXT = { online: 'Online', busy: 'Busy', 'no-arduino': 'No Arduino', offline: 'Offline', checking: 'Checking' };
+const STATUS_TEXT = { online: 'Online', busy: 'Busy', 'no-arduino': 'No Arduino', offline: 'Offline', checking: 'Checking',
+                      'no-ip': 'No IP yet' };
 // Kind of cart each Pi reports (CART in the Pi's .env); it decides which buttons the Pi offers.
 const CART_TEXT = { 'camera-lift': 'Camera lift cart', ceiling: 'Ceiling cart', dixie: 'Dixie cart',
                     hat: 'HAT cart', table: 'Table cart' };
@@ -52,6 +53,7 @@ const state = {
   running: {},        // id -> { cmd, startedAt } for commands started from this tab
   catalogs: {},       // id -> command catalog from that Pi (GET /api/pi/<id>/commands)
   catalogErrors: {},  // id -> why the last catalog fetch failed
+  speakers: {},      // id -> speaker plans of the camera lift cart (GET /api/pi/<id>/speakers)
   loading: {},        // id -> true while the catalog is being fetched
   renaming: false,
   serverUp: true,
@@ -77,6 +79,13 @@ const label = (id) => {
   const d = state.devices[id];
   return (d && (d.alternative_name || d.name)) || id;
 };
+/** "192.168.1.217:5000", or "No IP yet" for a fleet Pi that is not deployed (mcc/fleet.json). */
+const addressOf = (id) => {
+  const d = state.devices[id];
+  return d && d.host ? `${d.host}:${d.port}` : 'No IP yet';
+};
+/** Pis that can be talked to (have an address). */
+const deployedIds = () => Object.keys(state.devices).filter((id) => state.devices[id].host);
 const statusOf = (id) => {
   const s = state.devices[id] && state.devices[id].status;
   return STATUS_TEXT[s] ? s : 'offline';

@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-04",
   "name": "T5-04-ANY-DESKPHONE-HEADSET",
-  "description": "同 Headset 擺法(§2.4)。沒附耳機的話用 Teams 認證耳機。軸值與 #2 相同。\n[換算] 嘴 z=0.15 高 1.20\n[人工] 耳機配戴同 #1\n[規範] Teams Audio Spec V5 §3.4.2 p.55 -> §2.4",
+  "description": "Same placement as Headset (§2.4). If no headset is supplied, use a Teams-certified headset. Axis values are the same as #2.\n[Derived] mouth z=0.15, height 1.20\n[Manual] Headset fitting as in #1\n[Spec] Teams Audio Spec V5 §3.4.2 p.55 -> §2.4",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

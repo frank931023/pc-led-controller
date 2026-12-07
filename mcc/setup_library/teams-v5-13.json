@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-13",
   "name": "T5-13-ANY-SHARED-VEP-TABLE",
-  "description": "AEC stability:HATS 到 DUT 1 m、嘴高出桌面 0.3 m;DUT 放桌面中心往前 20 cm,HRR 旋轉反射板放 DUT 後方 0.5 m(桌面中心往後 30 cm)。\n[換算] 嘴 z=0.15 高 1.25;桌面中心 z=1.35 高 0.95\n[人工] HRR I 旋轉反射板 30×40 cm,每秒轉 90° / 殘響室要打 6 通電話、跑 6 次,全部都要過\n[規範] Teams Audio Spec V5 §5.4.5 Fig.68 p.104-105 / §6.24",
+  "description": "AEC stability: HATS to DUT 1 m, mouth 0.3 m above the table top; DUT 20 cm in front of the table centre, HRR rotating reflector 0.5 m behind the DUT (30 cm behind the table centre).\n[Derived] mouth z=0.15, height 1.25; table centre z=1.35, height 0.95\n[Manual] HRR I rotating reflector 30x40 cm, turning 90° per second / reverberant room: make 6 calls, run 6 times, all must pass\n[Spec] Teams Audio Spec V5 §5.4.5 Fig.68 p.104-105 / §6.24",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

@@ -119,6 +119,10 @@ class Axis:
     # min / max match the calibrated travel. Until then the axis never moves for real.
     verified: bool = False
     note: str = ''
+    # Rails only: the home switch (firmware 0) is at max instead of min, so firmware values
+    # grow towards min (e.g. a Z rail that homes at the top). Lets room.json match a rail
+    # whose switch is on the other end without swapping min and max.
+    reverse: bool = False
 
     @property
     def channel(self):
@@ -155,6 +159,8 @@ class Axis:
     def _scale_and_origin(self):
         """firmware value = (room value - origin) * scale."""
         c = self.channel
+        if c and c.from_min and self.reverse:
+            return -c.scale, self.max
         if c:
             return c.scale, (self.min if c.from_min else 0.0)
         return (1000.0, self.min) if self.unit == 'm' else (1.0, 0.0)     # not wired: as a rail
@@ -185,8 +191,8 @@ class Axis:
         """(low, high): the whole firmware values that land inside min … max and that the
         firmware accepts. low > high when the two do not overlap at all."""
         scale, origin = self._scale_and_origin()
-        low = math.ceil(round((self.min - origin) * scale, 6))
-        high = math.floor(round((self.max - origin) * scale, 6))
+        ends = sorted(round((v - origin) * scale, 6) for v in (self.min, self.max))   # reverse: scale < 0
+        low, high = math.ceil(ends[0]), math.floor(ends[1])
         limits = self.channel and self.channel.limits
         if limits:
             low, high = max(low, limits[0]), min(high, limits[1])
@@ -202,10 +208,17 @@ class Axis:
         return abs(b - a) / self.speed
 
     def view(self):
+        scale, origin = self._scale_and_origin()
         return {'id': self.id, 'device': self.device, 'ch': self.ch, 'label': self.label,
                 'unit': self.unit, 'min': self.min, 'max': self.max,
                 'speed': self.speed, 'default': self.default,
-                'wired': self.wired, 'verified': self.verified, 'note': self.note}
+                'wired': self.wired, 'verified': self.verified, 'note': self.note,
+                'reverse': self.reverse,
+                # what the 3D room needs to show the exact command before sending it:
+                # firmware value = round((target - origin) * scale), sent as "<move_key>,<value>"
+                'move_key': self.move_key if self.wired else None,
+                'home_command': self.home_command if self.needs_home else None,
+                'scale': scale, 'origin': origin, 'firmware_unit': self.firmware_unit}
 
 
 def _row_problems(row, aid, ids, wiring, low, high, speed):
@@ -230,6 +243,11 @@ def _row_problems(row, aid, ids, wiring, low, high, speed):
             problems.append(f'{device} {ch} is already used by {wiring[(device, ch)]}')
     if not isinstance(row.get('verified', False), bool):
         problems.append('verified must be true or false')
+    reverse = row.get('reverse', False)
+    if not isinstance(reverse, bool):
+        problems.append('reverse must be true or false')
+    elif reverse and not (ch in CHANNELS and CHANNELS[ch].from_min):
+        problems.append('reverse is only for rails (ch SX, SY or SZ)')
     if unit not in UNITS:
         problems.append('unit must be m or deg')
     if not low < high:
@@ -277,7 +295,8 @@ def parse_axes(data):
             continue
         ax = Axis(aid, row.get('device'), row.get('ch'), low, high, row['unit'],
                   str(row.get('label') or aid), speed, min(high, max(low, default)),
-                  verified=bool(row.get('verified', False)), note=str(row.get('note') or ''))
+                  verified=bool(row.get('verified', False)), note=str(row.get('note') or ''),
+                  reverse=bool(row.get('reverse', False)))
         problem = _travel_problem(ax)
         if problem:
             errors.append(f'{where}: {problem}')
@@ -347,11 +366,21 @@ def firmware_failure(command, body):
     """
     if body.get('arduino_result') == 'ERR':
         return f'The firmware does not know {command}'
-    for line in body.get('arduino_response') or []:
-        text = str(line)
+    lines = [str(line) for line in body.get('arduino_response') or []]
+    for text in lines:
         if 'Exceeded Max travel' in text:
-            return (f'{command}: beyond the calibrated travel '
-                    '(calibrate this axis first, or check the target)')
+            # The firmware prints its calibrated travel just before: "Max Travel = 2150"
+            travel = next((m.group(1) for m in map(_MAX_TRAVEL_RE.search, lines) if m), None)
+            if travel is not None and int(travel) < 0:
+                return (f'{command}: beyond the calibrated travel — this axis is not calibrated '
+                        f'(Max Travel = {travel}): run its Calibrate once on the Devices page')
+            if travel is not None:
+                return (f'{command}: beyond the calibrated travel (Max Travel = {travel} mm): '
+                        'check the target, or the axis\'s min / max in room.json')
+            return f'{command}: beyond the calibrated travel (calibrate this axis first, or check the target)'
         if text.startswith('ERROR'):
             return f'{command}: {text}'
     return None
+
+
+_MAX_TRAVEL_RE = re.compile(r'Max Travel\s*=\s*(-?\d+)', re.IGNORECASE)

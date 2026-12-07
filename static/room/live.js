@@ -31,8 +31,23 @@ const DEV_TEXT = {
   'no-arduino': ['warn', 'No Arduino'],
   checking: ['warn', 'Checking'],
   offline: ['bad', 'Offline'],
+  'no-ip': ['bad', 'No IP yet'],
   missing: ['bad', 'Not in the device list'],
 };
+
+/** Python's round(): halves go to the even neighbour. The server converts with it, so the
+ *  command shown before moving must use it too (Math.round(130.5) = 131, Python says 130). */
+export function roundHalfEven(x) {
+  const r = Math.round(x);
+  return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
+}
+
+/** The exact firmware command the control center sends for this target (see Axis.view()). */
+export function moveCommand(ax, target) {
+  if (!ax?.move_key) return null;
+  // same floating-point operations as Axis.to_device, so the same result
+  return `${ax.move_key},${roundHalfEven((target - ax.origin) * ax.scale)}`;
+}
 
 const ACTIVE = ['running', 'aborting'];
 const STEP_TEXT = { homing: 'Homing first', moving: 'Moving' };
@@ -242,11 +257,14 @@ export function createLive({ controls, applyToScene, statusHost }) {
             ${secs !== null ? ` · about <b>${fmt.secs(secs)}</b>` : ''}
             ${ax ? ` · device <b>${esc(ax.device)}</b>` : ''}
           </div>
-          ${ax ? `<div class="mvcmd">Firmware command: <code>${esc(ax.ch)}M,${
-            ax.unit === 'deg' ? Math.round(target) : Math.round((target - ax.min) * 1000)}</code></div>` : ''}
+          ${moveCommand(ax, target) ? `<div class="mvcmd">Firmware command: <code>${
+            esc(moveCommand(ax, target))}</code></div>` : ''}
         </div>
-        ${known ? '' : `<div class="bxnote">This axis is not homed since its Arduino restarted:
-          it is homed first (<code>${esc(ax?.ch || '')}H</code>), then moved.</div>`}
+        ${known ? '' : ax?.home_command
+          ? `<div class="bxnote">This axis is not homed since its Arduino restarted:
+            it is homed first (<code>${esc(ax.home_command)}</code>), then moved.</div>`
+          : `<div class="bxnote">Where this axis is now is not known yet (nothing sent to it since its
+            Arduino started). It needs no homing: it goes straight to the target.</div>`}
         <div class="bxnote warn">The rig will really move, and <b>it cannot be stopped halfway</b>:
           the firmware has no stop command. Make sure nobody and no cable is in the way.</div>`,
       ok: 'Move',

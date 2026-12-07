@@ -20,7 +20,7 @@ function renderList() {
         ${indicator}
         <div class="t">
           <b>${esc(label(id))}</b>
-          <small>${esc([`${d.host}:${d.port}`, cartNote(id)].filter(Boolean).join(' · '))}</small>
+          <small>${esc([addressOf(id), cartNote(id)].filter(Boolean).join(' · '))}</small>
           ${healthLine(d.health)}
         </div>
         ${alertsFor(id).length ? `<span class="badge offline" title="${esc(alertsFor(id).map((a) => a.text).join('\n'))}">⚠ ${alertsFor(id).length}</span>` : ''}
@@ -142,6 +142,7 @@ function renderDetail() {
     </div>
     <div class="health" id="health"></div>
     <div class="park" id="park"></div>
+    <div class="spkp" id="speakers" hidden></div>
     <h2>Controls</h2>
     <div class="grow"><div class="groups" id="groups"></div></div>
     <div class="custom">
@@ -152,6 +153,7 @@ function renderDetail() {
   updateHeader();
   renderHealth();
   renderPark();
+  renderSpeakers();
   renderHistory();
   loadCatalog(id);      // marks the device as loading before the first paint
   renderControls();
@@ -163,7 +165,7 @@ function updateHeader() {
   const d = state.devices[id];
   if (!d || !$('#d-badge')) return;
   if (!state.renaming) $('#d-title').textContent = label(id);
-  $('#d-sub').textContent = [d.name, `${d.host}:${d.port}`, cartNote(id), d.app_version]
+  $('#d-sub').textContent = [d.name, addressOf(id), cartNote(id), d.app_version]
     .filter(Boolean).join(' · ');
   const s = statusOf(id);
   $('#d-badge').className = `badge ${s}`;
@@ -197,7 +199,7 @@ function renderBusy() {
   const cmd = busyCmd(id);
   const prefix = cmd ? cmd.split(',')[0] : null;
   $$('#detail .cmd').forEach((b) => {
-    b.disabled = !!cmd;
+    b.disabled = !!cmd || b.dataset.out === '1';     // speaker out of reach stays off
     b.classList.toggle('running', !!cmd && (b.dataset.cmd === cmd || b.dataset.prefix === prefix));
   });
   const remove = $('#d-remove');
@@ -244,9 +246,15 @@ function interpretResult(piResponse) {
   // ⚠ Firmware still ends with DONE when a move exceeds the travel limit; only this
   // line tells us nothing actually moved (e.g. axis not calibrated yet).
   const exceeded = lines.some((l) => /exceeded max travel/i.test(l));
+  // "Max Travel = -1" before it: the axis was never calibrated
+  const uncalibrated = exceeded && lines.some((l) => /max travel\s*=\s*-\d/i.test(l));
+  // e.g. "ERROR: limit switch timeout ..." — also followed by DONE
+  const failed = lines.some((l) => /^ERROR/.test(String(l)));
   if (r.arduino_result === 'DONE') {
-    return exceeded ? { text: 'Out of range', cls: 'warn', lines, ok: false }
-                    : { text: 'Done', cls: 'ok', lines, ok: true };
+    if (uncalibrated) return { text: 'Not calibrated', cls: 'warn', lines, ok: false };
+    if (exceeded) return { text: 'Out of range', cls: 'warn', lines, ok: false };
+    if (failed) return { text: 'Firmware error', cls: 'fail', lines, ok: false };
+    return { text: 'Done', cls: 'ok', lines, ok: true };
   }
   if (r.arduino_result === 'ERR') return { text: 'Unknown command', cls: 'fail', lines, ok: false };
   return { text: r.arduino_result || 'No response', cls: 'idle', lines, ok: false };
@@ -307,8 +315,8 @@ async function testDevice(id, quiet = false) {
 }
 
 async function testAll() {
-  const ids = Object.keys(state.devices);
-  if (!ids.length) return;
+  const ids = deployedIds();                    // a Pi without an IP has nothing to test
+  if (!ids.length) { toast('No Pi has an IP address yet', 'error'); return; }
   const btn = $('#btn-test-all');
   btn.disabled = true;
   btn.textContent = 'Testing…';
@@ -322,7 +330,7 @@ async function testAll() {
 async function removeDevice(id) {
   const d = state.devices[id];
   const linked = !!d.health;
-  const text = `${id} (${d.host}) will be removed from this list. The Pi itself is not changed.`
+  const text = `${id} (${addressOf(id)}) will be removed from this list. The Pi itself is not changed.`
     + (linked ? ' If its monitoring agent keeps running, it registers again and shows up under "Unlinked agents".' : '');
   const answer = await confirmDialog(`Remove ${label(id)}?`, text, 'Remove',
     linked ? 'Also delete its health history' : null);

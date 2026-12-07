@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-08",
   "name": "T5-08-RR-PERSONAL-SPK",
-  "description": "HATS 到 DUT 1 m。吊架 1 放 DUT 麥克風旁 —— 高度 1.40 是假設 webcam 夾在 24\" 螢幕頂端。\n[換算] 嘴 z=0.15 高 1.25;桌面中心 z=1.15 高 0.95\n[人工] 吊架 1 高度依 DUT 麥克風實際高度調整\n[規範] Teams Audio Spec V5 §4.4.2 Fig.37 p.72",
+  "description": "HATS to DUT 1 m. Gantry 1 next to the DUT microphone; height 1.40 assumes a webcam clipped on top of a 24\" monitor.\n[Derived] mouth z=0.15, height 1.25; table centre z=1.15, height 0.95\n[Manual] Adjust gantry 1 height to the actual DUT microphone height\n[Spec] Teams Audio Spec V5 §4.4.2 Fig.37 p.72",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

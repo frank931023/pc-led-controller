@@ -22,6 +22,8 @@ ONLINE = 'online'
 BUSY = 'busy'               # Pi is fine and running a command (possibly not sent by us)
 NO_ARDUINO = 'no-arduino'
 OFFLINE = 'offline'
+NO_IP = 'no-ip'             # in the fleet (mcc/fleet.json) but not deployed: no address to call
+NO_IP_MESSAGE = 'No IP address yet: fill in ansible_host in inventory.yml and run Ansible'
 
 # The Pi sends `?` with a 3 s limit, and reopening the serial port costs another 3 s
 # (the Arduino reboots on open). Waiting less than that would report a healthy Pi as offline.
@@ -72,6 +74,8 @@ def _json(resp):
 
 
 def _request(method, device, endpoint, timeout, **kwargs):
+    if not device.get('host'):
+        raise PiError(NO_IP_MESSAGE, NO_IP, 503)
     try:
         resp = requests.request(method, _url(device, endpoint), timeout=timeout, **kwargs)
     except requests.exceptions.Timeout:

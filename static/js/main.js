@@ -55,8 +55,9 @@ async function refresh() {
   updateHeader();
   renderHealth();
   renderPark();
+  renderSpeakers();
   renderBusy();
-  if (!state.catalogs[state.selected] && statusOf(state.selected) !== 'offline') loadCatalog(state.selected);
+  if (!state.catalogs[state.selected] && !['offline', 'no-ip'].includes(statusOf(state.selected))) loadCatalog(state.selected);
 }
 
 /** Run one command on one device. Resolves true only if it really did what was asked. */
@@ -72,6 +73,7 @@ document.addEventListener('click', (e) => {
     if (overlay.id === 'cont-ov') closeContainers();
     if (overlay.id === 'rules-ov') closeRules();
     if (overlay.id === 'park-ov') closePark();
+    if (overlay.id === 'spk-ov') closeSpeakers();
     if ((overlay.id === 'confirm-ov' || overlay.id === 'token-ov') && overlay.cancel) overlay.cancel();
     return;
   }
@@ -146,6 +148,11 @@ document.addEventListener('click', (e) => {
     case 'close-park': closePark(); break;
     case 'clear-park': savePark(null, true); break;
     case 'park-device': parkDevice(state.selected); break;
+    case 'speaker': moveSpeaker(state.selected, Number(el.dataset.n)); break;
+    case 'speaker-plan': loadSpeakers(state.selected); break;
+    case 'open-speakers': openSpeakers(); break;
+    case 'close-speakers': closeSpeakers(); break;
+    case 'reset-speakers': saveSpeakers(null, true); break;
     case 'close-charts': closeCharts(); break;
     case 'chart-range': setChartRange(el.dataset.range); break;
     case 'run-script': runScript(el.dataset.id); break;
@@ -171,6 +178,7 @@ document.addEventListener('keydown', (e) => {
     else if ($('#cont-ov').classList.contains('on')) closeContainers();
     else if ($('#rules-ov').classList.contains('on')) closeRules();
     else if ($('#park-ov').classList.contains('on')) closePark();
+    else if ($('#spk-ov').classList.contains('on')) closeSpeakers();
   }
 });
 
@@ -184,6 +192,7 @@ $('#charts').addEventListener('mouseleave', hideChartCursor);
 $('#add-form').addEventListener('submit', submitAdd);
 $('#rules-form').addEventListener('submit', saveRules);
 $('#park-form').addEventListener('submit', savePark);
+$('#spk-form').addEventListener('submit', saveSpeakers);
 
 // Refresh right away when the tab becomes visible again; skip polling while hidden.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

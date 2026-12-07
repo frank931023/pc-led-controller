@@ -4,7 +4,7 @@ import re
 
 from flask import jsonify, request
 
-from . import services
+from . import pi_client, services
 
 # The ID ends up in URLs and in the HTML, so keep it to safe characters.
 ID_RE = re.compile(r'^[A-Za-z0-9_.-]{1,32}$')
@@ -35,8 +35,13 @@ def json_object():
 
 
 def device_view(device_id, device, device_health=None):
-    """A device as the API returns it: stored fields + live status + health."""
-    return {**device, **services.monitor.snapshot(device_id), 'health': device_health}
+    """A device as the API returns it: stored fields + live status + health.
+    cart: what the Pi itself reports once it has been online, else the fleet's (mcc/fleet.json)."""
+    live = services.monitor.snapshot(device_id)
+    if not device.get('host'):
+        live['status'] = pi_client.NO_IP          # nothing to probe: known at once, no "checking"
+    return {**device, **live, 'cart': live.get('cart') or device.get('cart') or None,
+            'health': device_health}
 
 
 def validate_device_fields(data):

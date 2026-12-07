@@ -33,7 +33,10 @@ function monitorCardHtml(id) {
   const s = statusOf(id);
   const active = alertsFor(id);
   let body;
-  if (!h) {
+  if (!d.host) {
+    body = `<div class="hnote">Not deployed yet: no IP address. Fill in <code>ansible_host</code> for ${esc(id)}
+              in inventory.yml and run Ansible.</div>`;
+  } else if (!h) {
     body = `<div class="hnote">${d.beszel_system_id === 'none' ? 'Not linked to a monitoring agent.' : 'No monitoring agent yet.'}
               <span class="sp"></span><button class="sm" data-action="goto-device" data-id="${esc(id)}">Link…</button></div>`;
   } else {
@@ -59,7 +62,7 @@ function monitorCardHtml(id) {
   return `
     <div class="mcard ${active.length ? 'alerting' : ''}">
       <div class="mhead">
-        <div class="t"><b>${esc(label(id))}</b><small>${esc(id)} · ${esc(d.host)}</small></div>
+        <div class="t"><b>${esc(label(id))}</b><small>${esc(id)} · ${esc(addressOf(id))}</small></div>
         <span class="badge ${s}" title="Control connection">${STATUS_TEXT[s]}</span>
         ${agent}
       </div>

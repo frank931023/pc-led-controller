@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-05",
   "name": "T5-05-AR-DESKPHONE-SPK",
-  "description": "嘴高出桌面 30 cm、到話機水平 0.70 m;話機放桌面中心(離前緣 40 cm)。\n[換算] 嘴 z=0.15 高 1.25;桌面中心 z=0.85 高 0.95\n[人工] 話機放在桌面正中央,面向 HATS\n[規範] Teams Audio Spec V5 §3.4.3 Fig.22 p.56",
+  "description": "Mouth 30 cm above the table top, 0.70 m horizontally to the phone; phone at the table centre (40 cm from the front edge).\n[Derived] mouth z=0.15, height 1.25; table centre z=0.85, height 0.95\n[Manual] Phone in the middle of the table, facing the HATS\n[Spec] Teams Audio Spec V5 §3.4.3 Fig.22 p.56",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

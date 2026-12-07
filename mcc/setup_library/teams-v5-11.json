@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-11",
   "name": "T5-11-RR-SHARED-TABLE-T1P1",
-  "description": "Talker 1(HATS)Position 1:到 DUT 1 m、嘴高出桌面 0.3 m。吊架 1 放 DUT 麥克風旁(Talker 1 那側)。\n[換算] 嘴 z=0.15 高 1.25;桌面中心 z=1.15 高 0.95\n[人工] Talker 2(人工嘴)在半徑 1.5 m 的 Pos1/Pos2 —— 房間沒有對應軸 / Talker 1 Position 2 在 1 m 圓上另一個角度 —— HATS 橫移只有 ±0.55 m(最多約 33°),需另存擺位或人工轉 / DUT 方向:純音訊朝按鍵最好操作的那面、有影像朝螢幕、有延伸件朝延伸件軸線\n[規範] Teams Audio Spec V5 §5.4.3 Fig.56/57 p.93-94",
+  "description": "Talker 1 (HATS) Position 1: 1 m to the DUT, mouth 0.3 m above the table top. Gantry 1 next to the DUT microphone (on the Talker 1 side).\n[Derived] mouth z=0.15, height 1.25; table centre z=1.15, height 0.95\n[Manual] Talker 2 (artificial mouth) at Pos1/Pos2 on a 1.5 m radius; the room has no axis for it / Talker 1 Position 2 is another angle on the 1 m circle; HATS cross travel is only ±0.55 m (about 33° max), so save a separate setup or rotate by hand / DUT orientation: audio-only faces the side with the easiest buttons, video faces the display, with extension faces along the extension axis\n[Spec] Teams Audio Spec V5 §5.4.3 Fig.56/57 p.93-94",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

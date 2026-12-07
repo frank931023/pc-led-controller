@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-02",
   "name": "T5-02-RR-HEADSET-HATS-3QUEST",
-  "description": "3QUEST BGnoise:量測麥克風(吊架 1)放在 DUT 麥克風旁 —— 預設放嘴角旁 6 cm。\n[換算] 嘴 z=0.15 高 1.20\n[人工] 量測麥克風依耳機形式微調:boom 型貼 boom 麥克風、無 boom 型貼耳罩麥克風 / Open Office distractor:第二支人工嘴在半徑 60 cm 的 -90/-45/0/+45/+90° 共 5 點 —— 房間沒有對應軸\n[規範] Teams Audio Spec V5 §2.4.2 Fig.4 p.38",
+  "description": "3QUEST BGnoise: measurement microphone (gantry 1) next to the DUT microphone, by default 6 cm beside the mouth corner.\n[Derived] mouth z=0.15, height 1.20\n[Manual] Fine-tune the measurement mic by headset type: boom type next to the boom mic, no-boom type next to the earcup mic / Open Office distractor: second artificial mouth at 5 points on a 60 cm radius (-90/-45/0/+45/+90°); the room has no axis for it\n[Spec] Teams Audio Spec V5 §2.4.2 Fig.4 p.38",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

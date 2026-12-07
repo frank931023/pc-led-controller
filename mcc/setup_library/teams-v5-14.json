@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-14",
   "name": "T5-14-ANY-SHARED-VEP-EDGE",
-  "description": "AEC stability(edge of room):同 #10 的 HATS/螢幕位置,HRR 反射板放在 DUT 麥克風軸線上、DUT 前方 0.5 m。\n[換算] 嘴 z=1.35 高 1.10;螢幕 z=2.35 中心高 1.10(嘴到螢幕 1.00 m)\n[人工] 反射板要另外的架子:前桌如果拿來當架子,桌面會擋住嘴 -> DUT 的直達路徑 / 殘響室要打 6 通電話、跑 6 次\n[規範] Teams Audio Spec V5 §5.4.6 Fig.69 p.106 / §6.24",
+  "description": "AEC stability (edge of room): HATS/display positions as in #10, HRR reflector on the DUT microphone axis, 0.5 m in front of the DUT.\n[Derived] mouth z=1.35, height 1.10; display z=2.35, centre height 1.10 (mouth to display 1.00 m)\n[Manual] The reflector needs its own stand: if the front table is used as the stand, the table top blocks the direct mouth -> DUT path / reverberant room: make 6 calls, run 6 times\n[Spec] Teams Audio Spec V5 §5.4.6 Fig.69 p.106 / §6.24",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

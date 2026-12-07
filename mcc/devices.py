@@ -15,6 +15,7 @@ import shutil
 import threading
 import time
 
+from . import speakers
 from .storage import write_json_atomic
 
 log = logging.getLogger(__name__)
@@ -89,6 +90,39 @@ class DeviceStore:
             if new != self._devices:
                 self._commit(new)
             return copy.deepcopy(new[device_id]), created
+
+    def ensure(self, fleet):
+        """
+        Make sure every Pi of the fleet (mcc/fleet.json) is in the list. A missing one is
+        added without a host: it shows as "No IP yet" until the deploy tool registers it.
+        An existing one keeps everything set by hand; only what says nothing is filled in:
+          - no cart yet                        -> the fleet's cart
+          - name still the bare id ("pi-03")   -> the fleet's name ("Rear ceiling cart")
+          - alternative_name equal to the id   -> cleared (it would hide the fleet's name)
+        Returns the ids that were added.
+        """
+        with self._lock:
+            self._reload_if_changed()
+            new = copy.deepcopy(self._devices)
+            added = []
+            for pi in fleet:
+                pid = pi['id']
+                current = new.get(pid)
+                if current is None:
+                    new[pid] = _clean(pid, {'host': '', 'name': pi['name'], 'cart': pi['cart']})
+                    added.append(pid)
+                    continue
+                fixed = dict(current)
+                if not fixed['cart']:
+                    fixed['cart'] = pi['cart']
+                if fixed['name'] == pid:
+                    fixed['name'] = pi['name']
+                if fixed['alternative_name'] == pid:
+                    fixed['alternative_name'] = ''
+                new[pid] = _clean(pid, fixed)
+            if new != self._devices:
+                self._commit(new)
+            return added
 
     def update(self, device_id, **fields):
         """Returns the updated device, or None if it does not exist."""
@@ -172,6 +206,8 @@ def _clean(device_id, info):
         'port': port,
         'name': str(info.get('name') or device_id).strip(),
         'alternative_name': str(info.get('alternative_name') or '').strip(),
+        # Kind of cart this Pi drives (mcc/fleet.json); the Pi's own report wins once it is online
+        'cart': str(info.get('cart') or '').strip(),
         # Link to a Beszel system (see beszel_client.BeszelSync):
         #   ""      not linked yet, auto-match by name allowed
         #   "none"  user unlinked it on purpose, never auto-match
@@ -182,6 +218,8 @@ def _clean(device_id, info):
         # Parking position, by absolute-move command: {"SXMA": 200, "RM": 90}. "Home all"
         # homes every axis, then moves each listed axis here. Axes left out stay home.
         'park': clean_park(info.get('park')),
+        # Camera lift cart only: the speaker buttons' settings (mcc/speakers.py). {} = defaults.
+        'speakers': speakers.clean(info.get('speakers')),
     }
 
 

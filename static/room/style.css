@@ -29,7 +29,7 @@ body {
 }
 #hint b { color: var(--fg); font-weight: 600; }
 
-/* ── 側邊欄 ── */
+/* -- Sidebar -- */
 #panel {
   width: 300px; flex: none; background: var(--panel);
   border-left: 1px solid var(--border);
@@ -90,7 +90,7 @@ button.on {
 }
 
 /* ══════════════════════════════════════════════════
-   兩個模式、確認框、即時狀態
+   the two modes, confirm dialogs, live status
    ══════════════════════════════════════════════════ */
 
 :root {
@@ -98,10 +98,10 @@ button.on {
   --bad: #f85149;
 }
 
-/* ── 模式切換 ──
-   做成兩格分段控制而不是下拉或開關:兩個模式的行為差很多(一個碰不到
-   機構,一個一動就是真的動),必須隨時看得出現在在哪一個,不能藏在
-   收起來的選單裡。 */
+/* -- Mode switch --
+   A two-segment control instead of a dropdown or toggle: the two modes behave very differently (one
+   never touches the rig, in the other every change really moves it), so the current mode must always
+   be visible, not hidden in a collapsed menu. */
 .modesw {
   display: grid; grid-template-columns: 1fr 1fr; gap: 0;
   border: 1px solid var(--border); border-radius: 8px;
@@ -114,12 +114,12 @@ button.on {
 .modesw button + button { border-left: 1px solid var(--border); }
 .modesw button:hover { color: var(--fg); background: #1c2129; }
 .modesw button.on { background: var(--accent); color: #fff; font-weight: 600; }
-/* 即時模式底色帶一點暖色 —— 進到「會讓機構動」的模式時,整個側欄要有
-   感覺上的差別,不只是一顆按鈕亮起來。 */
+/* Live mode gets a slightly warm background: entering the mode that moves the rig should change the
+   feel of the whole sidebar, not just light up one button. */
 body[data-mode=live] #panel { background: #191a17; }
 body[data-mode=live] .modesw button.on { background: var(--warn); color: #241c05; }
 
-/* ── 動作列 ── */
+/* -- Action row -- */
 .modebar .lbl {
   display: block; font-size: 10px; color: var(--muted); margin: 12px 0 4px;
   text-transform: uppercase; letter-spacing: .05em;
@@ -155,8 +155,8 @@ button:disabled:hover { border-color: var(--border); background: #0d1116; }
 
 .presets { margin: -6px 0 13px; }
 
-/* ── 控制項在即時模式下多出來的東西 ── */
-.ctl .row .val.est { color: var(--warn); }          /* 估計值,不是量到的 */
+/* -- Extra control parts in live mode -- */
+.ctl .row .val.est { color: var(--warn); }          /* estimated, not measured */
 .ctl .tgt {
   font-size: 10px; color: var(--warn); margin-top: 4px; line-height: 1.5;
 }
@@ -170,7 +170,7 @@ button:disabled:hover { border-color: var(--border); background: #0d1116; }
 }
 input[type=range]:disabled { opacity: .45; cursor: default; }
 
-/* ── 即時狀態區 ── */
+/* -- Live status area -- */
 #livestatus:not(:empty) { margin-bottom: 16px; }
 .lv {
   border: 1px solid var(--border); border-left-width: 3px;
@@ -207,10 +207,10 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .dev.warn { color: var(--warn); border-color: #d2992255; background: #d2992214; }
 .dev.bad { color: var(--bad); border-color: #f8514955; background: #f8514914; }
 
-/* ══ 對話框 ══
-   自己做而不是用 confirm():移動確認框要講的東西比一行字多(哪根軸、
-   從哪到哪、走多遠、幾秒、送出去的指令),而且 confirm() 會把 3D 的
-   render loop 一起凍住,按下去之前畫面是死的。 */
+/* ══ Dialogs ══
+   Custom instead of confirm(): the move confirmation says more than one line (which axis, from where
+   to where, how far, how long, the commands sent), and confirm() freezes the 3D render loop, so the
+   view would be dead until it is answered. */
 .ov {
   position: fixed; inset: 0; z-index: 400; display: none;
   align-items: center; justify-content: center; padding: 20px;
@@ -244,7 +244,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .acts { display: flex; gap: 8px; margin-top: 18px; }
 .acts button { flex: 1; padding: 8px 12px; }
 
-/* 移動確認框的主體 —— 「從哪到哪」要一眼看完,所以放大、對齊 */
+/* Move confirmation body: "from -> to" must read at a glance, so it is large and aligned */
 .mv { text-align: center; padding: 4px 0 2px; }
 .mv .mvname { font-size: 13px; font-weight: 600; margin-bottom: 10px; }
 .mv .mvrow {
@@ -273,7 +273,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .mvlist > div + div { border-top: 1px solid var(--border); }
 .mvlist b { color: var(--accent); font-variant-numeric: tabular-nums; }
 
-/* ── 提示條 ── */
+/* -- Toast -- */
 #toasts {
   position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
   z-index: 500; display: flex; flex-direction: column; gap: 6px;
@@ -291,9 +291,9 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .toast.out { opacity: 0; transition: opacity .25s; }
 @keyframes tin { from { transform: translateY(8px); opacity: 0; } }
 
-/* ── 切模式的確認框 ──
-   兩個模式底下同一根拉桿的意思完全不一樣(一邊畫圖,一邊對真機構下指令),
-   所以切換不做成無聲的 toggle。框上一條一條講清楚會變成什麼樣。 */
+/* -- Mode switch confirmation --
+   The same slider means something completely different in each mode (one draws, the other commands the
+   real rig), so switching is not a silent toggle. The dialog lists exactly what will change. */
 .mdsw { margin-top: 14px; }
 .mdsw .r {
   display: flex; gap: 10px; align-items: flex-start;
@@ -304,8 +304,8 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .mdsw .r b { color: var(--fg); font-weight: 600; }
 .mdsw.live .r b { color: var(--warn); }
 
-/* 切到即時模式之前先探一次,結果放最上面 —— 「切過去才發現讀不到」
-   那個資訊來得太晚。 */
+/* Probe once before switching to live mode and show the result at the top: finding out it can't
+   read anything only after switching is too late. */
 .mdst {
   border-radius: 7px; padding: 10px 12px; font-size: 12px;
   border: 1px solid var(--border); border-left-width: 3px; background: #0d1116;

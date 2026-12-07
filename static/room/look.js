@@ -1,10 +1,10 @@
 /**
- * 聲學測試室 —— 外觀
+ * Acoustic test room: appearance
  *
- * 顏色、透明度、燈光、相機。**跟實體尺寸無關**,改這裡不會影響任何量測意義。
- * 要改尺寸請去 spec.js。
+ * Colours, opacity, lights, camera. **Unrelated to physical dimensions**: changes here never affect
+ * what a measurement means. To change sizes, go to spec.js.
  *
- * 結構刻意跟 spec.js 對齊,config.js 會把兩邊深層合併成一個 CONFIG。
+ * The structure deliberately mirrors spec.js; config.js deep-merges both into one CONFIG.
  */
 
 export const LOOK = {
@@ -31,7 +31,7 @@ export const LOOK = {
     baseColor: 0x9aa1a9,
     footColor: 0x8a9199,
     mountColor: 0x6f767e,
-    emissive: 0x0a1622,          // 一點自發光,看起來像開著
+    emissive: 0x0a1622,          // a little emissive glow so it looks switched on
     emissiveIntensity: 0.55,
   },
 
@@ -61,13 +61,13 @@ export const LOOK = {
   },
 
 
-  /** 滑鼠移過去時的高亮色 */
+  /** Highlight colour on mouse hover */
   highlight: 0x009b85,
 
-  /** 場景背景 */
+  /** Scene background */
   background: 0x11151a,
 
-  /** 地面格線 */
+  /** Floor grid */
   grid: { divisions: 20, color1: 0x3a424c, color2: 0x252b32, opacity: 0.42 },
 
   camera: {

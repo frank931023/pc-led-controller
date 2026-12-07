@@ -2,7 +2,7 @@
 
 from flask import Blueprint, request
 
-from .. import services
+from .. import services, speakers
 from ..beszel import UNLINKED, BeszelError
 from ..devices import DeviceExists, clean_park
 from ..web import (BAD_ID, BAD_JSON, ID_RE, MAX_NAME, device_view, fail, json_object, ok,
@@ -95,6 +95,7 @@ def update_pi(pi_id):
     Change what the UI edits in place:
       {"alternative_name": "Left rail"}       "" clears it (the UI falls back to name)
       {"park": {"SXMA": 200, "RM": 90}}       parking position; {} clears it
+      {"speakers": {"row_offsets_cm": [...]}} speaker button settings (mcc/speakers.py); {} = defaults
     """
     data = json_object()
     if data is None:
@@ -118,8 +119,14 @@ def update_pi(pi_id):
             return fail(f'Invalid parking value for: {", ".join(map(str, dropped))}', 400)
         changes['park'] = cleaned
 
+    if 'speakers' in data:
+        try:
+            changes['speakers'] = speakers.validate(data['speakers'])
+        except speakers.SpeakerError as e:
+            return fail(str(e), 400)
+
     if not changes:
-        return fail('Nothing to change: send alternative_name and/or park', 400)
+        return fail('Nothing to change: send alternative_name, park and/or speakers', 400)
 
     device = services.store.update(pi_id, **changes)
     if device is None:

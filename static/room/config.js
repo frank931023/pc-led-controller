@@ -1,16 +1,16 @@
 /**
- * 聲學測試室 —— 場景設定(組裝層)
+ * Acoustic test room: scene configuration (assembly layer)
  *
- * 這個檔案本身**沒有任何數字**,只負責把兩份資料合起來:
+ * This file holds **no numbers** of its own; it only merges two sources:
  *
- *     spec.js   ⭐ 規格尺寸 —— 要改尺寸改這裡
- *     look.js      顏色 / 材質 / 燈光 / 相機 —— 要改外觀改這裡
+ *     spec.js   ⭐ dimensions: change sizes here
+ *     look.js      colours / materials / lights / camera: change the look here
  *              ↓
- *     CONFIG       builders.js 與 main.js 讀這個
+ *     CONFIG       read by builders.js and main.js
  *
- * 分成兩份的理由:規格數字會拿去對現場、會被人質疑「這 0.42 哪來的」,
- * 所以要能單獨拿出來看。顏色不會。混在一起的話,改尺寸時要在
- * 一堆 0x9aa3ad 裡面找 0.42,很容易改錯。
+ * Why two files: the dimensions get checked against the real room and people ask "where does this 0.42
+ * come from?", so they need to be readable on their own. Colours don't. Mixed together, changing a size
+ * means hunting for 0.42 among a pile of 0x9aa3ad, which is easy to get wrong.
  */
 
 import { SPEC } from './spec.js';
@@ -18,7 +18,7 @@ import { LOOK } from './look.js';
 
 const isPlain = (v) => v && typeof v === 'object' && !Array.isArray(v);
 
-/** 深層合併:同名的物件往下併,其他直接覆蓋(陣列整個換掉) */
+/** Deep merge: objects with the same key merge recursively, everything else is overwritten (arrays replaced whole) */
 function merge(base, over) {
   const out = { ...base };
   for (const k of Object.keys(over)) {
@@ -31,5 +31,5 @@ export const CONFIG = merge(SPEC, LOOK);
 
 export const clamp = (v, min, max) => Math.min(max, Math.max(min, v));
 
-// 也把原始的兩份放出去,萬一要單獨用(例如只想匯出規格)
+// Also export the two originals in case one is needed alone (e.g. exporting just the spec)
 export { SPEC, LOOK };

@@ -27,8 +27,12 @@
       "  3. min/max  the travel in room metres (or degrees). Rails: firmware 0 mm = the home switch",
       "              = min, so max = min + (calibrated travel in mm) / 1000. E and T are absolute",
       "              (ESP 120 = 1.20 m, TO 750 = 0.75 m); targets outside the firmware's own limits are refused",
-      "  4. verified true, once the steps above were checked on the real rig",
-      "  5. note     anything worth remembering; free text",
+      "              Ask a rail its calibrated travel: Home it, then send a target it cannot reach",
+      "              (e.g. SXMA,99999): the firmware answers \"Max Travel = <mm>\" and \"Exceeded Max travel.\"",
+      "  4. reverse  (rails only, optional) true when the home switch is at the max end, e.g. a Z rail",
+      "              that homes at the top: firmware 0 = max and values grow towards min",
+      "  5. verified true, once the steps above were checked on the real rig",
+      "  6. note     anything worth remembering; free text",
       "",
       "Not axes (no position in between, Devices page buttons only): the camera slider",
       "(SXML / SXMR), the Dixie rotation (RT / RB), folding a table (TF).",
@@ -46,10 +50,10 @@
   ],
   "axes": [
     {"id": "speakers.x", "label": "Speaker array — X", "unit": "m", "min": -0.75, "max": 0.75, "speed": 0.07, "default": 0.0,           "device": null, "ch": null, "verified": false, "note": "No cart for the speaker array in the firmware list"},
-    {"id": "speakers.lift", "label": "Speaker array — height", "unit": "m", "min": 0.8, "max": 1.8, "speed": 0.07, "default": 1.3,      "device": null, "ch": null, "verified": false, "note": "No cart for the speaker array in the firmware list"},
+    {"id": "speakers.lift", "label": "Speaker array — height", "unit": "m", "min": 0.82, "max": 1.8, "speed": 0.07, "default": 1.3,     "device": "pi-01", "ch": "E", "verified": false, "note": "GUESS: Camera lift cart elevator (ESP, 82–182 cm) carries the 8 speakers; assumes ESP reports the array centre. Min 0.82 m = firmware minimum ESP,82"},
 
     {"id": "screen.z", "label": "Display — Z", "unit": "m", "min": 1.2, "max": 2.35, "speed": 0.07, "default": 2.05,                    "device": null, "ch": null, "verified": false, "note": "The camera lift cart has no front-back movement"},
-    {"id": "screen.lift", "label": "Display — height", "unit": "m", "min": 0.7, "max": 1.9, "speed": 0.07, "default": 1.25,             "device": "pi-01", "ch": "E", "verified": false, "note": "GUESS: Camera lift cart elevator (ESP, 82–182 cm). The 3D range reaches lower/higher: those targets are refused"},
+    {"id": "screen.lift", "label": "Display — height", "unit": "m", "min": 0.7, "max": 1.9, "speed": 0.07, "default": 1.25,             "device": null, "ch": null, "verified": false, "note": "No cart for the display in the firmware list (the camera lift cart elevator moves the speaker array)"},
 
     {"id": "hats.z", "label": "HATS — Z (lower rail)", "unit": "m", "min": -1.85, "max": 1.85, "speed": 0.07, "default": -0.3,          "device": "pi-05", "ch": "SY", "verified": false, "note": "GUESS: HAT cart Y = front to back of the room"},
     {"id": "hats.x", "label": "HATS — X (upper rail)", "unit": "m", "min": -0.55, "max": 0.55, "speed": 0.07, "default": 0.0,           "device": "pi-05", "ch": "SX", "verified": false, "note": "GUESS: HAT cart X = side to side of the room"},

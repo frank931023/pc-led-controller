@@ -203,10 +203,26 @@
   </form>
 </div>
 
+<!-- Speaker buttons of the camera lift cart (mcc/speakers.py) -->
+<div class="ov" id="spk-ov">
+  <form class="bx" id="spk-form" autocomplete="off">
+    <h3 id="spk-title">Speaker settings</h3>
+    <p>Measure on the rig: how far each row's centre is above the height the elevator (ESP) reports.
+       The defaults come from the 3D model (24 cm between rows, ESP = centre of the array).</p>
+    <div id="spk-rows"></div>
+    <div class="err" id="spk-err"></div>
+    <div class="acts">
+      <button type="button" class="ghost" data-action="close-speakers">Cancel</button>
+      <button type="button" data-action="reset-speakers">Defaults</button>
+      <button type="submit" class="primary">Save</button>
+    </div>
+  </form>
+</div>
+
 <div id="toasts"></div>
 
 <!-- Plain scripts sharing one global scope, in dependency order (see the header of core.js) -->
-{% for name in ['core', 'devices', 'health', 'charts', 'monitoring', 'park', 'scripts', 'main'] %}
+{% for name in ['core', 'devices', 'health', 'charts', 'monitoring', 'park', 'speakers', 'scripts', 'main'] %}
 <script src="{{ url_for('static', filename='js/' ~ name ~ '.js') }}?v={{ v }}"></script>
 {% endfor %}
 <script src="{{ url_for('static', filename='motion.js') }}?v={{ v }}" data-theme="light" data-place="bottom"></script>

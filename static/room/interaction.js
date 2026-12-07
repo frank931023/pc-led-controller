@@ -1,19 +1,19 @@
 /**
- * 互動 —— 滑鼠拖曳 + 側邊欄 slider,雙向同步。
+ * Interaction: mouse dragging + sidebar sliders, kept in sync both ways.
  *
- * 支援單軸與雙軸拖曳:
- *   axes: { x: {min,max} }              → 只能左右
- *   axes: { z: {min,max} }              → 只能前後
- *   axes: { x: {...}, z: {...} }        → 兩軸自由移動,各自夾範圍
+ * Supports one-axis and two-axis dragging:
+ *   axes: { x: {min,max} }              -> left/right only
+ *   axes: { z: {min,max} }              -> front/back only
+ *   axes: { x: {...}, z: {...} }        -> free on both axes, each clamped to its range
  *
- * 拖曳的作法:
- *   1. mousedown 用 raycaster 找出點到哪個可拖曳 Group
- *   2. 建立一個**水平**平面(通過物件、法線朝上)
- *      —— 對地面上的東西最直覺;純垂直軸的物件則改用面向相機的平面
- *   3. mousemove 把射線打到平面取交點,只取允許的軸並夾住範圍
+ * How dragging works:
+ *   1. mousedown uses a raycaster to find which draggable group was hit
+ *   2. build a **horizontal** plane (through the object, normal pointing up)
+ *      -- most intuitive for things on the floor; vertical-only objects use a camera-facing plane
+ *   3. mousemove intersects the ray with the plane, keeps only the allowed axes and clamps them
  *
- * 為什麼用平面而不是滑鼠 delta:透視投影下 delta 換算會失真,
- * 打平面取交點不管相機怎麼轉都會精準跟著游標。
+ * Why a plane instead of mouse deltas: under perspective projection deltas convert inaccurately,
+ * while a plane intersection follows the cursor exactly however the camera is turned.
  */
 import * as THREE from 'three';
 import { clamp, CONFIG as C } from './config.js';
@@ -27,13 +27,13 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
 
   let dragging = null;
   let hovered = null;
-  //: 即時模式要把拖曳整個關掉 —— 3D 畫的是實機的位置,用滑鼠去推它只會
-  //  騙自己。關掉之後 OrbitControls 照常,所以還是轉得動視角。
+  //: Live mode turns dragging off completely: the 3D view shows where the real rig is, so pushing it
+  //  with the mouse would only fool you. OrbitControls keep working, so the view can still be rotated.
   let enabled = true;
 
   const byKey = Object.fromEntries(targets.map((t) => [t.key, t]));
 
-  /** 目前每個目標的邏輯位置(不一定等於 group.position,例如 HATS 的 X 是子層) */
+  /** Current logical position of each target (not always group.position, e.g. the HATS X is a child level) */
   const values = {};
   for (const t of targets) {
     values[t.key] = {};
@@ -42,7 +42,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
 
   function applyValue(t, axis, v) {
     values[t.key][axis] = v;
-    // 有些目標的某一軸要套用到子物件(例如 HATS 的橫移是上層滑塊)
+    // For some targets one axis applies to a child object (e.g. the HATS cross travel is the upper slider)
     if (t.apply?.[axis]) t.apply[axis](t.group, v);
     else t.group.position[axis] = v;
   }
@@ -75,7 +75,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
     });
   }
 
-  /** 建立拖曳平面:地面物件用水平面,只有 Y 軸的用面向相機的平面 */
+  /** Build the drag plane: horizontal for floor objects, camera-facing for Y-only objects */
   function makePlane(t) {
     const anchor = new THREE.Vector3(
       values[t.key].x ?? t.group.position.x,
@@ -92,7 +92,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
     if (!t) return;
 
     dragging = t;
-    controls.enabled = false;                 // 拖物件時不要同時轉鏡頭
+    controls.enabled = false;                 // don't orbit the camera while dragging an object
     renderer.domElement.style.cursor = 'grabbing';
 
     makePlane(t);
@@ -128,7 +128,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
     if (!raycaster.ray.intersectPlane(plane, hit)) return;
 
     for (const axis of Object.keys(dragging.axes)) {
-      if (axis !== 'x' && axis !== 'z') continue;      // Y 不用拖,由 slider 控
+      if (axis !== 'x' && axis !== 'z') continue;      // Y is not dragged, the slider sets it
       const range = dragging.axes[axis];
       const raw = hit[axis] + offset[axis];
       const v = clamp(raw, range.min, range.max);
@@ -150,13 +150,13 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
 
-  // 初始化到預設值
+  // Start at the defaults
   for (const t of targets) {
     for (const ax of Object.keys(t.axes)) applyValue(t, ax, values[t.key][ax]);
   }
 
   return {
-    /** 由 slider 設定 */
+    /** Set from a slider */
     set(key, axis, value) {
       const t = byKey[key];
       if (!t || !t.axes[axis]) return;
@@ -165,7 +165,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
       onChange?.(key, axis, v, 'slider');
     },
     get(key, axis) { return values[key]?.[axis]; },
-    /** 開關拖曳。關掉時順手把 hover 的高亮與游標清掉。 */
+    /** Turn dragging on/off. Turning it off also clears the hover highlight and cursor. */
     setEnabled(v) {
       enabled = !!v;
       if (!enabled) {

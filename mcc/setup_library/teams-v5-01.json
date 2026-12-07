@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-01",
   "name": "T5-01-AR-HEADSET-HATS",
-  "description": "耳機戴在 HATS 上。前桌降到最低退到後面,吊架麥克風收起來。\n[換算] 嘴 z=0.15 高 1.20\n[人工] 依耳機類型擺放:boom 3 個位置(基準/+20mm/-25mm)、無 boom/earbud/in-ear 拔插重戴 3 次 / earbud 雙耳 + 單耳(若支援)各跑一次\n[規範] Teams Audio Spec V5 §2.4.1 p.37",
+  "description": "Headset worn on the HATS. Front table lowered all the way and moved back; gantry microphones stowed.\n[Derived] mouth z=0.15, height 1.20\n[Manual] Place by headset type: boom in 3 positions (reference / +20 mm / -25 mm); no boom / earbud / in-ear: remove and re-fit 3 times / earbud: run once binaural + once monaural (if supported)\n[Spec] Teams Audio Spec V5 §2.4.1 p.37",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

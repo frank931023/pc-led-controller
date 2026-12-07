@@ -30,14 +30,15 @@
 </style>
 
 <!--
-  No build step: the browser's import map points the bare module name "three" at the CDN
-  (same pinned version as ACQUA's copy of this page), so static/room/*.js run as they are.
+  No build step: the browser's import map points the bare module name "three" at a local copy of
+  three.js r169 (static/vendor/three-0.169.0, the same pinned version as ACQUA's copy of this page),
+  so static/room/*.js run as they are and the page works on a PC without internet access.
 -->
 <script type="importmap">
 {
   "imports": {
-    "three": "https://unpkg.com/three@0.169.0/build/three.module.js",
-    "three/addons/": "https://unpkg.com/three@0.169.0/examples/jsm/"
+    "three": "{{ url_for('static', filename='vendor/three-0.169.0/build/three.module.js') }}",
+    "three/addons/": "{{ url_for('static', filename='vendor/three-0.169.0/examples/jsm/') }}"
   }
 }
 </script>
@@ -63,7 +64,7 @@
 <div id="err" style="display:none;position:fixed;inset:0;background:#0d1116;color:#f85149;
      padding:40px;font:14px/1.8 Consolas,monospace;white-space:pre-wrap;z-index:999"></div>
 <script>
-  // three.js comes from unpkg.com: say so plainly when it cannot be loaded (offline PC).
+  // Say plainly what failed when a module cannot be loaded.
   window.addEventListener('error', function (e) {
     if (e.target && e.target.tagName === 'SCRIPT') showErr('Script failed to load: ' + e.target.src);
   }, true);
@@ -74,7 +75,7 @@
     var el = document.getElementById('err');
     el.style.display = 'block';
     el.textContent = 'The 3D room could not start.\n\n' + msg +
-      '\n\nThis page loads three.js from unpkg.com, so the browser needs internet access.';
+      '\n\nthree.js is served from static/vendor/three-0.169.0: check that folder is in the image.';
   }
 </script>
 <script src="{{ url_for('static', filename='motion.js') }}?v={{ v }}" data-theme="dark" data-place="top"></script>

@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-09",
   "name": "T5-09-AR-SHARED-TABLE",
-  "description": "嘴高出桌面 30 cm、到 DUT 1.00 m;DUT 放在桌面中心往後 20 cm(= 離前緣 60 cm)。DUT 偏高時嘴對準 DUT 頂端。\n[換算] 嘴 z=0.15 高 1.25;桌面中心 z=0.95 高 0.95\n[人工] 延伸麥克風 / 串接款:延伸件放 1 m 處,主機再往後至少 50 cm —— 超出 0.8 m 桌面,要第二張桌子\n[規範] Teams Audio Spec V5 §5.4.1 Fig.46 p.86",
+  "description": "Mouth 30 cm above the table top, 1.00 m to the DUT; DUT 20 cm behind the table centre (= 60 cm from the front edge). For a tall DUT, aim the mouth at the top of the DUT.\n[Derived] mouth z=0.15, height 1.25; table centre z=0.95, height 0.95\n[Manual] Extension mic / daisy-chain models: extension at 1 m, main unit at least 50 cm further back; that exceeds the 0.8 m table top and needs a second table\n[Spec] Teams Audio Spec V5 §5.4.1 Fig.46 p.86",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

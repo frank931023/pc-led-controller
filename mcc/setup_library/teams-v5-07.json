@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-07",
   "name": "T5-07-AR-PERSONAL-SPK",
-  "description": "嘴高出桌面 30 cm、到 dummy 螢幕 1.00 m;螢幕放桌面中心。webcam / USB 麥克風 / 螢幕內建 AV 三種形態共用這組軸值。\n[換算] 嘴 z=0.15 高 1.25;桌面中心 z=1.15 高 0.95\n[人工] 桌上放 24\"~27\" dummy 螢幕(房間的大螢幕是 55\",不符規範) / webcam:夾螢幕上方,比嘴高最多 20 cm;旁邊放 Logitech Z150 一對 / USB 麥克風:放螢幕前 25 cm;搭 Z150\n[規範] Teams Audio Spec V5 §4.4.1 Fig.33-36 p.70-72",
+  "description": "Mouth 30 cm above the table top, 1.00 m to a dummy monitor; monitor at the table centre. Webcam / USB microphone / monitor with built-in AV all share these axis values.\n[Derived] mouth z=0.15, height 1.25; table centre z=1.15, height 0.95\n[Manual] Put a 24\"-27\" dummy monitor on the table (the room's large display is 55\" and does not meet the spec) / webcam: clipped on top of the monitor, at most 20 cm above the mouth; a pair of Logitech Z150 beside it / USB microphone: 25 cm in front of the monitor, with Z150\n[Spec] Teams Audio Spec V5 §4.4.1 Fig.33-36 p.70-72",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",

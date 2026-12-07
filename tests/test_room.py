@@ -65,6 +65,21 @@ def test_bundled_axis_table_only_uses_axes_the_carts_have():
             assert ax.ch in CART_CHANNELS[ax.device], f'{ax.id}: {ax.device} has no {ax.ch}'
 
 
+def test_camera_lift_elevator_moves_the_speaker_array():
+    axes = {a.id: a for a in parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8')))}
+    assert (axes['speakers.lift'].device, axes['speakers.lift'].ch) == ('pi-01', 'E')
+    assert not axes['screen.lift'].wired
+    assert axes['speakers.lift'].move_command(1.3) == 'ESP,130'      # every library setup uses 1.3 m
+
+
+def test_bundled_travel_stays_inside_firmware_limits():
+    # Otherwise the 3D slider can reach values the firmware refuses, and the whole job is rejected.
+    for ax in parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8'))):
+        if ax.wired:
+            for end in (ax.min, ax.max):
+                assert ax.firmware_limits_problem(ax.to_device(end)) is None, (ax.id, end)
+
+
 def test_broken_edit_keeps_the_last_good_table(tmp_path):
     path = tmp_path / 'room.json'
     path.write_text(json.dumps(AXES), encoding='utf-8')

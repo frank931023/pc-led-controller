@@ -62,7 +62,9 @@ mcc/                    應用程式本體
     catalog.py              腳本本身（一個函式一個，用 @script 註冊）
   setups.py               存好的 setup（data/setups/）與內建範例（setup_library/），含 overlays
   setup_library/          內建範例 setup（唯讀）：MS Teams V5 的 14 個 test setup
-  devices.py              裝置清單 data/pi_config.json（偵測手動修改、壞檔保護、停車位置）
+  devices.py              裝置清單 data/pi_config.json（偵測手動修改、壞檔保護、停車位置、補上 fleet 的 7 台）
+  fleet.json / fleet.py   固定的 7 台 Pi（pi-01 ~ pi-07 的名稱與車種），還沒有 IP 也會列出
+  speakers.py             Camera lift cart 的 8 顆喇叭：編號、每顆要送的 SXML / SXMR + ESP
   monitor.py              背景狀態輪詢 + 「每台裝置同時只跑一個指令」的鎖
   pi_client.py            呼叫 Pi 的 HTTP（錯誤統一轉成 PiError，附帶它代表的裝置狀態）
   beszel.py               Beszel：健康資料、歷史、容器、與裝置清單雙向同步、agent 設定
@@ -78,8 +80,9 @@ mcc/                    應用程式本體
     room.py                 3D 房間頁、套用 setup、工作進度、存好的 setup、模擬開關
     motion.py               給 ACQUA 的移動作業 API（/api/motion/jobs）：韌體數值 → 軸 → 同一個 setup 工作
     scripts.py              測試腳本 API（/api/scripts）
+    speakers.py             喇叭按鈕的規劃（/api/pi/<id>/speakers）
 templates/index.html    頁面骨架與對話框
-templates/room.html     3D 房間頁（three.js 從 CDN 載入，不需要 build）
+templates/room.html     3D 房間頁（three.js r169 放在 static/vendor/three-0.169.0，不需要 build、也不需要連外網）
 static/style.css        樣式（沿用 ACQUA-Automation 的設計：主色 #009B85 + 白），依區塊分段
 static/motion.js        工作視窗（每一頁都有）：setup 進度、可縮小；模擬設定
 static/js/              前端，依功能分檔、照順序載入、不需要 build
@@ -89,10 +92,11 @@ static/js/              前端，依功能分檔、照順序載入、不需要 b
   charts.js               健康歷史圖表
   monitoring.js           Monitoring 頁、容器清單、告警規則
   park.js                 停車位置、Home & park、Home all devices
+  speakers.js             Camera lift cart 的 Speakers 區塊：1–8 號喇叭按鈕、設定
   scripts.js              Test scripts 頁：執行腳本、看即時 log
   main.js                 定時刷新、事件處理、啟動
 static/room/            3D 房間（從 ACQUA Automation 的 soundproofroom 移植，ES module）
-  spec.js / look.js / config.js / builders.js / interaction.js   場景（尺寸、外觀、物件、拖曳），與 ACQUA 相同
+  spec.js / look.js / config.js / builders.js / interaction.js   場景（尺寸、外觀、物件、拖曳），程式與 ACQUA 相同，註解改成英文
   main.js / live.js / setups.js / ui.js                          面板、即時模式、setup 存取、對話框（接本專案 API）
   overlays.js                                                    示意圓、標記點、距離（固定 / 調整時自動量測）
 tests/                  pytest（不需要 Pi 或 Beszel）
@@ -156,7 +160,8 @@ python app.py
 │◔ │ ● floor c   │ pi-01 · 172.18.177.105:5000                    │
 │⚙ │   CPU 12%   │ HEALTH  Agent CPU Memory … Uptime  History ▸   │
 │  │ ● front 1 a │ PARKING  X 200 mm · Y 500 mm   Edit  Home&park │
-│  │             │ CONTROLS                                       │
+│  │ ◌ Rear ceil │ SPEAKERS（只有 Camera lift cart）[1][2]…[8]      │
+│  │   No IP yet │ CONTROLS                                       │
 │  │             │ [X Axis] [Y Axis] [Z Axis] [Rotation] [Cart]   │
 │  │             │ （按鈕依那台的車種，見下方 Controls）            │
 │  │ Home all    │ Custom command ................... [Send]      │
@@ -167,12 +172,13 @@ python app.py
 | 區塊 | 功能 |
 |---|---|
 | 左側欄 | **▦** Devices 頁、**◔** Monitoring 頁（紅色數字 = 目前的告警數）、**⬚** 3D 房間與 setup（見[3D 房間與 setup](#3d-房間與-setup)）、**⚙** 在 Pi 上啟用健康監控的說明、底部圓點 = 與控制中心伺服器的連線 |
-| 裝置清單 | 點一台切換右邊面板；顯示狀態徽章、IP、CPU／溫度、⚠ 告警數；正在跑指令時圓點變成轉圈 |
+| 裝置清單 | 固定列出 `pi-01` ~ `pi-07`（見[固定的 7 台 Pi](#固定的-7-台-pimccfleetjson)），還沒有 IP 的顯示 **No IP yet**；點一台切換右邊面板；顯示狀態徽章、IP、CPU／溫度、⚠ 告警數；正在跑指令時圓點變成轉圈 |
 | Home all devices | 每台先歸位（X → Y → Z → 旋轉），再移動到**那台的停車位置**（有設定的話）；裝置之間並行，某一步失敗就停止那台，結束時顯示幾台完成／失敗。見[歸位與停車位置](#歸位與停車位置) |
-| Test all connections | 測試所有裝置，結束時顯示「幾台 online」 |
+| Test all connections | 測試所有有 IP 的裝置，結束時顯示「幾台 online」 |
 | 面板標題 | 點大標題直接改名（Enter 或點旁邊儲存、Esc 取消、清空 = 恢復原名）；下方小字是正式名稱、位址、Pi 程式版本 |
 | Health | 目前的 CPU／記憶體／磁碟／溫度；**History** 開歷史圖表，見 [Pi 健康監控](#pi-健康監控beszel) |
 | Parking | 這台的停車位置；**Edit** 設定、**Home & park** 只對這台執行歸位 + 停車 |
+| Speakers | 只有 Camera lift cart：1–8 號喇叭各一顆按鈕，按下就把那顆移到中間、指定高度，見[喇叭 1–8](#喇叭-18camera-lift-cart) |
 | Controls | 依那台的車種（inventory 的 `cart`）：滑軌 Calibrate／Home／Position、**Move to**（`SXMA,<mm>`）與 **Move by**（`SXMR,<mm>`）、Rotation（`RM`）、Camera lift 的升降（`ESP`，82–182 cm）與左右攝影機（`SXML` / `SXMR`）、Dixie 的上下（`RT` / `RB`）、Table 的打開／收起（`TO`，725–775 mm／`TF`）。輸入欄按 Enter 即送出，超出韌體範圍的值不會送出。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致 |
 | Custom command | 按鈕清單以外的韌體指令（例如除錯用），Enter 即送出；逾時用那台 Pi 的 `COMMAND_TIMEOUT` |
 | 指令紀錄 | 每台各自保留最近 30 筆；執行中顯示經過秒數；結果為 **Done** / **Out of range**（超出行程、沒有實際移動）/ **Unknown command**（韌體回 ERR）/ 錯誤原因 |
@@ -191,6 +197,31 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
   （例如 `SXH → SYH → SZH → RH → SXMA,200 → SYMA,500 → RM,90`）
 - 存在 `data/pi_config.json` 的 `park`（以韌體的絕對移動指令為鍵，例如 `{"SXMA": 200, "RM": 90}`）；
   Ansible 重新部署（`PUT /api/pi/<id>`）不會清掉它
+
+### 喇叭 1–8（Camera lift cart）
+
+Camera lift cart（`pi-01`）上的喇叭陣列是 2 欄 × 4 列。Devices 頁選這台時，Parking 下方多一個 **Speakers** 區塊：
+
+```
+SPEAKERS  to the middle at [130] cm  Update                 Settings
+ [ 1 ] [ 2 ]    從正面看：1 = 左上 … 8 = 右下
+ [ 3 ] [ 4 ]    All 8 reach 118 … 146 cm (elevator 82 … 182 cm)
+ [ 5 ] [ 6 ]
+ [ 7 ] [ 8 ]
+```
+
+- **編號**：站在喇叭正前方看，左到右、上到下：第 1 列 `1 2`、第 2 列 `3 4`、第 3 列 `5 6`、第 4 列 `7 8`
+- **按一顆** = 依序送兩個指令：那一欄移到中間（左欄 1 3 5 7 → `SXML`、右欄 2 4 6 8 → `SXMR`），
+  再把升降移到讓那顆喇叭在指定高度（`ESP,<高度 − 那一列的偏移>`）。例如 130 cm、3 號喇叭 → `SXML`、`ESP,118`。
+  任一步失敗就停，指令紀錄裡看得到
+- **高度**：輸入框（離地公分），預設是設定裡的 Default height；改了按 **Update**（或 Enter）重新計算。
+  搆不到的喇叭會變灰並顯示它搆得到的範圍（升降只有 82 ~ 182 cm）；右邊會寫「8 顆都搆得到的高度範圍」
+- **Settings**：
+  - 每一列的偏移（cm）：那一列喇叭中心比 `ESP` 回報的高度高多少，低於就填負的。
+    預設 `+36 / +12 / −12 / −36` 是照 3D 模型（列距 24 cm、假設 `ESP` 就是陣列中心）推的，**要到現場量過再存**
+  - 左欄 / 右欄要送哪個指令（`SXML` / `SXMR` / 不左右移動）：實機方向跟預設相反時在這裡對調
+  - **Defaults** 回到預設
+- 存在 `data/pi_config.json` 那台的 `speakers`；規則與數字在 `mcc/speakers.py`
 
 ### Monitoring 頁
 
@@ -223,7 +254,7 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 3. **歸位**：Arduino 重開機後（Pi 重開、重新部署、USB 重插都會）每一軸的位置都會歸零失準。
    Pi 會回報 `arduino_session`，每次重開都不同；控制中心偵測到變了，就把那台的軸標成「未歸位」，
    下一次移動前**自動先歸位**再移動。移動途中 Arduino 重開，會再歸位一次並重送
-4. **失敗判斷**：韌體回 `ERR`、`Exceeded Max travel`（沒校正或超出校正行程）、`ERROR: ...`，都算失敗並停止後面的軸
+4. **失敗判斷**：韌體回 `ERR`、`Exceeded Max travel`（沒校正或超出校正行程；錯誤訊息會附上韌體回報的 `Max Travel`）、`ERROR: ...`，都算失敗並停止後面的軸
 
 手動按 Home（Devices 頁、Home all）也算歸位，之後的 setup 不會再歸位一次。
 
@@ -233,7 +264,7 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 
 | Pi | 車 | 韌體軸 |
 |---|---|---|
-| `pi-01` | Camera lift cart | `E` 升降；左右攝影機 `SXML` / `SXMR` 只有兩個位置，不是軸 |
+| `pi-01` | Camera lift cart | `E` 升降（載著 8 顆喇叭，3D 房間的 `speakers.lift`）；左右攝影機 `SXML` / `SXMR` 只有兩個位置，不是軸 |
 | `pi-02` / `pi-03` | Front / Rear ceiling cart | `SX` `SY` `SZ` 滑軌、`R` 旋轉 |
 | `pi-04` | Dixie cart | `SY` 滑軌；攝影機上 / 下 `RT` / `RB` 只有兩個位置，不是軸 |
 | `pi-05` | HAT cart | `SX` `SY` `SZ` 滑軌、`R` 旋轉（沒有頭部傾角） |
@@ -251,7 +282,8 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 |---|---|
 | `device` | 驅動這根軸的 Pi（`pi-01` ~ `pi-07`）；沒有對應的車就填 `null`（`ch` 也填 `null`） |
 | `ch` | 那台車的韌體軸：`SX` / `SY` / `SZ`（滑軌，`SXMA,<mm>`）、`R`（旋轉，`RM,<度>`）、`E`（升降，`ESP,<cm>`）、`T`（桌面，`TO,<mm>`）。不確定的話在 Devices 頁按 Home / Move to，看哪個馬達動 |
-| `min` / `max` | 行程（房間座標，公尺或度）。滑軌的韌體 0 mm = 歸位開關 = `min`，所以 `max = min + 校正行程 mm / 1000`。`E`、`T` 是絕對值（`ESP,120` = 1.20 m），超出韌體範圍的目標會被拒絕 |
+| `min` / `max` | 行程（房間座標，公尺或度）。滑軌的韌體 0 mm = 歸位開關 = `min`，所以 `max = min + 校正行程 mm / 1000`。`E`、`T` 是絕對值（`ESP,120` = 1.20 m），超出韌體範圍的目標會被拒絕。校正行程可以這樣問：先 Home，再送一個一定超過的目標（例如 `SXMA,99999`），韌體會回 `Max Travel = <mm>` 和 `Exceeded Max travel.`（Devices 頁顯示 **Out of range**；`Max Travel = -1` 顯示 **Not calibrated**，代表那一軸要先 Calibrate） |
+| `reverse` | 選填，只有滑軌（`SX` / `SY` / `SZ`）。歸位開關在 `max` 那一端時填 `true`（例如往上歸位的 Z 軸）：韌體 0 mm = `max`，數值越大越往 `min`。`min` / `max` 不用對調 |
 | `verified` | 上面都在實機確認過了就改成 `true` |
 | `note` | 隨意備註 |
 
@@ -261,7 +293,7 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 
 改法：複製到 `data/room.json` 再改（存檔就生效，不用重建 image）；JSON 寫壞時會沿用上一版並在 3D 房間顯示錯誤。
 `ch` 跟 `unit` 不合（例如 `R` 配 `m`）、或整段行程都在韌體範圍外，也會被當成寫壞。
-⚠️ ACQUA 是用「Pi + 指令」送目標的，所以 `device` / `ch` 改了之後，ACQUA 的 `acqua/crane.py` 也要改成一樣。
+⚠️ ACQUA 是用「Pi + 指令」送目標（韌體數值）的，所以 `device` / `ch` / `min` / `max` 改了之後，ACQUA 的 `acqua/crane.py` 也要改成一樣；`reverse` ACQUA 那邊還不支援，用到 `reverse` 的軸先不要讓 ACQUA 送。
 
 #### 工作視窗（ACQUA 送擺位時跳出來）
 
@@ -360,11 +392,34 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 | 🟡 **No Arduino** | Pi 連得到，但 Arduino 不通 | 查那台 Pi 的 USB 線、`SERIAL_PORT`、`BAUD_RATE`、韌體 |
 | 🔴 **Offline** | 連不到 Pi 的 Flask | 查網路、IP、Pi 上的容器是否在跑 |
 | ⚪ **Checking** | 剛新增，第一次檢測還沒完成 | 等幾秒 |
+| ◌ **No IP yet** | `mcc/fleet.json` 裡有這台，但還沒部署（沒有 IP），不會去連它 | inventory.yml 填 `ansible_host`，跑 Ansible（見下方） |
 
 **黃燈代表網路完全沒問題，別再查網路了**，問題在那台 Pi 跟它的 Arduino 之間。
 
 > 綠燈的門檻是「Arduino 真的回話了」：檢測時 Pi 會實際送一次 `?` 給 Arduino 並等回應，所以韌體沒燒錄、
 > `BAUD_RATE` 設錯這類「USB 插著但 Arduino 從不回話」的情況會顯示黃燈，而不是誤導人的綠燈。
+
+### 固定的 7 台 Pi（`mcc/fleet.json`）
+
+房間裡的 7 台車固定列在 `mcc/fleet.json`，**每次啟動都會補進裝置清單**，所以就算還沒部署也看得到：
+
+| Device ID | 名稱 | 車種（`cart`） |
+|---|---|---|
+| `pi-01` | Camera lift cart | `camera-lift` |
+| `pi-02` | Front ceiling cart | `ceiling` |
+| `pi-03` | Rear ceiling cart | `ceiling` |
+| `pi-04` | Dixie cart | `dixie` |
+| `pi-05` | HAT cart | `hat` |
+| `pi-06` | Front table cart | `table` |
+| `pi-07` | Rear table cart | `table` |
+
+- 還沒有的那台會以 `host: ""` 加進來，顯示 **No IP yet**：不會去連它、Test / 指令 / setup 都會直接說它還沒有 IP。
+  Ansible 部署時（`PUT /api/pi/<id>`）填上 IP 就變成正常的裝置
+- 已經在清單裡的不會被蓋掉：手動改過的名稱、Beszel 綁定、停車位置都保留。只會補上空的 `cart`，
+  名稱還是光禿禿的 ID（`pi-03`）時換成上表的名稱，`alternative_name` 跟 ID 一樣時清掉
+- **要跟 `deploy/ansible/inventory.yml` 的 `alias` / `cart` 一致**（`tests/test_fleet.py` 會檢查）。
+  要改名稱或加減台數，兩邊一起改
+- 移除 fleet 裡的裝置後，下次啟動會再出現（以 No IP yet 狀態）
 
 ### 新增裝置
 
@@ -521,7 +576,8 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 
 | 位置 | 內容 | 版控 |
 |---|---|---|
-| `data/pi_config.json` | 裝置清單（含停車位置、Beszel 綁定） | ✗（`.gitignore`） |
+| `data/pi_config.json` | 裝置清單（含停車位置、喇叭設定、Beszel 綁定） | ✗（`.gitignore`） |
+| `mcc/fleet.json` | 固定的 7 台 Pi（名稱、車種），每次啟動補進裝置清單 | ✓ |
 | `data/alerts.json` | 告警規則與 webhook URL（第一次在網頁上儲存時產生） | ✗（`.gitignore`） |
 | `mcc/room.json` | 內建的軸對應表（哪根軸在哪台 Pi、行程、**移動順序**、是否已在實機確認 `verified`） | ✓ |
 | `data/room.json` | （選用）本機的軸對應表，存在時取代 `mcc/room.json`，改完存檔就生效、不用重建 | ✗ |
@@ -539,19 +595,25 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
     "pi-01": {
       "host": "192.168.1.100",
       "port": 5000,
-      "name": "pi-01",
-      "alternative_name": "Left rail",
+      "name": "Camera lift cart",
+      "alternative_name": "",
+      "cart": "camera-lift",
       "beszel_system_id": "6vybygh6a8h4829",
-      "beszel_name": "Left rail",
-      "park": { "SXMA": 200, "SYMA": 500, "RM": 90 }
-    }
+      "beszel_name": "Camera lift cart",
+      "park": { "ESP": 120 },
+      "speakers": { "row_offsets_cm": [36, 12, -12, -36] }
+    },
+    "pi-03": { "host": "", "port": 5000, "name": "Rear ceiling cart", "cart": "ceiling", "...": "..." }
   }
 }
 ```
 
 - `beszel_system_id`：綁定的 Beszel 系統 ID；`""` = 還沒綁定（可自動綁定）、`"none"` = 手動解除綁定（不再自動綁定）
 - `beszel_name`：上次同步時兩邊一致的名稱，用來判斷之後是哪一邊改了名，**不要手動改**
+- `host`：`""` = 還沒有 IP（No IP yet），見[固定的 7 台 Pi](#固定的-7-台-pimccfleetjson)
+- `cart`：車種，來自 `mcc/fleet.json`；那台 Pi 上線後以它自己回報的為準
 - `park`：停車位置，鍵是韌體的絕對移動指令（`SXMA` / `SYMA` / `SZMA` / `RM` / `ESP` / `TO`），沒列出的軸停在歸位位置
+- `speakers`：Camera lift cart 的喇叭設定（`target_cm`、`row_offsets_cm`、`column_commands`），只存改過的，`{}` = 全部預設
 - **只存設定**：連線狀態只放在記憶體，輪詢不會一直改寫檔案。舊版的 `status`、`brightness` 欄位會被忽略，下次存檔時自動拿掉。
 - **可以直接手動編輯**：伺服器偵測到檔案修改時間改變就重新讀取，不用重啟。
 - **壞掉時不會被覆蓋**：JSON 格式錯誤時，伺服器把壞檔另存成 `pi_config.json.broken-<時間>`、記錄錯誤，
@@ -575,7 +637,8 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 | `POST` | `/api/pi` | 新增裝置（可直接綁定 Beszel 系統） |
 | `PUT` | `/api/pi/<id>` | 建立或更新裝置（部署工具用，可重複執行） |
 | `GET` | `/api/pi/<id>/commands` | 那台 Pi 的指令表（按鈕、逾時、Home all 順序） |
-| `PATCH` | `/api/pi/<id>` | 修改 `alternative_name` 和 / 或停車位置 `park` |
+| `PATCH` | `/api/pi/<id>` | 修改 `alternative_name`、停車位置 `park`、喇叭設定 `speakers` |
+| `GET` | `/api/pi/<id>/speakers` | Camera lift cart：1–8 號喇叭各要送什麼（`?height_cm=` 指定高度）；只計算，不送指令 |
 | `DELETE` | `/api/pi/<id>` | 移除裝置（`?beszel=1` 連同 Beszel 系統一起刪） |
 | `POST` | `/api/pi/<id>/beszel` | 綁定 / 解除綁定 Beszel 系統 |
 | `GET` | `/api/pi/<id>/health/history` | 健康數據歷史（網頁的 History 圖表） |
@@ -617,12 +680,12 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
                 "uptime": 86400, "load": 0.42, "agent_version": "0.21.1", "system_id": "..." } } } }
 ```
 
-- `status`：`online` / `busy` / `no-arduino` / `offline` / `checking`（剛新增、還沒檢測完）
+- `status`：`online` / `busy` / `no-arduino` / `offline` / `checking`（剛新增、還沒檢測完）/ `no-ip`（還沒有 IP，不會去連）
 - `running`：這台正在跑的指令（例如 `"SXC"`），包含不是從這裡送的（Pi 本機網頁、腳本）；沒有則為 `null`
 - `checked_ago`：距離上次檢測幾秒。只要有任何 API 呼叫（網頁、腳本、Ansible），背景每 5 秒檢測一次；
   30 秒沒有任何 API 呼叫就暫停，所以這個數字變大代表狀態可能過時了
 - `app_version`、`rig_name`、`cart`、`command_timeout`、`max_command_timeout`：那台 Pi 上次回報的資訊。
-  `cart` 是那台 Pi `.env` 的 `CART`（`camera-lift` / `ceiling` / `dixie` / `hat` / `table`），決定那台的按鈕；
+  還沒上線過時 `cart` 用 `mcc/fleet.json` 的。`cart` 是那台 Pi `.env` 的 `CART`（`camera-lift` / `ceiling` / `dixie` / `hat` / `table`），決定那台的按鈕；
   名稱裡沒提到車種時，網頁會在裝置清單與標題下顯示它
 - `health`：綁定的 Beszel 系統的健康資料；沒有綁定或沒開健康監控時為 `null`。`temp` 沒有感測器時為 `null`
 - 回應最外層另有 `beszel`（同 `GET /api/beszel`），網頁每 5 秒用它更新 Unlinked agents
@@ -665,6 +728,28 @@ Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指
 
 - `alternative_name`：空字串代表清掉（退回顯示 `name`），上限 64 字
 - `park`：整組取代；值為 `null` 的軸會被拿掉，`{}` 清除全部。值不是數字時回 `400` 並指出是哪一軸
+- `speakers`：整組取代，可以只給部分欄位（其他用預設），`{}` 回到預設：
+  `{"target_cm": 130, "row_offsets_cm": [36, 12, -12, -36], "column_commands": ["SXML", "SXMR"]}`。
+  `row_offsets_cm` 要 4 個數字（上到下，±200 以內）、`column_commands` 是左欄、右欄（`SXML` / `SXMR` / `""`），
+  `target_cm` 0–400。不合規則回 `400`，什麼都不存
+
+### `GET /api/pi/<id>/speakers`
+
+只有 Camera lift cart（其他車回 `400`）。`?height_cm=140` 用這個高度計算，沒給就用設定的 `target_cm`。
+
+```json
+{ "status": "success", "pi_id": "pi-01", "height_cm": 130,
+  "layout": [[1, 2], [3, 4], [5, 6], [7, 8]], "esp_limits": [82, 182], "common_reach_cm": [118, 146],
+  "settings": { "target_cm": 130, "row_offsets_cm": [36, 12, -12, -36], "column_commands": ["SXML", "SXMR"] },
+  "saved": {},
+  "plans": [ { "speaker": 1, "name": "Speaker 1", "row": 1, "column": "left", "esp": 94,
+               "reach_cm": [118, 218], "commands": ["SXML", "ESP,94"], "problem": null }, "..." ] }
+```
+
+- `plans[].commands`：依序送這些指令，那顆喇叭就到中間、`height_cm` 的高度。網頁的按鈕就是照這個送
+- `plans[].problem`：搆不到時寫原因（`"Speaker 1 reaches 118 … 218 cm, not 100 cm"`），否則 `null`
+- `common_reach_cm`：8 顆都搆得到的高度範圍；沒有共同範圍時為 `null`
+- `saved`：實際存起來的設定（沒改過的欄位不在裡面）
 
 ### `DELETE /api/pi/<id>`
 
@@ -919,6 +1004,7 @@ Pi 有回應，就不該被標成離線。
 `deploy/ansible/` 對 inventory 裡的每台 Pi：裝 Docker → 取得程式碼或拉 image → 自動找 Arduino 的序列埠 →
 產生 `.env`（含健康監控設定，從這裡的 `/api/beszel/agent-env` 取得）→ 啟動 → 等健康檢查 →
 `PUT /api/pi/<id>` 註冊到這裡。可以重複執行，沒有變更時不會動到任何東西。
+還沒填 `ansible_host` 的 Pi 在網頁上顯示 **No IP yet**；inventory 的 `alias` / `cart` 要跟 `mcc/fleet.json` 一樣。
 
 ```bash
 cd deploy/ansible
@@ -948,6 +1034,8 @@ python -m pytest
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、`ERR`、超出行程、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、先歸位、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
+| `test_fleet.py` | `fleet.json` 是那 7 台、跟 Ansible inventory 一致、壞的 fleet.json（id / 名稱長度 / 車種 / 重複）、補進裝置清單時保留手動設定、沒變就不寫檔、No IP yet 不會去連（Test、指令表、setup 都直接拒絕） |
+| `test_speakers.py` | 喇叭編號、130 cm 時 8 顆各送什麼、四捨五入、升降範圍兩端與 ±1（118 / 218、46 / 146 cm）、量過的偏移與對調左右欄、設定驗證、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
 
 Pi 端的序列埠協定測試在 Pi 專案裡。
 

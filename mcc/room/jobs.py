@@ -83,6 +83,8 @@ def check_devices(devices):
             down.append(f'{device_id} is not in the device list')
         elif services.monitor.running(device_id):
             busy.append(f'{device_id} is running {services.monitor.running(device_id)}')
+        elif services.store.get(device_id).get('host') == '':
+            down.append(f'{device_id} has no IP address yet (not deployed)')
         elif services.monitor.status(device_id) != pi_client.ONLINE:
             down.append(f'{device_id} is {services.monitor.status(device_id)}')
     if busy or down:

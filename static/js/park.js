@@ -101,8 +101,8 @@ async function parkDevice(id) {
 }
 
 async function homeAll() {
-  const ids = Object.keys(state.devices);
-  if (!ids.length) return;
+  const ids = deployedIds();                    // a Pi without an IP is not deployed yet: skip it
+  if (!ids.length) { toast('No Pi has an IP address yet', 'error'); return; }
   const btn = $('#btn-home-all');
   btn.disabled = true;
   btn.textContent = 'Homing…';

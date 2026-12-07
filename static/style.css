@@ -54,7 +54,7 @@ body { margin:0; background:var(--bg); color:var(--fg);
 label { display:block; font-size:10px; color:var(--muted); margin:10px 0 3px;
         text-transform:uppercase; letter-spacing:.05em; }
 input, button { font:inherit; }
-input[type=text], input[type=number] {
+input[type=text], input[type=number], .bx select {
   width:100%; padding:6px 9px; border-radius:var(--r-sm);
   border:1px solid var(--line); background:var(--panel); color:var(--fg);
   transition:border-color .12s; }
@@ -133,6 +133,7 @@ button.ghost:hover:not(:disabled) { color:var(--brand); background:var(--brand-s
 .dot.offline { background:var(--fail); }
 .dot.checking { background:var(--line-2); animation:pulse 1.2s ease-in-out infinite; }
 .dot.busy { background:var(--brand); animation:pulse 1.2s ease-in-out infinite; }
+.dot.no-ip { background:transparent; border:1.5px dashed var(--faint); width:5px; height:5px; }
 @keyframes pulse { 50% { opacity:.3; } }
 
 .badge { font-size:10px; color:var(--muted); padding:2px 8px; border-radius:20px;
@@ -142,6 +143,7 @@ button.ghost:hover:not(:disabled) { color:var(--brand); background:var(--brand-s
 .badge.offline { color:var(--fail); border-color:#d1493f33; }
 .badge.checking { color:var(--faint); }
 .badge.busy { color:var(--brand-dark); border-color:var(--brand-line); }
+.badge.no-ip { color:var(--faint); border-style:dashed; }
 
 .foot { flex:none; display:flex; flex-direction:column; gap:7px;
         margin-top:12px; padding-top:12px; border-top:1px solid var(--line); }
@@ -200,6 +202,19 @@ label.check input { width:auto; margin:0; accent-color:var(--fail); }
 .park .pv { color:var(--fg); font-variant-numeric:tabular-nums; }
 .park .sp { flex:1; }
 .faint { color:var(--faint); text-transform:none; letter-spacing:0; }
+.spkp { flex:none; margin-bottom:12px; padding:8px 12px; border:1px solid var(--line);
+        border-radius:var(--r-sm); font-size:12px; }
+.spkp .sh { display:flex; align-items:center; gap:8px; }
+.spkp .sh .pk { font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:.09em; color:var(--faint); }
+.spkp .sh .sp { flex:1; }
+.spkp .sh input { width:80px; }
+.spkp .sbody { display:flex; gap:16px; align-items:flex-start; margin-top:8px; }
+.spkp .sgrid { display:grid; grid-template-columns:repeat(2, 104px); gap:6px; flex:none; }
+.spkp .spk { display:flex; flex-direction:column; align-items:center; gap:1px; padding:6px 4px; line-height:1.2; }
+.spkp .spk b { font-size:15px; }
+.spkp .spk small { font-size:10px; color:var(--faint); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.spkp .spk[data-out] { opacity:.45; }
+.spkp .snote { display:flex; flex-direction:column; gap:4px; color:var(--muted, var(--faint)); }
 
 /* Command history: newest first, panel has a fixed height so the layout never jumps */
 .hist { flex:none; margin-top:12px; height:170px; overflow-y:auto; background:var(--sunk);

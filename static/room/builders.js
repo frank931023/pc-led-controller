@@ -1,8 +1,8 @@
 /**
- * 場景建構 —— 每個 build* 回傳一個 THREE.Group,尺寸全部從 CONFIG 讀。
+ * Scene builders: each build* returns a THREE.Group; every dimension comes from CONFIG.
  *
- * 可拖曳的 Group 會掛 userData.draggable = '<key>',interaction.js 靠它辨識。
- * 可動的部位一律包成子 Group,調整時只改 position/rotation,不重建幾何。
+ * Draggable groups carry userData.draggable = '<key>'; interaction.js uses it to find them.
+ * Moving parts are always child groups: adjusting changes position/rotation only, no geometry rebuild.
  */
 import * as THREE from 'three';
 import { CONFIG as C } from './config.js';
@@ -13,7 +13,7 @@ const metal = (color, rough = 0.45, metalness = 0.6) =>
 const matte = (color, rough = 0.85) =>
   new THREE.MeshStandardMaterial({ color, roughness: rough, metalness: 0.05 });
 
-/** 一根方管 */
+/** One square tube */
 function bar(len, size, color, axis = 'x') {
   const geo = axis === 'x' ? new THREE.BoxGeometry(len, size, size)
             : axis === 'y' ? new THREE.BoxGeometry(size, len, size)
@@ -22,7 +22,7 @@ function bar(len, size, color, axis = 'x') {
 }
 
 // ════════════════════════════════════════════════
-// 房間
+// Room
 // ════════════════════════════════════════════════
 export function buildRoom() {
   const g = new THREE.Group();
@@ -71,23 +71,23 @@ export function buildRoom() {
 }
 
 // ════════════════════════════════════════════════
-// 地面:喇叭陣列橫移軌(靜態)
+// Floor: speaker array traverse rail (static)
 //
-// 喇叭陣列是落地的,不是吊在天花板 —— 兩條平行軌鋪在地上,
-// 台車騎在上面沿 X 左右跑。
+// The speaker array stands on the floor, it does not hang from the ceiling: two parallel
+// rails lie on the floor and the cart rides on them left/right along X.
 // ════════════════════════════════════════════════
 export function buildSpeakerRail() {
   const g = new THREE.Group();
   const R = C.speakerRail;
 
-  // 兩條平行軌
+  // Two parallel rails
   for (const sz of [-1, 1]) {
     const rail = bar(R.length, R.barSize, R.color, 'x');
     rail.position.set(0, R.y, R.z + sz * R.gauge / 2);
     g.add(rail);
   }
 
-  // 中間的枕條
+  // Sleepers in between
   const ties = 5;
   for (let i = 0; i < ties; i++) {
     const t = bar(R.gauge + R.barSize, R.barSize * 0.7, R.color, 'z');
@@ -96,7 +96,7 @@ export function buildSpeakerRail() {
     g.add(t);
   }
 
-  // 兩端端塊
+  // End blocks
   for (const sx of [-1, 1]) {
     const end = new THREE.Mesh(
       new THREE.BoxGeometry(R.barSize * 1.4, R.barSize * 1.6, R.gauge + R.barSize * 2),
@@ -108,13 +108,13 @@ export function buildSpeakerRail() {
 }
 
 // ════════════════════════════════════════════════
-// 喇叭陣列 2 × 4(落地式,可拖曳:X)
+// Speaker array 2 x 4 (floor standing, draggable: X)
 //
-// 底盤騎在地面橫移軌上 → 立柱 → 陣列。整組沿 X 左右移動,
-// 陣列高度由立柱伸縮控制。
+// Base rides on the floor rail -> column -> array. The whole set moves along X;
+// the array height is set by the telescoping column.
 //
-// 每一顆單體是「左右比較長」的長條狀:圓柱軸轉成水平指向 X,
-// 再壓 Z 讓前後深度獨立於上下高度,所以正面看是橫躺的膠囊。
+// Each driver is a bar that is wider than it is tall: the cylinder axis is turned to point along X,
+// then Z is scaled so depth is independent of height, so from the front it looks like a lying capsule.
 // ════════════════════════════════════════════════
 export function buildSpeakerArray() {
   const g = new THREE.Group();
@@ -124,7 +124,7 @@ export function buildSpeakerArray() {
   const T = C.speakerStand;
   const R = C.speakerRail;
 
-  // ── 台車底盤(騎在軌道上)──
+  // -- Cart base (rides on the rails) --
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(T.base.width, T.base.height, T.base.depth),
     metal(T.base.color, 0.5, 0.5));
@@ -132,14 +132,14 @@ export function buildSpeakerArray() {
   base.castShadow = true;
   g.add(base);
 
-  // ── 立柱 —— 高度由 setArrayLift() 伸縮 ──
+  // -- Column: height set by setArrayLift() --
   const post = new THREE.Mesh(
     new THREE.BoxGeometry(T.post.size, 1, T.post.size), metal(T.post.color, 0.5, 0.4));
   post.name = 'speakerPost';
   post.position.z = -(S.speaker.depth / 2 + S.frame.backOffset + S.frame.thickness);
   g.add(post);
 
-  // ── 陣列本體(整層隨立柱升降)──
+  // -- Array body (moves up/down with the column) --
   const arrayGroup = new THREE.Group();
   arrayGroup.name = 'arrayGroup';
   g.add(arrayGroup);
@@ -147,7 +147,7 @@ export function buildSpeakerArray() {
   const totalH = (S.rows - 1) * S.spacingY;
   const totalW = (S.cols - 1) * S.spacingX;
 
-  // 背板 —— 尺寸由單體陣列外框推得,調間距不用再手動配背板
+  // Back panel: size derived from the driver grid outline, so changing spacing needs no manual panel resize
   const back = new THREE.Mesh(
     new THREE.BoxGeometry(
       totalW + S.speaker.width + S.frame.marginX * 2,
@@ -157,11 +157,11 @@ export function buildSpeakerArray() {
   back.position.set(0, 0, -S.speaker.depth / 2 - S.frame.backOffset);
   arrayGroup.add(back);
 
-  // 單體:圓柱軸轉成 X 向 → 左右長;scale.z 讓前後深度獨立
+  // Drivers: cylinder axis turned to X -> wide; scale.z makes depth independent
   const spkGeo = new THREE.CylinderGeometry(
     S.speaker.height / 2, S.speaker.height / 2, S.speaker.width, 24);
   const spkMat = metal(S.speaker.color, 0.7, 0.2);
-  const coneGeo = new THREE.CircleGeometry(0.5, 28);   // 單位圓,靠 scale 變橢圓
+  const coneGeo = new THREE.CircleGeometry(0.5, 28);   // unit circle, scaled into an ellipse
   const coneMat = matte(S.speaker.coneColor, 0.95);
 
   for (let r = 0; r < S.rows; r++) {
@@ -170,13 +170,13 @@ export function buildSpeakerArray() {
       const y = totalH / 2 - r * S.spacingY;
 
       const spk = new THREE.Mesh(spkGeo, spkMat);
-      spk.rotation.z = Math.PI / 2;                       // 軸 Y → X,變成橫躺
-      spk.scale.z = S.speaker.depth / S.speaker.height;   // 前後深度獨立於高度
+      spk.rotation.z = Math.PI / 2;                       // axis Y -> X, lying down
+      spk.scale.z = S.speaker.depth / S.speaker.height;   // depth independent of height
       spk.position.set(x, y, 0);
       spk.castShadow = true;
       arrayGroup.add(spk);
 
-      // 前面板單體:跟著長條比例變成橢圓
+      // Front cone: becomes an ellipse following the bar proportions
       const cone = new THREE.Mesh(coneGeo, coneMat);
       cone.scale.set(S.speaker.width * S.speaker.coneRatio,
                      S.speaker.height * S.speaker.coneRatio, 1);
@@ -190,7 +190,7 @@ export function buildSpeakerArray() {
   return g;
 }
 
-/** 陣列中心離地高度 —— 立柱跟著伸縮 */
+/** Array centre height above floor; the column telescopes to match */
 export function setArrayLift(group, h) {
   const post = group.getObjectByName('speakerPost');
   const arr = group.getObjectByName('arrayGroup');
@@ -202,14 +202,14 @@ export function setArrayLift(group, h) {
 }
 
 // ════════════════════════════════════════════════
-// 地面雙層滑軌(靜態)—— 下層 Z、上層 X
+// Floor two-level rails (static): lower Z, upper X
 // ════════════════════════════════════════════════
 export function buildFloorRails() {
   const g = new THREE.Group();
   const Z = C.floorRailZ;
   const X = C.floorRailX;
 
-  // 下層:兩條縱向軌
+  // Lower level: two lengthwise rails
   for (const sx of [-1, 1]) {
     const r = bar(Z.length, Z.barSize, Z.color, 'z');
     r.position.set(sx * Z.gauge / 2, Z.y, 0);
@@ -222,15 +222,15 @@ export function buildFloorRails() {
     g.add(t);
   }
 
-  // 上層橫移軌是跟著 HATS 台車一起前後跑的,所以做在 buildHats() 裡面,
-  // 這裡不重複畫。X 只是拿來對齊高度用。
+  // The upper cross rail travels front/back with the HATS cart, so it is built in buildHats();
+  // it is not drawn again here. X is only used to line up the height.
   void X;
 
   return g;
 }
 
 // ════════════════════════════════════════════════
-// HATS(可拖曳:X + Z 兩軸)
+// HATS (draggable: X + Z)
 // ════════════════════════════════════════════════
 export function buildHats() {
   const g = new THREE.Group();
@@ -239,14 +239,14 @@ export function buildHats() {
   const H = C.hats;
   const X = C.floorRailX;
 
-  // ── 下層台車(在縱向軌上跑)+ 上層橫移軌 ──
+  // -- Lower bogie (runs on the lengthwise rails) + upper cross rail --
   const bogie = new THREE.Mesh(
     new THREE.BoxGeometry(C.floorRailZ.gauge + H.bogie.overhang, H.bogie.height, H.bogie.depth),
     metal(H.bogie.color, 0.4, 0.7));
   bogie.position.y = C.floorRailZ.y + H.bogie.height - 0.01;
   g.add(bogie);
 
-  // 橫移滑軌(上層)—— 這一段會跟著台車前後跑
+  // Cross rail (upper level): travels front/back with the bogie
   const xr = bar(X.length, X.barSize, X.color, 'x');
   xr.position.y = X.y;
   g.add(xr);
@@ -257,13 +257,13 @@ export function buildHats() {
     g.add(cap);
   }
 
-  // ── 橫移滑塊以上的東西,全部包在 carriage 裡 ──
-  // 拖曳 X 時只移動這一層,下層縱向軌不動
+  // -- Everything above the cross slider is inside carriage --
+  // Dragging X moves only this level; the lower rails stay put
   const carriage = new THREE.Group();
   carriage.name = 'xCarriage';
   g.add(carriage);
 
-  // 旋轉平台
+  // Turntable
   const plat = new THREE.Mesh(
     new THREE.BoxGeometry(H.platform.size, H.platform.height, H.platform.size),
     matte(H.platform.color, 0.75));
@@ -282,7 +282,7 @@ export function buildHats() {
   disc.position.y = H.turntable.height / 2;
   turn.add(disc);
 
-  // ── HMS II.3 立架(高度可調)──
+  // -- HMS II.3 stand (adjustable height) --
   const stand = new THREE.Group();
   stand.name = 'stand';
   stand.position.y = H.turntable.height;
@@ -294,14 +294,14 @@ export function buildHats() {
   sbase.position.y = H.stand.baseThickness / 2;
   stand.add(sbase);
 
-  // 立柱 —— scale.y 會被 setHatsHeight() 調整
+  // Column: scale.y is set by setHatsHeight()
   const column = new THREE.Mesh(
     new THREE.CylinderGeometry(H.stand.columnRadius, H.stand.columnRadius * 1.15, 1, 20),
     metal(H.stand.color, 0.5, 0.35));
   column.name = 'standColumn';
   stand.add(column);
 
-  // 托座 + 人形,整組隨高度上下
+  // Holder + mannequin, moves up/down with the height
   const body = new THREE.Group();
   body.name = 'hatsBody';
   stand.add(body);
@@ -313,28 +313,28 @@ export function buildHats() {
 
   const skin = matte(H.torso.color, 0.85);
 
-  // 軀幹 460(H) × 410(W) × 183(D) mm
+  // Torso 460(H) x 410(W) x 183(D) mm
   const torso = new THREE.Mesh(
     new THREE.BoxGeometry(H.torso.width, H.torso.height, H.torso.depth), skin);
   torso.position.y = H.torso.gap + H.torso.height / 2;
   torso.castShadow = true;
   body.add(torso);
 
-  // 肩線圓角
+  // Rounded shoulders
   const shoulder = new THREE.Mesh(new THREE.SphereGeometry(H.torso.width / 2, 20, 12), skin);
   shoulder.scale.set(1, 0.34, H.torso.depth / H.torso.width);
   shoulder.position.y = torso.position.y + H.torso.height / 2;
   body.add(shoulder);
 
-  // 脖子 Ø112 mm
+  // Neck Ø112 mm
   const neck = new THREE.Mesh(
     new THREE.CylinderGeometry(H.neck.diameter / 2, H.neck.diameter / 2, H.neck.length, 18),
     matte(H.head.color, 0.85));
   neck.position.y = shoulder.position.y + H.neck.length / 2;
   body.add(neck);
 
-  // ── 頭部(可 0° / 17° 前傾)──
-  // 樞紐放在脖子頂端,旋轉才會像真的點頭
+  // -- Head (0° / 17° forward tilt) --
+  // Pivot at the top of the neck so the rotation looks like a real nod
   const headPivot = new THREE.Group();
   headPivot.name = 'headPivot';
   headPivot.position.y = neck.position.y + H.neck.length / 2;
@@ -349,7 +349,7 @@ export function buildHats() {
 
   const dark = matte(H.ear.color, 0.6);
 
-  // 兩耳(量測麥克風位置)
+  // Ears (measurement microphone positions)
   for (const sx of [-1, 1]) {
     const ear = new THREE.Mesh(
       new THREE.CylinderGeometry(H.ear.radius, H.ear.radius, H.ear.thickness, 16), dark);
@@ -358,7 +358,7 @@ export function buildHats() {
     headPivot.add(ear);
   }
 
-  // GRAS 44AA 人工嘴 —— MRP(嘴部參考點)就在這
+  // GRAS 44AA artificial mouth: the MRP (mouth reference point) is here
   const mouth = new THREE.Mesh(
     new THREE.CylinderGeometry(H.mouth.radius, H.mouth.radius * 1.1, H.mouth.depth, 20),
     metal(H.mouth.color, 0.5, 0.4));
@@ -368,7 +368,7 @@ export function buildHats() {
   mouth.name = 'mouth';
   headPivot.add(mouth);
 
-  // MRP 標記點(小紅點,方便對位)
+  // MRP marker (small red dot for alignment)
   const mrp = new THREE.Mesh(
     new THREE.SphereGeometry(H.mrpMarker.radius, 12, 8),
     new THREE.MeshBasicMaterial({ color: H.mrpMarker.color }));
@@ -379,7 +379,7 @@ export function buildHats() {
   return g;
 }
 
-/** 設定 HATS 立架高度(MRP 離地高度,規格 0.75 ~ 1.50 m) */
+/** Set the HATS stand height (MRP height above floor, spec 0.75 to 1.50 m) */
 export function setHatsHeight(group, mrpHeight) {
   const H = C.hats;
   const stand = group.getObjectByName('stand');
@@ -387,7 +387,7 @@ export function setHatsHeight(group, mrpHeight) {
   const body = group.getObjectByName('hatsBody');
   if (!stand || !column || !body) return;
 
-  // stand 的世界高度 = 平台頂面;托座高度 = MRP 高度 - 立架托座到 MRP 的差
+  // Stand world height = turntable top; holder height = MRP height - (holder to MRP offset)
   const standWorldY = stand.getWorldPosition(new THREE.Vector3()).y;
   const holderLocalY = Math.max(0.05, mrpHeight - C.hats.mrpOffset - standWorldY);
 
@@ -396,26 +396,26 @@ export function setHatsHeight(group, mrpHeight) {
   body.position.y = holderLocalY;
 }
 
-/** 轉盤角度(度) */
+/** Turntable angle (degrees) */
 export function setHatsAngle(group, deg) {
   const t = group.getObjectByName('turntable');
   if (t) t.rotation.y = THREE.MathUtils.degToRad(deg);
 }
 
-/** 頭部前傾角(連續可調) */
+/** Head forward tilt (continuous) */
 export function setHeadAngle(group, deg) {
   const p = group.getObjectByName('headPivot');
   if (p) p.rotation.x = THREE.MathUtils.degToRad(deg);
 }
 
-/** 橫移(上層滑軌)—— 由 interaction 的 X 軸驅動 */
+/** Cross travel (upper rail), driven by the X axis in interaction */
 export function setHatsCross(group, x) {
   const c = group.getObjectByName('xCarriage');
   if (c) c.position.x = x;
 }
 
 // ════════════════════════════════════════════════
-// 前後兩張桌台(升降台)
+// Front and back tables (lift tables)
 // ════════════════════════════════════════════════
 export function buildTable(spec) {
   const g = new THREE.Group();
@@ -446,7 +446,7 @@ export function buildTable(spec) {
   return g;
 }
 
-/** 設定桌面高度 */
+/** Set the table top height */
 export function setTableHeight(group, h) {
   const col = group.getObjectByName('column');
   const top = group.getObjectByName('top');
@@ -457,7 +457,7 @@ export function setTableHeight(group, h) {
 }
 
 // ════════════════════════════════════════════════
-// 天花板麥克風吊架(可拖曳:X + Z,高度用 slider)
+// Ceiling microphone gantries (draggable: X + Z, height via slider)
 // ════════════════════════════════════════════════
 export function buildMicRig(item) {
   const g = new THREE.Group();
@@ -465,7 +465,7 @@ export function buildMicRig(item) {
 
   const R = C.micRig;
 
-  // ── 橋架:沿 X 的橫樑(整組會沿 Z 移動)──
+  // -- Bridge: beam along X (the whole set moves along Z) --
   const beam = bar(R.bridge.length, R.bridge.barSize, R.bridge.color, 'x');
   beam.position.y = R.bridge.y;
   g.add(beam);
@@ -477,7 +477,7 @@ export function buildMicRig(item) {
     g.add(cap);
   }
 
-  // ── 吊車:沿 X 移動的那一層 ──
+  // -- Trolley: the level that moves along X --
   const trolley = new THREE.Group();
   trolley.name = 'trolley';
   g.add(trolley);
@@ -488,13 +488,13 @@ export function buildMicRig(item) {
   tBody.position.y = R.bridge.y - R.trolley.drop;
   trolley.add(tBody);
 
-  // 伸縮吊桿 —— scale.y 由 setMicHeight() 調
+  // Telescoping drop rod: scale.y set by setMicHeight()
   const rod = new THREE.Mesh(
     new THREE.CylinderGeometry(R.rod.radius, R.rod.radius, 1, 12), metal(R.rod.color));
   rod.name = 'rod';
   trolley.add(rod);
 
-  // 麥克風本體(GRAS 1/2" 量測麥 + 前置放大器)
+  // Microphone body (GRAS 1/2" measurement mic + preamp)
   const mic = new THREE.Group();
   mic.name = 'mic';
   trolley.add(mic);
@@ -511,7 +511,7 @@ export function buildMicRig(item) {
   body.position.y = -R.mic.preampLength - R.mic.bodyLength / 2;
   mic.add(body);
 
-  // 膜片端(朝下)
+  // Diaphragm end (facing down)
   const cap = new THREE.Mesh(
     new THREE.CylinderGeometry(R.mic.bodyRadius, R.mic.bodyRadius * 0.94, 0.008, 16),
     matte(R.mic.capsuleColor, 0.5));
@@ -525,8 +525,8 @@ export function buildMicRig(item) {
 }
 
 /**
- * 設定麥克風高度(膜片離地高度,規格 0.70 ~ 1.50 m)
- * 吊桿長度 = 橋架高度 - 目標高度
+ * Set the microphone height (diaphragm height above floor, spec 0.70 to 1.50 m)
+ * Drop rod length = bridge height - target height
  */
 export function setMicHeight(group, h) {
   const R = C.micRig;
@@ -544,16 +544,16 @@ export function setMicHeight(group, h) {
   mic.position.y = rodTop - rodLen;
 }
 
-/** 吊車橫移 */
+/** Trolley cross travel */
 export function setMicCross(group, x) {
   const t = group.getObjectByName('trolley');
   if (t) t.position.x = x;
 }
 
 // ════════════════════════════════════════════════
-// 大螢幕(可拖曳:Z;高度用 slider)
+// Large display (draggable: Z; height via slider)
 //
-// 位置在喇叭陣列的正對面 —— 受測裝置面向它,喇叭在背後。
+// Sits opposite the speaker array: the device under test faces it, the speakers are behind.
 // ════════════════════════════════════════════════
 export function buildScreen() {
   const g = new THREE.Group();
@@ -561,7 +561,7 @@ export function buildScreen() {
 
   const S = C.screen;
 
-  // 底座 + 立柱(立柱高度由 setScreenLift 調整)
+  // Base + column (column height set by setScreenLift)
   const base = new THREE.Mesh(
     new THREE.BoxGeometry(S.base.width, S.base.height, S.base.depth),
     metal(S.baseColor, 0.6, 0.35));
@@ -581,19 +581,19 @@ export function buildScreen() {
   col.name = 'screenColumn';
   g.add(col);
 
-  // 螢幕本體(整片隨立柱升降)
+  // Display body (moves up/down with the column)
   const panelGroup = new THREE.Group();
   panelGroup.name = 'screenPanel';
   g.add(panelGroup);
 
-  // 外框
+  // Bezel
   const frame = new THREE.Mesh(
     new THREE.BoxGeometry(S.width + S.bezel * 2, S.height + S.bezel * 2, S.thickness),
     matte(S.frameColor, 0.55));
   frame.castShadow = true;
   panelGroup.add(frame);
 
-  // 顯示面(朝 -Z,也就是面向房間中央與喇叭陣列)
+  // Screen face (towards -Z, i.e. facing the room centre and the speaker array)
   const panel = new THREE.Mesh(
     new THREE.PlaneGeometry(S.width, S.height),
     new THREE.MeshStandardMaterial({
@@ -604,7 +604,7 @@ export function buildScreen() {
   panel.rotation.y = Math.PI;
   panelGroup.add(panel);
 
-  // 背面支架
+  // Rear mount
   const mount = new THREE.Mesh(
     new THREE.BoxGeometry(S.mount.size, S.mount.size, S.mount.thickness),
     metal(S.mountColor, 0.6, 0.4));
@@ -616,7 +616,7 @@ export function buildScreen() {
   return g;
 }
 
-/** 螢幕中心離地高度 */
+/** Display centre height above floor */
 export function setScreenLift(group, h) {
   const col = group.getObjectByName('screenColumn');
   const panel = group.getObjectByName('screenPanel');
@@ -628,7 +628,7 @@ export function setScreenLift(group, h) {
 }
 
 // ════════════════════════════════════════════════
-// 燈光
+// Lights
 // ════════════════════════════════════════════════
 export function buildLights() {
   const g = new THREE.Group();

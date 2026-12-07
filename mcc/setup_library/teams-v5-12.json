@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-12",
   "name": "T5-12-RR-SHARED-EDGE-T1P1",
-  "description": "Edge of room Talker 1 Pos1:0°、距離 1 m、HATS 高度對齊螢幕中心。吊架 1 放螢幕上緣前方(假設 DUT 麥克風在上緣)。螢幕在 1.85 而不是 2.35:吊架 Z 行程只到 1.70,搆不到貼牆的螢幕。\n[換算] 嘴 z=0.85 高 1.10;螢幕 z=1.85 中心高 1.10(嘴到螢幕 1.00 m)\n[人工] DUT 麥克風在螢幕下緣的話,吊架 1 高度改 ≈ 0.70 / 前桌降到 0.40 停在 HATS 與螢幕之間(桌面 0.45 m,低於嘴 -> DUT 路徑) / Talker 1/2 Position 2 在相機 FOV 邊緣或 ±60° —— 1 m 圓上 60° 需要 x≈0.87 m,超出 HATS 橫移 ±0.55 / Talker 2(人工嘴)1.5 m 圓 —— 房間沒有對應軸\n[規範] Teams Audio Spec V5 §5.4.4 Fig.60/62 p.97-99",
+  "description": "Edge of room Talker 1 Pos1: 0°, 1 m, HATS height level with the display centre. Gantry 1 in front of the display top edge (assumes the DUT mic is on the top edge). Display at 1.85 instead of 2.35: gantry Z travel only reaches 1.70 and cannot reach a display against the wall.\n[Derived] mouth z=0.85, height 1.10; display z=1.85, centre height 1.10 (mouth to display 1.00 m)\n[Manual] If the DUT mic is on the bottom edge of the display, set gantry 1 height ≈ 0.70 / front table lowered to 0.40 and parked between the HATS and the display (table top 0.45 m, below the mouth -> DUT path) / Talker 1/2 Position 2 at the edge of the camera FOV or ±60°; 60° on the 1 m circle needs x≈0.87 m, beyond the HATS cross travel of ±0.55 / Talker 2 (artificial mouth) on a 1.5 m circle; the room has no axis for it\n[Spec] Teams Audio Spec V5 §5.4.4 Fig.60/62 p.97-99",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",
