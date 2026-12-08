@@ -1,0 +1,45 @@
+# Put this computer's SSH public key on every Pi, so Ansible (and ssh) log in without a password
+# from then on. site.yml needs that. Run it once per computer (each computer has its own key), and
+# again whenever a Pi is new or its SD card was re-flashed:
+#
+#   sudo apt install -y sshpass                   # once per computer: lets Ansible log in with a password
+#   ansible-playbook ssh-key.yml                  # each Pi's password = its host name (pi-01's is pi-01)
+#   ansible-playbook ssh-key.yml -e pi_password=xxxx   # every Pi has the same other password
+#   ansible-playbook ssh-key.yml --limit pi-03    # just one Pi
+#
+# Safe to re-run: a Pi that already has the key reports ok. A Pi that is still off shows UNREACHABLE;
+# run it again (or with --limit) once that Pi is up.
+# No key yet on this computer? ssh-keygen -t ed25519 (press Enter three times).
+
+- name: Put this computer's SSH key on each Pi
+  hosts: pis
+  gather_facts: false
+  vars:
+    # Each Pi's password is its host name unless -e pi_password=... says otherwise
+    ansible_password: "{{ pi_password | default(inventory_hostname) }}"
+    ssh_public_key_file: ~/.ssh/id_ed25519.pub
+    ssh_dir: ~/.ssh
+
+  tasks:
+    # 【先檢查這台電腦有沒有 key】沒有就停下來，告訴你怎麼產生（不用連到 Pi）。
+    - name: Check that this computer has an SSH key
+      run_once: true
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.fileglob', ssh_public_key_file | expanduser) | length > 0
+        fail_msg: "No {{ ssh_public_key_file }} on this computer: run ssh-keygen -t ed25519 (press Enter three times), then run this again"
+        quiet: true
+
+    # 【Pi 上的 ~/.ssh】沒有就建立；權限 0700，SSH 才肯用裡面的 key。
+    - name: Make the Pi's .ssh folder
+      ansible.builtin.file:
+        path: "{{ ssh_dir }}"
+        state: directory
+        mode: "0700"
+
+    # 【放公鑰】加進 ~/.ssh/authorized_keys；已經有這一行就不動（changed=0），Pi 上原有的其他 key 都保留。
+    - name: Add this computer's public key
+      ansible.builtin.lineinfile:
+        path: "{{ ssh_dir }}/authorized_keys"
+        line: "{{ lookup('ansible.builtin.file', ssh_public_key_file | expanduser) }}"
+        create: true
+        mode: "0600"

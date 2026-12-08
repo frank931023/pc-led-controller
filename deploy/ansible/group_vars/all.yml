@@ -8,7 +8,7 @@
 # -e pc_url=... skips the search and uses that address.
 pc_urls:
   - http://192.168.1.17:5001
-  - http://192.168.1.206:5001
+  - http://192.168.1.81:5001
 # Same value as API_TOKEN in the control center's .env (empty if it has none).
 # Better kept out of git: ansible-playbook site.yml -e pc_api_token=...  or ansible-vault.
 pc_api_token: ""

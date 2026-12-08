@@ -26,22 +26,29 @@
   # WSL (Ubuntu)
   sudo apt install -y pipx && pipx install ansible-core
   ```
-- **每台 Pi**：Raspberry Pi OS / Debian，能用 SSH 登入（建議 key 登入：`ssh-copy-id pi@<IP>`），帳號有 sudo
+- **每台 Pi**：Raspberry Pi OS / Debian，能用 SSH key 登入，帳號有 sudo。
+  inventory 的登入帳號 = 主機名稱（`ansible_user: "{{ inventory_hostname }}"`）。key 用 `ssh-key.yml` 一次裝到所有 Pi（見下方「使用」）；
+  或一台一台 `ssh-copy-id pi-01@<IP>`，或燒錄時在 Raspberry Pi Imager 直接貼公鑰。Docker、git、iptables 不用先裝，playbook 會裝
 - 控制端連得到每台 Pi 的 SSH，也連得到 PC 控制中心的 `5001`
-
-> Raspberry Pi OS trixie 第一次要先 `sudo apt install -y iptables`，否則 Docker 容器連不出網路
-> （見 Pi 專案 README「步驟 1」與故障排除）。
+  （WSL 出現 `Network is unreachable`：見 TUTORIAL 4.3，`.wslconfig` 的 `networkingMode=mirrored` 改 `nat`）
 
 ## 使用
 
 ```bash
+# WSL：專案在 /mnt/d 底下，Ansible 會忽略那裡的 ansible.cfg，所以一定要設（寫進 ~/.bashrc 一次就好，見 TUTORIAL 6.1）
+export ANSIBLE_CONFIG="/mnt/d/frank/Logitech Intern/pc-led-controller/deploy/ansible/ansible.cfg"
+
 cd deploy/ansible
-cp inventory.example.yml inventory.yml     # 填入每台 Pi 的 IP
+cp -n inventory.example.yml inventory.yml  # 第一次才需要（-n 不覆蓋已有的）；填入每台 Pi 的 IP、cart
 nano group_vars/all.yml                    # 至少確認 pc_urls（PC 的區網 IP，不要 localhost）
 
-ansible all -m ping                        # 先確認每台都連得到
+sudo apt install -y sshpass                # 每台電腦一次：ssh-key.yml 要用密碼登入
+ansible-playbook ssh-key.yml               # 把這台電腦的 SSH key 裝到每台 Pi（Pi 密碼 = 主機名稱；否則 -e pi_password=…）
+ansible all -m ping                        # 不用密碼就每台都 SUCCESS
 ansible-playbook site.yml                  # 部署全部
 ```
+
+`ssh-key.yml` 每台電腦跑一次（key 是跟著電腦的），新增 Pi 或 SD 卡重燒後再跑（`--limit pi-08`）；重跑安全，Pi 上其他 key 會保留。
 
 常用變化：
 

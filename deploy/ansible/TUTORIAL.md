@@ -106,7 +106,7 @@ PowerShell：
 ipconfig
 ```
 
-找你**連到 Pi 那個網路**的網卡（乙太網路或 Wi-Fi）的 `IPv4 位址`，例如 `172.18.177.10`。
+找你**連到 Pi 那個網路**的網卡（乙太網路或 Wi-Fi）的 `IPv4 位址`，例如 `192.168.1.17`。
 **不要**用 `vEthernet (WSL)`、`Docker` 開頭的那些。
 
 > 建議到路由器把這個 IP 設成固定（DHCP 保留），不然 PC 的 IP 一變，所有 Pi 的監控都要重新部署。
@@ -136,11 +136,20 @@ docker compose up -d --build
 1. 下載並安裝 [Raspberry Pi Imager](https://www.raspberrypi.com/software/)
 2. 選擇裝置 → 你的 Pi 型號；作業系統 → **Raspberry Pi OS Lite (64-bit)**（不需要桌面）
 3. 按「下一步」→「編輯設定」(OS customisation)：
-   - **主機名稱**：跟 inventory 名稱一樣，例如 `pi-01`（不一樣也能用，但一樣比較好認）
-   - **使用者名稱**：`pi`，密碼自己設（之後只在步驟 5 用一次）
+   - **主機名稱**：跟 inventory 名稱一樣，例如 `pi-01`
+   - **使用者名稱**：**也跟主機名稱一樣**（`pi-01` 這台就是 `pi-01`）。
+     inventory 寫的是 `ansible_user: "{{ inventory_hostname }}"`，Ansible 會用 `pi-01` 這個帳號登入 `pi-01`
+   - **密碼**：建議**也跟主機名稱一樣**（`pi-01` 的密碼是 `pi-01`），步驟 5.2 就不用輸入任何密碼。
+     要用別的密碼，所有 Pi 用同一個比較方便
    - **Wi-Fi**：用 Wi-Fi 才要填；能接網路線更穩定
-   - **服務** 分頁：勾選 **啟用 SSH** → 使用密碼登入
+   - **服務** 分頁：勾選 **啟用 SSH**，二選一：
+     - **只允許公鑰驗證**（推薦）：貼上 WSL 裡 `cat ~/.ssh/id_ed25519.pub` 印出的那一行（還沒有金鑰就先做 5.1）。
+       這樣**步驟 5.2 可以跳過**
+     - **使用密碼登入**：之後要做一次步驟 5.2
 4. 寫入，插回 Pi，接上 Arduino 和電源
+
+> 換新的 Pi、或 SD 卡重燒過，同一個 IP 的 SSH 指紋會變，SSH 會拒絕連線（`REMOTE HOST IDENTIFICATION HAS CHANGED`）。
+> 在 WSL 執行 `ssh-keygen -R <那台 IP>` 清掉舊的就好。
 
 ### 3.2 找出每台 Pi 的 IP
 
@@ -153,36 +162,28 @@ docker compose up -d --build
 
 把 IP 填進步驟 0 的表。
 
-### 3.3 第一次登入（每台都要）
+### 3.3 第一次登入（選用，確認 Pi 活著、Arduino 有被認到）
 
-PowerShell 或 WSL 都可以：
-
-```bash
-ssh pi@172.18.177.105
-```
-
-第一次會問 `Are you sure you want to continue connecting?` → 輸入 `yes`，再輸入密碼。
-
-登入後執行：
+帳號 = 主機名稱，在 WSL 裡：
 
 ```bash
-# Raspberry Pi OS trixie 一定要裝，否則 Docker 容器連不到網路（舊版裝了也無害）
-sudo apt update && sudo apt install -y iptables
-
-# 看 Arduino 有沒有被認到（Uno / Mega 原廠板通常是 ttyACM0，副廠 CH340 板是 ttyUSB0）
-ls -l /dev/serial/by-id/
-
-exit
+ssh pi-01@192.168.1.58 ls -l /dev/serial/by-id/
 ```
+
+第一次會問 `Are you sure you want to continue connecting?` → 輸入 `yes`（用密碼登入的話再輸入密碼）。
+印出來的是 Arduino 的裝置（Uno / Mega 原廠板通常指向 `ttyACM0`，副廠 CH340 板指向 `ttyUSB0`）。
 
 ✅ **確認**：每台 Pi 都能 SSH 登入，`/dev/serial/by-id/` 底下有一個 Arduino 開頭的裝置。
 沒接 Arduino 也能繼續，部署會成功，只是控制中心顯示 **No Arduino**。
+
+> 不用自己裝 Docker、git、iptables：playbook 都會裝（Raspberry Pi OS trixie 沒有 iptables，Docker 容器會沒網路，playbook 會先裝好它）。
 
 ---
 
 ## 4. 在 Windows 裝 WSL 和 Ansible
 
-Ansible 不能直接在 Windows 上跑，要在 WSL（Windows 內建的 Linux）裡跑。
+Ansible 的控制端不支援 Windows（PowerShell 裡裝不起來），**一定要在 WSL（Windows 內建的 Linux）裡跑**。
+PC 控制中心照樣用 PowerShell / Docker Desktop，只有 `ansible`、`ansible-playbook`、`ssh-copy-id` 這些在 WSL 裡打。
 
 ### 4.1 安裝 WSL（已經有就跳過）
 
@@ -220,6 +221,23 @@ ansible --version
 
 看到 `ansible [core 2.1x.x]`（2.15 以上都可以）。
 
+### 4.3 確認 WSL 連得到區網
+
+```bash
+ping -c 2 192.168.1.17      # PC 的區網 IP（步驟 2.1）
+ping -c 2 192.168.1.58      # 任一台 Pi
+```
+
+都要有 `64 bytes from ...` 回應。看到 **`Network is unreachable`** 代表 WSL 的網路沒起來，
+最常見的原因是 `C:\Users\<你>\.wslconfig` 設了 `networkingMode=mirrored`，而這台電腦開不起 mirrored 模式
+（`wsl` 啟動時會印出 `ConfigureNetworking/0x8007054f ... falling back to networkingMode None`）。解法：
+
+1. 用記事本打開 `C:\Users\<你>\.wslconfig`，把 `networkingMode=mirrored` 改成 `networkingMode=nat`（或整行刪掉，預設就是 nat）
+2. PowerShell：`wsl --shutdown`
+3. 重開 Ubuntu 視窗，再 ping 一次
+
+> nat 模式下 WSL 連出去到 Pi、PC 都沒問題，Ansible 只需要「連出去」。
+
 ---
 
 ## 5. 設定 SSH key（免密碼登入每台 Pi）
@@ -239,31 +257,39 @@ ssh-keygen -t ed25519 -C "pi-deploy"
 > 金鑰要放在 WSL 的家目錄（`~/.ssh`），**不要**放在 `/mnt/c` 或 `/mnt/d` 底下，
 > 那裡的檔案權限太寬，SSH 會拒絕使用。
 
-### 5.2 把公鑰複製到每台 Pi
+### 5.2 把公鑰複製到每台 Pi（燒錄時已貼公鑰的 Pi 跳過）
 
-一台一台：
-
-```bash
-ssh-copy-id pi@172.18.177.105
-```
-
-或一次全部（IP 換成你的）：
+**用 `ssh-key.yml` 一次裝到所有 Pi**（要先做完 6.1，`inventory.yml` 已經有 IP）。
+在 WSL 打一次就好，Ansible 會**同時**連到 inventory 裡的每一台，不用一台一台做：
 
 ```bash
-for ip in 172.18.177.105 172.18.177.104 172.18.177.106; do
-  ssh-copy-id pi@$ip
-done
+sudo apt install -y sshpass        # 每台電腦只做一次：讓 Ansible 能用密碼登入
+pideploy
+ansible-playbook ssh-key.yml       # 每台 Pi 的密碼 = 它的主機名稱（pi-01 的密碼是 pi-01）
 ```
 
-每台會問一次 `yes` 和 Pi 的密碼，這是**最後一次**需要輸入 Pi 密碼。
-
-✅ **確認**：
+所有 Pi 用**同一個別的密碼**時：
 
 ```bash
-ssh pi@172.18.177.105 hostname
+ansible-playbook ssh-key.yml -e pi_password=你的密碼
 ```
 
-**不用輸入密碼**就印出主機名稱（例如 `pi-01`）。每台都試一次。
+- 不會問 `yes`（`ansible.cfg` 關掉了指紋確認）；帳號自動用主機名稱
+- 還沒開機的 Pi 會 `UNREACHABLE`，等它好了再跑一次，或加 `--limit pi-03`；**重跑是安全的**（已經有就 `changed=0`，Pi 上其他電腦的 key 都會保留）
+- 這台電腦還沒有 key 會停下來告訴你：先做 5.1
+- 之後換一台電腦部署、新增 Pi、SD 卡重燒過，都再跑一次 `ssh-key.yml`（加 `--limit` 只處理那台）
+
+每台 Pi 密碼都不一樣、也沒有規則時，改用 `ssh-copy-id` 一台一台（每台會問 `yes` 和那台的密碼）：
+
+```bash
+ssh-copy-id pi-01@192.168.1.58
+```
+
+✅ **確認**（不加 `-k`，**不問密碼**就全部 `SUCCESS`）：
+
+```bash
+ansible pis -m ping
+```
 
 ---
 
@@ -271,8 +297,9 @@ ssh pi@172.18.177.105 hostname
 
 ### 6.1 讓 Ansible 找到設定檔
 
-WSL 可以直接存取 D 槽（在 `/mnt/d`），但 Ansible 會因為「這個資料夾所有人都能寫入」而**拒絕讀取**裡面的 `ansible.cfg`。
-解法是明確告訴它設定檔在哪。在 WSL 裡執行一次：
+WSL 可以直接存取 D 槽（在 `/mnt/d`），但 Ansible 會因為「這個資料夾所有人都能寫入」而**拒絕讀取**裡面的 `ansible.cfg`
+（裡面設了 inventory 位置、不問 SSH 指紋）。所以**一定要**用 `ANSIBLE_CONFIG` 告訴它設定檔在哪。
+在 WSL 裡執行**一次**（寫進 `~/.bashrc`，之後每次開 WSL 都自動生效，不用再打）：
 
 ```bash
 cat >> ~/.bashrc <<'EOF'
@@ -286,11 +313,15 @@ source ~/.bashrc
 
 之後在 WSL 輸入 `pideploy` 就會進到 Ansible 資料夾。
 
+✅ **確認**：`echo $ANSIBLE_CONFIG` 印出上面那個路徑。
+
 ### 6.2 建立 inventory（裝置清單）
+
+**已經有 `inventory.yml` 就不要再 `cp`**（會把你填好的 IP 蓋掉），直接 `nano inventory.yml` 檢查。第一次才：
 
 ```bash
 pideploy
-cp inventory.example.yml inventory.yml
+cp -n inventory.example.yml inventory.yml   # -n：已經存在就不覆蓋
 nano inventory.yml
 ```
 
@@ -301,36 +332,37 @@ all:
   children:
     pis:
       vars:
-        ansible_user: pi
+        # 每台 Pi 的登入帳號 = 主機名稱（pi-01 用 pi-01 登入）
+        ansible_user: "{{ inventory_hostname }}"
       hosts:
         pi-01:
           alias: Camera lift cart
           cart: camera-lift
-          ansible_host: 172.18.177.105
+          ansible_host: 192.168.1.58
         pi-02:
           alias: Front ceiling cart
           cart: ceiling
-          ansible_host: 172.18.177.104
+          ansible_host: 192.168.1.33
         pi-03:
           alias: Rear ceiling cart
           cart: ceiling
-          ansible_host: 172.18.177.106
+          ansible_host: 192.168.1.121
         pi-04:
           alias: Dixie cart
           cart: dixie
-          ansible_host: 172.18.177.107
+          ansible_host: 192.168.1.212
         pi-05:
           alias: HAT cart
           cart: hat
-          ansible_host: 172.18.177.108
+          ansible_host: 192.168.1.185
         pi-06:
           alias: Front table cart
           cart: table
-          ansible_host: 172.18.177.109
+          ansible_host: 192.168.1.102
         pi-07:
           alias: Rear table cart
           cart: table
-          ansible_host: 172.18.177.110
+          ansible_host: 192.168.1.38
 ```
 
 注意事項：
@@ -349,7 +381,7 @@ all:
         pi-07:
           alias: Rear table cart
           cart: table
-          ansible_host: 172.18.177.110
+          ansible_host: 192.168.1.38
           serial_port: /dev/serial/by-id/usb-Arduino__www.arduino.cc__0042_xxxx-if00
   ```
 
@@ -405,16 +437,17 @@ ansible-inventory --graph
 ansible all -m ping
 ```
 每台都要是綠色的 `SUCCESS` 和 `"ping": "pong"`。
+還沒插 SD 卡、沒開機的 Pi 會是 `UNREACHABLE`，正常；部署時用 `--limit` 只做開好的那幾台（例如 `--limit pi-01,pi-02`）。
 
 ```bash
-# 3. WSL 連得到控制中心嗎？
-curl http://172.18.177.10:5001/api/health
+# 3. WSL 連得到控制中心嗎？（IP 換成 pc_urls 裡的 PC IP）
+curl http://192.168.1.17:5001/api/health
 ```
 要看到 `"status": "success"`。
 
 ```bash
 # 4. （monitoring: true 時）控制中心能給出 Beszel 設定嗎？
-curl http://172.18.177.10:5001/api/beszel/agent-env
+curl http://192.168.1.17:5001/api/beszel/agent-env
 ```
 要看到 `key`、`token` 有值，而且 `warning` 是 `null`。
 
@@ -443,7 +476,7 @@ PLAY RECAP ****
 pi-01 : ok=16  changed=6  unreachable=0  failed=0  skipped=3 ...
 ```
 
-- `failed=0`、`unreachable=0` 就是成功
+- `failed=0`、`unreachable=0` 就是成功（`ok` / `changed` / `skipped` 的數字不一定跟上面一樣）
 - 狀態可能是 `online`（Arduino 有回應）或 `no_arduino`（沒接或埠不對）
 
 ### 8.2 部署全部
@@ -482,7 +515,8 @@ ansible-playbook site.yml
 | 想做的事 | 做法 |
 |---|---|
 | **更新 Pi 程式** | Pi 專案 `git push` → `ansible-playbook site.yml` |
-| **新增一台 Pi** | 做步驟 3、5.2 → inventory 加一行 → `ansible-playbook site.yml --limit pi-08` |
+| **新增一台 Pi** | 做步驟 3 → inventory 加一行 → `ansible-playbook ssh-key.yml --limit pi-08` → `ansible-playbook site.yml --limit pi-08`（也要加進控制中心的 `mcc/fleet.json`） |
+| **換一台電腦部署** | 那台的 WSL 做步驟 4、5.1、6.1（路徑改成那台的專案位置），複製 `inventory.yml` 過去，再 `ansible-playbook ssh-key.yml` |
 | **只處理某一台** | `ansible-playbook site.yml --limit pi-03` |
 | **處理幾台** | `ansible-playbook site.yml --limit pi-01,pi-03` |
 | **改 timeout / baud rate** | 改 `group_vars/all.yml` → `ansible-playbook site.yml`（不要直接改 Pi 上的 `.env`，下次會被覆蓋） |
@@ -491,7 +525,7 @@ ansible-playbook site.yml
 | **拿掉一台 Pi** | 從 inventory 刪掉 → 到控制中心網頁按 **Remove**（Ansible 不會自動刪） |
 | **關掉健康監控** | `ansible-playbook site.yml -e monitoring=false` |
 | **控制中心有 API_TOKEN** | 指令最後加 `-e pc_api_token=你的token` |
-| **看某台 Pi 的 log** | `ssh pi@<IP> "cd /opt/pi-arduino-controller && sudo docker compose logs --tail 50 arduino-controller"` |
+| **看某台 Pi 的 log** | `ssh pi-03@<IP> "cd /opt/pi-arduino-controller && sudo docker compose logs --tail 50 arduino-controller"`（帳號 = 主機名稱） |
 | **對所有 Pi 下同一個指令** | `ansible all -a "uptime"`、`ansible all -b -a "reboot"` |
 | **先預覽會改什麼** | `ansible-playbook site.yml --check --diff`（部分步驟在 check 模式會略過，僅供參考） |
 
@@ -522,15 +556,19 @@ Pi 專案已經有 GitHub Actions（`.github/workflows/image.yml`），push 後�
 | `ansible: command not found` | 步驟 4.2 的 `pipx ensurepath` 後沒重開視窗。關掉 Ubuntu 重開 |
 | `[WARNING]: Ansible is being run in a world writable directory ... ignoring it as an ansible.cfg source` | 沒設 `ANSIBLE_CONFIG`，見 6.1。設了還出現就 `source ~/.bashrc` 或重開視窗 |
 | `No inventory was parsed` / `no hosts matched` | 同上；或 `inventory.yml` 不存在、縮排錯了。用 `ansible-inventory --graph` 檢查 |
-| `UNREACHABLE! ... Permission denied (publickey,password)` | SSH key 沒裝到那台 Pi，重做 5.2 |
+| `ping` / `ansible` 出現 `Network is unreachable` | WSL 本身沒網路，見 4.3（`.wslconfig` 的 `networkingMode=mirrored` 改 `nat`，`wsl --shutdown`） |
+| `to use the 'ssh' connection type with passwords ... you must install the sshpass program` | `ssh-key.yml` 要用密碼登入，需要 sshpass：`sudo apt install -y sshpass` |
+| `ssh-key.yml` 出現 `Permission denied` / `Invalid/incorrect password` | 那台的密碼不是主機名稱：`-e pi_password=...` 帶正確的密碼，或那台改用 `ssh-copy-id` |
+| `UNREACHABLE! ... Permission denied (publickey,password)` | SSH key 沒裝到那台 Pi，重做 5.2；或燒錄時的使用者名稱不是主機名稱（inventory 用主機名稱當帳號） |
+| `REMOTE HOST IDENTIFICATION HAS CHANGED` | 那個 IP 換了 Pi 或 SD 卡重燒過。`ssh-keygen -R <IP>` 後再試 |
 | `UNREACHABLE! ... Connection timed out` / `No route to host` | IP 錯了、Pi 沒開機或不在同一個網路。先 `ping <IP>` |
-| `Missing sudo password` | 那台 Pi 的帳號 sudo 需要密碼。指令加 `-K`，會問一次 sudo 密碼 |
+| `Missing sudo password` | 那台 Pi 的帳號 sudo 需要密碼（Imager 建的帳號通常不用）。密碼 = 主機名稱時加 `-e '{"ansible_become_password": "{{ inventory_hostname }}"}'`；否則加 `-K`，會問一次 sudo 密碼 |
 | `Stop when no address answered` 失敗 | `pc_urls` 裡每個位址都連不到。確認 PC 目前的 IP（`ipconfig`）在清單裡、控制中心有在跑、Windows 防火牆允許 5001 |
 | `Fail early when the control center needs a token` | 控制中心有設 `API_TOKEN`，加 `-e pc_api_token=...` |
 | `Refuse a hub URL the Pis cannot reach` | `pc_urls` 寫了 localhost / 127.0.0.1，改成 PC 的區網 IP |
 | 卡在 `Install Docker` 很久 | 正常，第一次要下載安裝。超過 15 分鐘才需要懷疑網路 |
-| `Start the containers` 失敗，訊息有 `network` / `iptables` | trixie 沒裝 iptables，做 3.3 的 `sudo apt install -y iptables` 後重開 Pi 再跑 |
-| 部署成功但狀態是 `no_arduino` | Arduino 沒接、或埠不對。`ssh pi@<IP> ls -l /dev/serial/by-id/` 看看，必要時在 inventory 設 `serial_port`，再跑一次 |
+| `Start the containers` 失敗，訊息有 `network` / `iptables` | playbook 已裝 iptables，但 Docker 是在那之前就裝好的。重開那台 Pi（`ansible pi-03 -b -a reboot`）再跑一次 |
+| 部署成功但狀態是 `no_arduino` | Arduino 沒接、或埠不對。`ssh pi-03@<IP> ls -l /dev/serial/by-id/` 看看，必要時在 inventory 設 `serial_port`，再跑一次 |
 | 狀態 `online` 但控制中心沒有 Controls 按鈕 | 那台 Pi 跑的是舊版程式：確認 Pi 專案已 push，再跑一次 `site.yml` |
 | Pi 頁面標題是 `pi-001` | 那台不是用 Ansible 部署的（`.env` 沒有 `PI_ID`）。加進 inventory 再跑一次 |
 | Health 一直沒資料 | PC 的 Windows 防火牆要允許 8090；PC 換了 IP 就再跑一次 playbook |
@@ -544,9 +582,9 @@ Pi 專案已經有 GitHub Actions（`.github/workflows/image.yml`），push 後�
 
 - [ ] Pi 專案最新的改動已 push 到 GitHub
 - [ ] 控制中心 `http://<PC IP>:5001` 打得開
-- [ ] 每台 Pi 已燒錄、開 SSH、固定 IP、裝好 iptables
-- [ ] WSL 裡 `ansible --version` 正常
-- [ ] WSL 裡 `ssh pi@<每台 IP> hostname` 不用密碼
+- [ ] 每台 Pi 已燒錄（主機名稱 = 使用者名稱）、開 SSH、固定 IP
+- [ ] WSL 裡 `ansible --version` 正常，`ping` 得到 PC 和 Pi
+- [ ] 跑過 `ansible-playbook ssh-key.yml`，`ansible pis -m ping` 不用密碼就 SUCCESS
 - [ ] `~/.bashrc` 有 `ANSIBLE_CONFIG` 和 `pideploy`
 - [ ] `inventory.yml` 列了所有 Pi，`group_vars/all.yml` 的 `pc_urls` 有 PC 的區網 IP
 - [ ] `ansible all -m ping` 全部 SUCCESS
