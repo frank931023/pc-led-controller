@@ -11,7 +11,7 @@ CART = 'camera-lift'
 
 
 def cart_of(pi_id, device):
-    """The Pi's own report once it is online, else the fleet's (mcc/fleet.json)."""
+    """The Pi's own report once it is online, else the inventory's."""
     return services.monitor.snapshot(pi_id).get('cart') or device.get('cart') or ''
 
 

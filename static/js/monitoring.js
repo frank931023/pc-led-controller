@@ -90,15 +90,15 @@ function renderMonitoring() {
            ${state.alerts.map((a) => `<div class="arow"><span class="dot offline"></span><span>${esc(a.text)}</span>
              <time>since ${clock(new Date(a.since * 1000))}</time></div>`).join('')}</div>` : '';
     const cards = ids.length ? ids.map(monitorCardHtml).join('')
-      : '<div class="empty">No devices yet. Add them on the Devices page.</div>';
+      : '<div class="empty">No Pis in deploy/ansible/inventory.yml yet.</div>';
     const free = b.unlinked || [];
     const unlinked = free.length ? `
       <h2 class="sect">Unlinked agents <span class="n">${free.length}</span></h2>
       <div class="mgrid">${free.map((u) => `
         <div class="mcard dim"><div class="mhead">
           <div class="t"><b>${esc(u.name)}</b><small>Monitoring agent · ${esc(u.status)}</small></div>
-          <button class="sm" data-action="add-from-agent" data-sid="${esc(u.system_id)}" data-name="${esc(u.name)}">Add as device</button>
-        </div></div>`).join('')}</div>` : '';
+        </div></div>`).join('')}</div>
+      <p class="hint">Link one from a device's Health section, or add the Pi to deploy/ansible/inventory.yml.</p>` : '';
     const events = (state.alertEvents || []).slice(0, 20);
     const log = events.length ? `
       <h2 class="sect">Recent alert events</h2>

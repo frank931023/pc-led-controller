@@ -137,7 +137,7 @@ def test_pi_without_an_ip_yet_is_refused(today):
             row['verified'] = True                                    # pretend: but pi-03 has no IP
     today.path.write_text(json.dumps(data), encoding='utf-8')
     os.utime(today.path, None)
-    services.store.upsert('pi-03', {'host': '', 'port': 5000, 'name': 'pi-03'})
+    services.store.inventory.set('pi-03')
     resp = move(today, 'micRig2.x', 0.0)
     assert resp.status_code == 503
     assert any('no IP address' in p for p in resp.get_json()['problems'])

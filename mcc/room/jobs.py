@@ -96,7 +96,7 @@ def check_devices(devices):
     busy, down = [], []
     for device_id in devices:
         if services.store.get(device_id) is None:
-            down.append(f'{device_id} is not in the device list')
+            down.append(f'{device_id} is not in inventory.yml')
         elif services.monitor.running(device_id):
             busy.append(f'{device_id} is running {services.monitor.running(device_id)}')
         elif services.store.get(device_id).get('host') == '':
@@ -432,7 +432,7 @@ class Room:
         for device_id in devices:
             device = services.store.get(device_id)
             if device is None:
-                out[device_id] = {'status': 'missing', 'note': 'not in the device list'}
+                out[device_id] = {'status': 'missing', 'note': 'not in inventory.yml'}
                 continue
             out[device_id] = {
                 'status': services.monitor.status(device_id),

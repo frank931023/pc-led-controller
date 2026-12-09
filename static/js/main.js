@@ -33,6 +33,7 @@ async function refresh() {
 
   state.devices = res.data.pis || {};
   state.beszel = res.data.beszel || null;
+  state.inventory = res.data.inventory || null;
   const alertCount = state.alerts.length;
   state.alerts = res.data.alerts || [];
   renderAlertBadge();
@@ -67,7 +68,6 @@ async function refresh() {
 document.addEventListener('click', (e) => {
   const overlay = e.target.classList && e.target.classList.contains('ov') ? e.target : null;
   if (overlay) {                                   // click on the dimmed backdrop
-    if (overlay.id === 'add-ov') closeAdd();
     if (overlay.id === 'mon-ov') closeMonitoring();
     if (overlay.id === 'chart-ov') closeCharts();
     if (overlay.id === 'cont-ov') closeContainers();
@@ -109,15 +109,11 @@ document.addEventListener('click', (e) => {
     }
     case 'rename': startRename(); break;
     case 'test': testDevice(state.selected); break;
-    case 'remove': removeDevice(state.selected); break;
-    case 'open-add': openAdd(); break;
-    case 'close-add': closeAdd(); break;
     case 'home-all': homeAll(); break;
     case 'test-all': testAll(); break;
     case 'open-monitoring': openMonitoring(); break;
     case 'close-monitoring': closeMonitoring(); break;
     case 'copy-env': copyEnv(); break;
-    case 'add-from-agent': openAdd({ sid: el.dataset.sid, name: el.dataset.name }); break;
     case 'link': {
       const sel = $('#link-sid');
       if (sel && sel.value) linkSystem(state.selected, sel.value, 'Linked to the monitoring agent');
@@ -172,7 +168,6 @@ document.addEventListener('keydown', (e) => {
     const tokenOv = $('#token-ov');
     if (tokenOv.classList.contains('on') && tokenOv.cancel) tokenOv.cancel();
     else if (confirmOv.classList.contains('on') && confirmOv.cancel) confirmOv.cancel();
-    else if ($('#add-ov').classList.contains('on')) closeAdd();
     else if ($('#mon-ov').classList.contains('on')) closeMonitoring();
     else if ($('#chart-ov').classList.contains('on')) closeCharts();
     else if ($('#cont-ov').classList.contains('on')) closeContainers();
@@ -189,7 +184,6 @@ $('#charts').addEventListener('mousemove', (e) => {
 });
 $('#charts').addEventListener('mouseleave', hideChartCursor);
 
-$('#add-form').addEventListener('submit', submitAdd);
 $('#rules-form').addEventListener('submit', saveRules);
 $('#park-form').addEventListener('submit', savePark);
 $('#spk-form').addEventListener('submit', saveSpeakers);

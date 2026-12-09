@@ -5,14 +5,17 @@ import time
 
 import pytest
 
-# app.py creates the app (and its DeviceStore) at import time: point it at a throw-away file first,
+# app.py creates the app (and its DeviceStore) at import time: point it at throw-away files first,
 # and keep Beszel off so nothing tries to reach a hub.
-os.environ['CONFIG_FILE'] = os.path.join(tempfile.mkdtemp(), 'pi_config.json')
+_scratch = tempfile.mkdtemp()
+os.environ['DATA_DIR'] = _scratch
+os.environ['INVENTORY_FILE'] = os.path.join(_scratch, 'inventory.yml')
 os.environ['BESZEL_URL'] = ''
 
 import app as entry                                                     # noqa: E402
 from mcc import pi_client, services                                     # noqa: E402
 from mcc.devices import DeviceStore                                     # noqa: E402
+from helpers import FixedInventory                                      # noqa: E402
 from mcc.monitor import StatusMonitor                                   # noqa: E402
 from mcc.room import Room, RoomConfig, RoomState, Simulation            # noqa: E402
 from mcc.scripts import SCRIPTS, ScriptRunner                           # noqa: E402
@@ -79,9 +82,7 @@ def rig(monkeypatch, tmp_path):
     """The control center with two fake Pis online, a small axis table, two example
     setups and a test client (rig.client). rig.sent lists every command sent."""
     (tmp_path / 'room.json').write_text(json.dumps(AXES), encoding='utf-8')
-    store = DeviceStore(str(tmp_path / 'pi_config.json'), {})
-    for device_id in ('pi-01', 'pi-02'):
-        store.upsert(device_id, {'host': f'{device_id}.test', 'port': 5000, 'name': device_id})
+    store = DeviceStore(str(tmp_path / 'device_settings.json'), FixedInventory('pi-01', 'pi-02'))
     monitor = StatusMonitor(store)
     monkeypatch.setattr(monitor, 'start', lambda: None)
     monkeypatch.setattr(monitor, 'check_soon', lambda device_id: None)

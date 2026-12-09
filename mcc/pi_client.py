@@ -22,7 +22,7 @@ ONLINE = 'online'
 BUSY = 'busy'               # Pi is fine and running a command (possibly not sent by us)
 NO_ARDUINO = 'no-arduino'
 OFFLINE = 'offline'
-NO_IP = 'no-ip'             # in the fleet (mcc/fleet.json) but not deployed: no address to call
+NO_IP = 'no-ip'             # in inventory.yml without an address (ansible_host ""): no address to call
 NO_IP_MESSAGE = 'No IP address yet: fill in ansible_host in inventory.yml and run Ansible'
 
 # The Pi sends `?` with a 3 s limit, and reopening the serial port costs another 3 s

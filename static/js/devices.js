@@ -8,10 +8,11 @@ function renderList() {
   const ids = Object.keys(state.devices);
   $('#count').textContent = ids.length || '';
   if (!ids.length) {
-    $('#list').innerHTML = '<div class="empty">No devices yet.<br>Click <b>+ Add</b> to add one.</div>';
+    $('#list').innerHTML = inventoryNote()
+      || '<div class="empty">No Pis in deploy/ansible/inventory.yml yet.<br>Add them there: the list follows that file.</div>';
     return;
   }
-  $('#list').innerHTML = ids.map((id) => {
+  $('#list').innerHTML = inventoryNote() + ids.map((id) => {
     const d = state.devices[id];
     const s = statusOf(id);
     const indicator = busyCmd(id) ? '<span class="spin" title="Running a command"></span>' : `<span class="dot ${s}"></span>`;
@@ -22,12 +23,20 @@ function renderList() {
           <b>${esc(label(id))}</b>
           <small>${esc([addressOf(id), cartNote(id)].filter(Boolean).join(' · '))}</small>
           ${healthLine(d.health)}
-          ${(d.same_address_as || []).length ? `<small class="dup" title="Two devices at one address are one Pi shown twice: remove the one that is not in the fleet (pi-01 … pi-07)">⚠ Same Pi as ${esc(d.same_address_as.join(', '))}</small>` : ''}
+          ${(d.same_address_as || []).length ? `<small class="dup" title="Two Pis in inventory.yml have the same address: fix the wrong ansible_host there">⚠ Same Pi as ${esc(d.same_address_as.join(', '))}</small>` : ''}
         </div>
         ${alertsFor(id).length ? `<span class="badge offline" title="${esc(alertsFor(id).map((a) => a.text).join('\n'))}">⚠ ${alertsFor(id).length}</span>` : ''}
         <span class="badge ${s}">${STATUS_TEXT[s]}</span>
       </div>`;
   }).join('') + unlinkedHtml();
+}
+
+/** What is wrong with inventory.yml (missing, unreadable, a bad entry), shown above the list. */
+function inventoryNote() {
+  const inv = state.inventory;
+  if (!inv || (!inv.error && !(inv.problems || []).length)) return '';
+  const lines = [inv.error, ...(inv.problems || [])].filter(Boolean);
+  return `<div class="invnote"><b>inventory.yml</b>${lines.map((l) => `<div>${esc(l)}</div>`).join('')}</div>`;
 }
 
 /** Monitoring agents (Beszel systems) that belong to no device, listed under the devices. */
@@ -41,11 +50,9 @@ function unlinkedHtml() {
         <div class="dv static">
           <span class="dot ${u.status === 'up' ? 'online' : 'offline'}"></span>
           <div class="t"><b>${esc(u.name)}</b><small>Monitoring agent · ${esc(u.status)}</small></div>
-          <button class="ghost sm" data-action="add-from-agent" data-sid="${esc(u.system_id)}"
-            data-name="${esc(u.name)}" title="Create a device linked to this agent">Add</button>
         </div>`).join('')}
-      <p class="hint">Pis reporting health data that no device is linked to. Add one as a device,
-        or link it from a device's Health section.</p>
+      <p class="hint">Pis reporting health data that no device is linked to. Link one from a device's
+        Health section, or add the Pi to deploy/ansible/inventory.yml (it links by itself).</p>
     </div>`;
 }
 
@@ -139,7 +146,6 @@ function renderDetail() {
       </div>
       <span class="badge" id="d-badge"></span>
       <button id="d-test" data-action="test">Test</button>
-      <button class="danger" id="d-remove" data-action="remove">Remove</button>
     </div>
     <div class="health" id="health"></div>
     <div class="park" id="park"></div>
@@ -203,9 +209,7 @@ function renderBusy() {
     b.disabled = !!cmd || b.dataset.out === '1';     // speaker out of reach stays off
     b.classList.toggle('running', !!cmd && (b.dataset.cmd === cmd || b.dataset.prefix === prefix));
   });
-  const remove = $('#d-remove');
   const test = $('#d-test');
-  if (remove) remove.disabled = !!cmd;
   if (test && test.textContent === 'Test') test.disabled = !!cmd;
 }
 
@@ -350,26 +354,6 @@ async function testAll() {
   toast(`${up} of ${ids.length} online`, up === ids.length ? 'info' : 'error');
 }
 
-async function removeDevice(id) {
-  const d = state.devices[id];
-  const linked = !!d.health;
-  const text = `${id} (${addressOf(id)}) will be removed from this list. The Pi itself is not changed.`
-    + (linked ? ' If its monitoring agent keeps running, it registers again and shows up under "Unlinked agents".' : '');
-  const answer = await confirmDialog(`Remove ${label(id)}?`, text, 'Remove',
-    linked ? 'Also delete its health history' : null);
-  if (!(linked ? answer.ok : answer)) return;
-  const alsoBeszel = linked && answer.checked;
-  const res = await api('DELETE', `/api/pi/${encodeURIComponent(id)}${alsoBeszel ? '?beszel=1' : ''}`);
-  if (!res.ok) { toast(`Remove failed: ${res.error}`, 'error'); return; }
-  delete state.devices[id];
-  delete state.history[id];
-  delete state.catalogs[id];
-  if (state.selected === id) state.selected = Object.keys(state.devices)[0] || null;
-  renderList();
-  renderDetail();
-  toast(res.data.beszel_deleted ? 'Device and its health history removed' : 'Device removed');
-}
-
 function startRename() {
   const id = state.selected;
   if (!id || state.renaming) return;
@@ -415,59 +399,4 @@ function startRename() {
     box.innerHTML = '<h1 data-action="rename" title="Click to rename"><span id="d-title"></span><span class="pen">✎</span></h1>';
     updateHeader();
   }
-}
-
-// ----- add dialog -----
-
-/** Open the add dialog; `agent` = { sid, name } when adding from an unlinked Beszel agent. */
-function openAdd(agent = null) {
-  $('#add-err').textContent = '';
-  $('#add-form').dataset.sid = agent ? agent.sid : '';
-  $('#add-agent').hidden = !agent;
-  if (agent) {
-    $('#add-agent-name').textContent = agent.name;
-    // The agent name is the Pi's PI_ID, which should also be the Device ID.
-    const id = agent.name.replace(/[^A-Za-z0-9_.-]/g, '-').slice(0, 32);
-    $('#f-id').value = id;
-    $('#f-name').value = id;
-  }
-  $('#add-ov').classList.add('on');
-  (agent ? $('#f-host') : $('#f-id')).focus();
-}
-
-function closeAdd() {
-  $('#add-ov').classList.remove('on');
-  $('#add-form').reset();
-  $('#add-form').dataset.sid = '';
-  $('#add-agent').hidden = true;
-}
-
-async function submitAdd(e) {
-  e.preventDefault();
-  const pi_id = $('#f-id').value.trim();
-  const host = $('#f-host').value.trim();
-  const port = parseInt($('#f-port').value, 10) || 5000;
-  const name = $('#f-name').value.trim() || pi_id;
-  const err = $('#add-err');
-
-  // Same rules as the server, checked here so the user gets instant feedback.
-  if (!ID_RE.test(pi_id)) { err.textContent = 'Device ID: letters, digits, "-", "_" or "." (max 32)'; return; }
-  if (state.devices[pi_id]) { err.textContent = `${pi_id} already exists`; return; }
-  if (!host || /[:/\s]/.test(host)) { err.textContent = 'Host: hostname or IP only, no http:// and no port'; return; }
-
-  const submit = $('#add-submit');
-  submit.disabled = true;
-  submit.textContent = 'Adding…';
-  const beszel_system_id = $('#add-form').dataset.sid || '';
-  const res = await api('POST', '/api/pi', { pi_id, host, port, name, beszel_system_id });
-  submit.disabled = false;
-  submit.textContent = 'Add';
-
-  if (!res.ok) { err.textContent = res.error; return; }
-  state.devices[pi_id] = res.data.pi;
-  state.selected = pi_id;
-  closeAdd();
-  renderList();
-  renderDetail();
-  toast(`${label(pi_id)} added, checking connection…`);
 }

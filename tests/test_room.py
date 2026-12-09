@@ -230,8 +230,8 @@ def test_offline_or_missing_devices_refuse_the_whole_setup(rig):
     resp = apply(rig, {'a.lift': 1.0, 'b.z': 1.0})
     assert resp.status_code == 503                  # not worth retrying (busy would be 409)
     assert resp.get_json()['problems'] == ['pi-02 is offline']
-    services.store.remove('pi-02')
-    assert 'pi-02 is not in the device list' in apply(rig, {'b.z': 1.0}).get_json()['problems']
+    services.store.inventory.remove('pi-02')
+    assert 'pi-02 is not in inventory.yml' in apply(rig, {'b.z': 1.0}).get_json()['problems']
     assert rig.sent == []
 
 

@@ -1,5 +1,6 @@
 """Small helpers shared by the test files (the fixtures are in conftest.py)."""
 
+import copy
 import time
 
 FINISHED = ('done', 'error', 'aborted')
@@ -14,6 +15,27 @@ def wait_until(condition, timeout=5, what='condition'):
             return value
         time.sleep(0.005)
     raise AssertionError(f'{what} did not happen within {timeout} s')
+
+
+class FixedInventory:
+    """Stands in for mcc.inventory.Inventory (inventory.yml) in tests: set() / remove() Pis."""
+
+    def __init__(self, *ids, **hosts):
+        self._pis = {}
+        for device_id in ids:
+            self.set(device_id, host=f'{device_id}.test')
+
+    def set(self, device_id, host='', port=5000, name=None, cart=''):
+        self._pis[device_id] = {'name': name or device_id, 'cart': cart, 'host': host, 'port': port}
+
+    def remove(self, device_id):
+        del self._pis[device_id]
+
+    def pis(self):
+        return copy.deepcopy(self._pis)
+
+    def state(self):
+        return {'path': 'inventory.yml (test)', 'error': None, 'problems': []}
 
 
 def _ended(job):

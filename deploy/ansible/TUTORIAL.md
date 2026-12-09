@@ -71,8 +71,8 @@ Ansible 對**每一台 Pi** 做的事：
 > **名稱很重要**：inventory 名稱 = Pi 的 `PI_ID` = 控制中心的 Device ID = Beszel 裡的名稱。
 > 取好就不要再改。建議用 `pi-01`、`pi-02` … 這種格式。
 >
-> 這 7 台也固定寫在控制中心的 `mcc/fleet.json`：還沒部署的會在網頁上顯示 **No IP yet**。
-> alias / cart 要跟那邊一樣，改名就兩邊一起改。
+> **inventory.yml 就是控制中心的裝置清單**：控制中心直接讀這個檔案，存檔幾秒內網頁就更新。
+> 還沒填 `ansible_host` 的會顯示 **No IP yet**。改名、改 IP、加減台數都只改這裡，沒有第二份要同步。
 
 ---
 
@@ -522,7 +522,7 @@ ansible-playbook site.yml -e pi_batch_size=1
 
 ### 8.3 檢查結果
 
-- 控制中心 `http://<PC IP>:5001`：每台 Pi 都出現了，不用手動 + Add
+- 控制中心 `http://<PC IP>:5001`：每台 Pi 都在（清單就是 inventory.yml），狀態變成 Online
 - 點進一台：看得到 Controls 按鈕、App version、序列埠
 - 每台 Pi 自己的頁面 `http://<Pi IP>:5000`：標題是 `pi-01` 這類名稱（不是 `pi-001`）
 - 開了監控的話，Health 區塊幾十秒後會有 CPU / 記憶體 / 溫度
@@ -544,15 +544,15 @@ ansible-playbook site.yml
 | 想做的事 | 做法 |
 |---|---|
 | **更新 Pi 程式** | Pi 專案 `git push` → `ansible-playbook site.yml` |
-| **新增一台 Pi** | 做步驟 3 → inventory 加一行 → `ansible-playbook ssh-key.yml --limit pi-08` → `ansible-playbook site.yml --limit pi-08`（也要加進控制中心的 `mcc/fleet.json`） |
-| **換一台電腦部署** | 那台的 WSL 做步驟 4、5.1、6.1（路徑改成那台的專案位置），複製 `inventory.yml` 過去，再 `ansible-playbook ssh-key.yml` |
-| **Pi 換了 IP / 重灌 / 換 SD 卡** | 改 inventory 的 `ansible_host`（IP 沒變就不用改）→ 重灌過的先 `ssh-keygen -R <IP>` 和 `ansible-playbook ssh-key.yml --limit pi-02` → `ansible-playbook site.yml --limit pi-02`。控制中心**以 inventory 為準自動處理**：IP 換成新的、同 IP 的重複裝置刪掉（Report 印 `replaced …`）、之前用這個 IP 的另一台變 No IP yet（印 `took the IP of …`）、監控自動改綁到新的 agent，舊的監控紀錄是 down 的話自動刪掉 |
+| **新增一台 Pi** | 做步驟 3 → inventory 加一行 → `ansible-playbook ssh-key.yml --limit pi-08` → `ansible-playbook site.yml --limit pi-08`（inventory 存檔後控制中心就會列出它） |
+| **換一台電腦部署** | 那台的 WSL 做步驟 4、5.1、6.1（路徑改成那台的專案位置），複製 `inventory.yml` 過去（那台的控制中心也讀這份），再 `ansible-playbook ssh-key.yml` |
+| **Pi 換了 IP / 重灌 / 換 SD 卡** | 改 inventory 的 `ansible_host`（IP 沒變就不用改）→ 重灌過的先 `ssh-keygen -R <IP>` 和 `ansible-playbook ssh-key.yml --limit pi-02` → `ansible-playbook site.yml --limit pi-02`。控制中心讀的就是這份 inventory，存檔就換成新 IP；監控自動改綁到新的 agent，舊的監控紀錄是 down 的話自動刪掉 |
 | **只處理某一台** | `ansible-playbook site.yml --limit pi-03` |
 | **處理幾台** | `ansible-playbook site.yml --limit pi-01,pi-03` |
 | **改 timeout / baud rate** | 改 `group_vars/all.yml` → `ansible-playbook site.yml`（不要直接改 Pi 上的 `.env`，下次會被覆蓋） |
 | **某台用不同設定** | 在 inventory 該台底下加，例如 `command_timeout: 200` |
 | **部署特定版本** | `ansible-playbook site.yml -e pi_repo_version=v1.2`（tag、branch、commit 都行） |
-| **拿掉一台 Pi** | 從 inventory 刪掉 → 到控制中心網頁按 **Remove**（Ansible 不會自動刪） |
+| **拿掉一台 Pi** | 從 inventory 刪掉，存檔後控制中心就不再列出它（網頁上的設定會留著，加回來時還在） |
 | **關掉健康監控** | `ansible-playbook site.yml -e monitoring=false` |
 | **控制中心有 API_TOKEN** | 指令最後加 `-e pc_api_token=你的token` |
 | **看某台 Pi 的 log** | `ssh pi-03@<IP> "cd /opt/pi-arduino-controller && sudo docker compose logs --tail 50 arduino-controller"`（帳號 = 主機名稱） |
@@ -583,6 +583,7 @@ Pi 專案已經有 GitHub Actions（`.github/workflows/image.yml`），push 後�
 
 | 症狀 | 原因與解法 |
 |---|---|
+| `Check that the control center reads this same inventory.yml` 失敗：`lists pi-02 at 172.18.177.104:5000, but this inventory.yml says 192.168.1.33:5000` | 找到的控制中心（`pc_urls` 第一個有回應的）讀的不是你這份 inventory，通常是另一台電腦的控制中心。把這份 `inventory.yml` 複製到那台的 `deploy/ansible/`（幾秒內生效），或加 `-e pc_url=http://<讀這份檔案的那台電腦IP>:5001`。訊息寫 `a version from before it read inventory.yml` = 那台控制中心是舊版，在那台 `docker compose up -d --build` |
 | `ansible: command not found` | 步驟 4.2 的 `pipx ensurepath` 後沒重開視窗。關掉 Ubuntu 重開 |
 | `[WARNING]: Ansible is being run in a world writable directory ... ignoring it as an ansible.cfg source` | 沒設 `ANSIBLE_CONFIG`，見 6.1。設了還出現就 `source ~/.bashrc` 或重開視窗 |
 | `No inventory was parsed` / `no hosts matched` | 同上；或 `inventory.yml` 不存在、縮排錯了。用 `ansible-inventory --graph` 檢查 |

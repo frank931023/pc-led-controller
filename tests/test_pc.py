@@ -15,6 +15,7 @@ from mcc import pi_client, services
 from mcc.alerts import AlertEngine
 from mcc.beszel import BeszelClient, BeszelSync
 from mcc.devices import DeviceStore
+from helpers import FixedInventory
 from mcc.monitor import StatusMonitor
 
 DEVICE = {'host': 'pi-01.test', 'port': 5000, 'name': 'pi-01'}
@@ -22,7 +23,7 @@ DEVICE = {'host': 'pi-01.test', 'port': 5000, 'name': 'pi-01'}
 
 @pytest.fixture
 def client(monkeypatch, tmp_path):
-    monkeypatch.setattr(services, 'store', DeviceStore(str(tmp_path / 'pi_config.json'), {}))
+    monkeypatch.setattr(services, 'store', DeviceStore(str(tmp_path / 'device_settings.json'), FixedInventory('pi-01')))
     monitor = StatusMonitor(services.store)
     monkeypatch.setattr(monitor, 'start', lambda: None)
     monkeypatch.setattr(monitor, 'check_soon', lambda device_id: None)
@@ -47,61 +48,45 @@ def sent(monkeypatch):
 
 # ----- device list -----
 
-def test_upsert_keeps_ui_fields(tmp_path):
-    store = DeviceStore(str(tmp_path / 'c.json'), {})
-    device, created = store.upsert('pi-01', DEVICE)
-    assert created and device['name'] == 'pi-01'
+def test_web_settings_are_kept_apart_from_the_inventory(tmp_path):
+    inventory = FixedInventory('pi-01')
+    store = DeviceStore(str(tmp_path / 'c.json'), inventory)
     store.update('pi-01', alternative_name='Left rail', beszel_system_id='abc')
-
-    device, created = store.upsert('pi-01', {'host': '10.0.0.9', 'port': 5000})
-    assert not created
-    assert device['host'] == '10.0.0.9'
-    assert device['alternative_name'] == 'Left rail'
-    assert device['beszel_system_id'] == 'abc'
-    assert json.loads((tmp_path / 'c.json').read_text())['pis']['pi-01']['host'] == '10.0.0.9'
-
-
-def test_put_creates_then_updates(client):
-    first = client.put('/api/pi/pi-01', json=DEVICE)
-    assert first.status_code == 201 and first.get_json()['created']
-    client.patch('/api/pi/pi-01', json={'alternative_name': 'Left rail'})
-
-    again = client.put('/api/pi/pi-01', json={**DEVICE, 'host': '10.0.0.9'})
-    assert again.status_code == 200
-    pi = again.get_json()['pi']
-    assert (pi['host'], pi['alternative_name']) == ('10.0.0.9', 'Left rail')
+    inventory.set('pi-01', host='10.0.0.9')                    # inventory.yml edited
+    device = store.get('pi-01')
+    assert (device['host'], device['alternative_name'], device['beszel_system_id']) == ('10.0.0.9', 'Left rail', 'abc')
+    saved = json.loads((tmp_path / 'c.json').read_text(encoding='utf-8'))['devices']['pi-01']
+    assert 'host' not in saved and 'name' not in saved           # nothing from the inventory is copied
+    with pytest.raises(ValueError):
+        store.update('pi-01', host='10.0.0.1')                   # only inventory.yml changes addresses
 
 
-@pytest.mark.parametrize('pi_id, body', [
-    ('bad id!', DEVICE),
-    ('pi-01', {**DEVICE, 'host': 'http://x'}),
-    ('pi-01', {**DEVICE, 'port': 70000}),
-])
-def test_put_validation(client, pi_id, body):
-    assert client.put(f'/api/pi/{pi_id}', json=body).status_code in (400, 404)
+def test_there_is_no_api_to_add_or_remove_pis(client):
+    """The list is inventory.yml: no POST / PUT / DELETE that would keep a second copy."""
+    assert client.post('/api/pi', json={'pi_id': 'x', **DEVICE}).status_code in (404, 405)
+    assert client.put('/api/pi/pi-01', json=DEVICE).status_code == 405
+    assert client.delete('/api/pi/pi-01').status_code == 405
+    assert client.patch('/api/pi/nope', json={'alternative_name': 'x'}).status_code == 404
 
 
-def test_starts_with_no_devices(client):
-    assert client.get('/api/pis').get_json()['pis'] == {}
+def test_lists_what_the_inventory_has(client):
+    assert list(client.get('/api/pis').get_json()['pis']) == ['pi-01']
 
 
 # ----- timeouts -----
 
 def test_command_without_timeout_uses_the_pis_default(client, sent):
-    client.put('/api/pi/pi-01', json=DEVICE)
     services.monitor._apply('pi-01', pi_client.Probe('online', {'command_timeout': 130, 'max_command_timeout': 300}), 0)
     assert client.post('/api/pi/pi-01/command', json={'command': 'SXC'}).status_code == 200
     assert sent == [{'command': 'SXC', 'timeout': 130}]
 
 
 def test_command_without_timeout_before_first_check_uses_pc_default(client, sent):
-    client.put('/api/pi/pi-01', json=DEVICE)
     client.post('/api/pi/pi-01/command', json={'command': 'SXC'})
     assert sent[0]['timeout'] == services.settings.default_command_timeout
 
 
 def test_timeout_limit_follows_the_pi(client, sent):
-    client.put('/api/pi/pi-01', json=DEVICE)
     services.monitor._apply('pi-01', pi_client.Probe('online', {'command_timeout': 130, 'max_command_timeout': 200}), 0)
     assert client.post('/api/pi/pi-01/command', json={'command': 'SXC', 'timeout': 200}).status_code == 200
     resp = client.post('/api/pi/pi-01/command', json={'command': 'SXC', 'timeout': 250})
@@ -151,7 +136,6 @@ def test_probe_reads_busy_and_info(monkeypatch):
 
 
 def test_remote_command_shows_as_running(client):
-    client.put('/api/pi/pi-01', json=DEVICE)
     services.monitor._apply('pi-01', pi_client.Probe('busy', {'running': {'command': 'SXC', 'seconds': 3}}), 0)
     pi = client.get('/api/pis').get_json()['pis']['pi-01']
     assert (pi['status'], pi['running']) == ('busy', 'SXC')
@@ -163,7 +147,6 @@ def test_remote_command_shows_as_running(client):
 # ----- catalog -----
 
 def test_command_catalog_is_proxied(client, monkeypatch):
-    client.put('/api/pi/pi-01', json=DEVICE)
     monkeypatch.setattr(pi_client, 'commands', lambda device: {
         'status': 'success', 'cart': 'camera-lift', 'cart_label': 'Camera lift cart', 'groups': [],
         'home_sequence': ['SXH'], 'default_timeout': 130})
@@ -198,7 +181,6 @@ def beszel(monkeypatch):
 
 
 def test_health_history_is_converted_for_the_charts(client, beszel):
-    client.put('/api/pi/pi-01', json=DEVICE)
     services.store.update('pi-01', beszel_system_id='sys1')
 
     body = client.get('/api/pi/pi-01/health/history?range=24h').get_json()
@@ -211,7 +193,6 @@ def test_health_history_is_converted_for_the_charts(client, beszel):
 
 
 def test_health_history_errors(client, beszel):
-    client.put('/api/pi/pi-01', json=DEVICE)
     assert client.get('/api/pi/nope/health/history').status_code == 404
     assert client.get('/api/pi/pi-01/health/history?range=5y').status_code == 400
     assert client.get('/api/pi/pi-01/health/history').get_json()['error'] == 'Not linked to a monitoring agent'
@@ -222,10 +203,11 @@ def test_health_history_errors(client, beszel):
 def test_token_protects_writes_only(client, monkeypatch):
     monkeypatch.setattr(services.settings, 'api_token', 's3cret')
     assert client.get('/api/pis').status_code == 200
-    assert client.put('/api/pi/pi-01', json=DEVICE).status_code == 401
-    assert client.put('/api/pi/pi-01', json=DEVICE, headers={'Authorization': 'Bearer nope'}).status_code == 401
-    ok = client.put('/api/pi/pi-01', json=DEVICE, headers={'Authorization': 'Bearer s3cret'})
-    assert ok.status_code == 201
+    rename = {'alternative_name': 'Left rail'}
+    assert client.patch('/api/pi/pi-01', json=rename).status_code == 401
+    assert client.patch('/api/pi/pi-01', json=rename, headers={'Authorization': 'Bearer nope'}).status_code == 401
+    ok = client.patch('/api/pi/pi-01', json=rename, headers={'Authorization': 'Bearer s3cret'})
+    assert ok.status_code == 200
     assert client.get('/api/beszel/agent-env').status_code == 401
     assert client.get('/api/health').get_json()['auth_required'] is True
 
@@ -233,7 +215,6 @@ def test_token_protects_writes_only(client, monkeypatch):
 # ----- parking position -----
 
 def test_park_is_saved_validated_and_kept_on_upsert(client):
-    client.put('/api/pi/pi-01', json=DEVICE)
     body = client.patch('/api/pi/pi-01', json={'park': {'SXMA': 200, 'RM': -90.5, 'SZMA': None}}).get_json()
     assert body['pi']['park'] == {'SXMA': 200, 'RM': -90.5}       # None = leave that axis at home
 
@@ -243,7 +224,6 @@ def test_park_is_saved_validated_and_kept_on_upsert(client):
     assert client.patch('/api/pi/pi-01', json={}).status_code == 400
 
     # A deploy tool re-applying its inventory must not wipe what the UI set.
-    client.put('/api/pi/pi-01', json=DEVICE)
     assert services.store.get('pi-01')['park'] == {'SXMA': 200, 'RM': -90.5}
 
     assert client.patch('/api/pi/pi-01', json={'park': {}}).get_json()['pi']['park'] == {}
@@ -306,7 +286,6 @@ def test_alert_api_validates_and_saves(client, tmp_path, monkeypatch):
 
 
 def test_containers_are_proxied(client, beszel, monkeypatch):
-    client.put('/api/pi/pi-01', json=DEVICE)
     services.store.update('pi-01', beszel_system_id='sys1')
     monkeypatch.setattr(services.health.client, '_request', lambda method, path, **kw: {'items': [
         {'name': 'beszel-agent', 'image': 'henrygd/beszel-agent', 'status': 'Up 2 hours', 'health': 0,

@@ -6,7 +6,8 @@ Arduinos, each behind a Raspberry Pi running the Flask service in
 Package layout:
   config.py      settings from the environment (.env)
   services.py    the long-lived objects below, shared by all routes
-  devices.py     device list persistence (data/pi_config.json)
+  inventory.py   the Pis: deploy/ansible/inventory.yml (the file Ansible deploys from)
+  devices.py     those Pis + what the web page sets for each (data/device_settings.json)
   monitor.py     background status polling + one-command-per-device lock
   pi_client.py   HTTP calls to the Pis
   beszel.py      Pi health from the Beszel hub + two-way sync of the device list

@@ -112,8 +112,8 @@ def test_hand_edited_file_falls_back_to_defaults():
 
 @pytest.fixture
 def lift(rig):
-    services.store.update('pi-01', cart='camera-lift')
-    services.store.update('pi-02', cart='ceiling')
+    services.store.inventory.set('pi-01', host='pi-01.test', cart='camera-lift')
+    services.store.inventory.set('pi-02', host='pi-02.test', cart='ceiling')
     return rig
 
 

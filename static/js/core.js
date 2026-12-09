@@ -30,7 +30,6 @@
 // (GET /api/pi/<id>/commands -> the Pi's commands.py), so they always match its firmware.
 const POLL_MS = 5000;
 const HISTORY_MAX = 30;
-const ID_RE = /^[A-Za-z0-9_.-]{1,32}$/;                 // same rule as the server
 const STATUS_TEXT = { online: 'Online', busy: 'Busy', 'no-arduino': 'No Arduino', offline: 'Offline', checking: 'Checking',
                       'no-ip': 'No IP yet' };
 // Kind of cart each Pi reports (CART in the Pi's .env); it decides which buttons the Pi offers.
@@ -58,6 +57,7 @@ const state = {
   renaming: false,
   serverUp: true,
   beszel: null,       // { enabled, connected, error, unlinked } from /api/pis
+  inventory: null,    // { path, error, problems } of deploy/ansible/inventory.yml, from /api/pis
   charts: null,       // { id, data, timer } while the health history dialog is open
   chartRange: '1h',   // last range picked in that dialog
   refreshing: false,
@@ -79,7 +79,7 @@ const label = (id) => {
   const d = state.devices[id];
   return (d && (d.alternative_name || d.name)) || id;
 };
-/** "192.168.1.217:5000", or "No IP yet" for a fleet Pi that is not deployed (mcc/fleet.json). */
+/** "192.168.1.217:5000", or "No IP yet" for a Pi in inventory.yml without an ansible_host. */
 const addressOf = (id) => {
   const d = state.devices[id];
   return d && d.host ? `${d.host}:${d.port}` : 'No IP yet';

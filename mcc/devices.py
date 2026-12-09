@@ -1,7 +1,15 @@
 """
-Device list persistence (data/pi_config.json).
+The device list = the Pis in deploy/ansible/inventory.yml (mcc/inventory.py: id, name, cart,
+address) + what was set for each on the web page, kept in data/device_settings.json:
 
-Only configuration is stored here. Runtime state such as online/offline lives in
+    alternative_name   display name ("" = the inventory's alias)
+    park               parking position
+    speakers           Camera lift cart: speaker button settings
+    beszel_system_id   link to a Beszel system ("" = auto-match, "none" = unlinked on purpose)
+    beszel_name        name both sides agreed on at the last Beszel sync
+
+Nothing from the inventory is copied into that file, so the inventory is the only place an
+address or a name is ever changed. Runtime state such as online/offline lives in
 monitor.StatusMonitor, so status polling never rewrites the file.
 """
 
@@ -20,140 +28,75 @@ from .storage import write_json_atomic
 
 log = logging.getLogger(__name__)
 
-DEFAULT_PORT = 5000
+# What the web page sets; everything else about a Pi comes from the inventory.
+SETTINGS = ('alternative_name', 'park', 'speakers', 'beszel_system_id', 'beszel_name')
 
 
 class StoreError(Exception):
-    """The device list could not be written to disk."""
-
-
-class DeviceExists(Exception):
-    pass
+    """The settings file could not be written to disk."""
 
 
 class DeviceStore:
     """
-    Thread-safe device list backed by a JSON file.
-
-    The file is re-read whenever its modification time changes, so editing the JSON
-    by hand while the server is running (e.g. setting alternative_name) still works.
+    Thread-safe. The settings file is re-read whenever its modification time changes, so
+    editing it by hand while the server runs still works; the inventory likewise.
+    Settings of a Pi that is no longer in the inventory are kept (it comes back with them).
     """
 
-    def __init__(self, path, defaults):
+    def __init__(self, path, inventory, legacy=None):
+        """legacy: the old data/pi_config.json; its web-page settings are taken over once."""
         self.path = path
+        self.inventory = inventory
         self._lock = threading.RLock()
-        self._devices = {}
+        self._settings = {}
         self._mtime = None
 
         with self._lock:
             if os.path.exists(path):
                 self._reload_if_changed()
             else:
-                self._devices = {k: _clean(k, v) for k, v in defaults.items()}
-                self._write(self._devices)
+                self._settings = _import_legacy(legacy)
+                self._write(self._settings)
 
     # ----- public API (all return copies, never internal references) -----
 
     def all(self):
+        """{device id: device} for every Pi in the inventory, in its order."""
         with self._lock:
             self._reload_if_changed()
-            return copy.deepcopy(self._devices)
+            return {i: self._device(i, p) for i, p in self.inventory.pis().items()}
 
     def get(self, device_id):
         with self._lock:
             self._reload_if_changed()
-            device = self._devices.get(device_id)
-            return copy.deepcopy(device) if device else None
-
-    def add(self, device_id, info):
-        with self._lock:
-            self._reload_if_changed()
-            if device_id in self._devices:
-                raise DeviceExists(device_id)
-            new = copy.deepcopy(self._devices)
-            new[device_id] = _clean(device_id, info)
-            self._commit(new)
-            return copy.deepcopy(new[device_id])
-
-    def upsert(self, device_id, info):
-        """
-        Create the device, or overwrite the given fields of an existing one.
-        Fields not in `info` (alternative_name set in the UI, the Beszel link) are kept,
-        so a deploy tool can re-apply its inventory without undoing changes made here.
-        Returns (device, created).
-        """
-        with self._lock:
-            self._reload_if_changed()
-            new = copy.deepcopy(self._devices)
-            created = device_id not in new
-            new[device_id] = _clean(device_id, {**new.get(device_id, {}), **info})
-            if new != self._devices:
-                self._commit(new)
-            return copy.deepcopy(new[device_id]), created
-
-    def ensure(self, fleet):
-        """
-        Make sure every Pi of the fleet (mcc/fleet.json) is in the list. A missing one is
-        added without a host: it shows as "No IP yet" until the deploy tool registers it.
-        An existing one keeps everything set by hand; only what says nothing is filled in:
-          - no cart yet                        -> the fleet's cart
-          - name still the bare id ("pi-03")   -> the fleet's name ("Rear ceiling cart")
-          - alternative_name equal to the id   -> cleared (it would hide the fleet's name)
-        Returns the ids that were added.
-        """
-        with self._lock:
-            self._reload_if_changed()
-            new = copy.deepcopy(self._devices)
-            added = []
-            for pi in fleet:
-                pid = pi['id']
-                current = new.get(pid)
-                if current is None:
-                    new[pid] = _clean(pid, {'host': '', 'name': pi['name'], 'cart': pi['cart']})
-                    added.append(pid)
-                    continue
-                fixed = dict(current)
-                if not fixed['cart']:
-                    fixed['cart'] = pi['cart']
-                if fixed['name'] == pid:
-                    fixed['name'] = pi['name']
-                if fixed['alternative_name'] == pid:
-                    fixed['alternative_name'] = ''
-                new[pid] = _clean(pid, fixed)
-            if new != self._devices:
-                self._commit(new)
-            return added
+            pi = self.inventory.pis().get(device_id)
+            return self._device(device_id, pi) if pi else None
 
     def update(self, device_id, **fields):
-        """Returns the updated device, or None if it does not exist."""
+        """Change web-page settings (SETTINGS only). Returns the device, or None if not in the inventory."""
+        unknown = set(fields) - set(SETTINGS)
+        if unknown:
+            raise ValueError(f'not a web-page setting: {", ".join(sorted(unknown))} (edit inventory.yml)')
         with self._lock:
             self._reload_if_changed()
-            if device_id not in self._devices:
+            if device_id not in self.inventory.pis():
                 return None
-            new = copy.deepcopy(self._devices)
-            new[device_id].update(fields)
-            new[device_id] = _clean(device_id, new[device_id])
-            self._commit(new)
-            return copy.deepcopy(new[device_id])
-
-    def remove(self, device_id):
-        """Returns False if the device did not exist."""
-        with self._lock:
-            self._reload_if_changed()
-            if device_id not in self._devices:
-                return False
-            new = copy.deepcopy(self._devices)
-            del new[device_id]
-            self._commit(new)
-            return True
+            new = copy.deepcopy(self._settings)
+            new[device_id] = _clean({**new.get(device_id, {}), **fields})
+            if new != self._settings:
+                self._commit(new)
+            return self.get(device_id)
 
     # ----- internals -----
 
+    def _device(self, device_id, pi):
+        return {**pi, **_clean(self._settings.get(device_id, {}))}
+
     def _commit(self, new):
         # Write first, swap in memory second: if the disk write fails the in-memory
-        # list stays consistent with what is actually on disk.
+        # state stays consistent with what is actually on disk.
         self._write(new)
-        self._devices = new
+        self._settings = new
 
     def _reload_if_changed(self):
         try:
@@ -166,49 +109,59 @@ class DeviceStore:
         try:
             with open(self.path, 'r', encoding='utf-8') as f:
                 raw = json.load(f)
-            pis = raw.get('pis') if isinstance(raw, dict) else None
-            if not isinstance(pis, dict):
-                raise ValueError("top-level 'pis' object is missing")
+            devices = raw.get('devices') if isinstance(raw, dict) else None
+            if not isinstance(devices, dict):
+                raise ValueError("top-level 'devices' object is missing")
         except (OSError, ValueError) as e:
-            # ⚠ Do NOT fall back to defaults here: the next save would overwrite the
-            # user's real device list. Keep the broken file aside so nothing is lost,
-            # and keep serving whatever we had in memory.
+            # ⚠ Do NOT fall back to empty settings here: the next save would overwrite the
+            # user's real settings. Keep the broken file aside so nothing is lost.
             backup = f"{self.path}.broken-{time.strftime('%Y%m%d-%H%M%S')}"
             try:
                 shutil.copy2(self.path, backup)
             except OSError:
                 backup = '(backup failed)'
-            log.error("Cannot read %s (%s). Copy saved to %s; keeping previous device list.",
+            log.error("Cannot read %s (%s). Copy saved to %s; keeping previous settings.",
                       self.path, e, backup)
             self._mtime = mtime  # don't re-parse and re-backup on every request
             return
 
-        self._devices = {str(k): _clean(str(k), v) for k, v in pis.items() if isinstance(v, dict)}
+        self._settings = {str(k): _clean(v) for k, v in devices.items() if isinstance(v, dict)}
         self._mtime = mtime
 
-    def _write(self, devices):
+    def _write(self, settings):
         try:
-            write_json_atomic(self.path, {'pis': devices})
+            write_json_atomic(self.path, {
+                '_about': 'Set on the web page. The Pis themselves (names, addresses) are in '
+                          'deploy/ansible/inventory.yml.',
+                'devices': settings})
             self._mtime = os.stat(self.path).st_mtime_ns
         except OSError as e:
             log.error("Cannot save %s: %s", self.path, e)
             raise StoreError(str(e)) from e
 
 
-def _clean(device_id, info):
-    """Normalise one device entry; tolerates hand-edited JSON with missing or odd fields."""
+def _import_legacy(path):
+    """The web-page settings from an old data/pi_config.json (which also held the device list)."""
+    if not path or not os.path.exists(path):
+        return {}
     try:
-        port = int(info.get('port', DEFAULT_PORT))
-    except (TypeError, ValueError):
-        port = DEFAULT_PORT
+        with open(path, encoding='utf-8') as f:
+            pis = json.load(f).get('pis') or {}
+        settings = {str(i): _clean(d) for i, d in pis.items() if isinstance(d, dict)}
+    except (OSError, ValueError, AttributeError) as e:
+        log.error('Cannot read the old %s (%s): starting with no web-page settings', path, e)
+        return {}
+    settings = {i: s for i, s in settings.items() if s != _clean({})}
+    log.info('Took the web-page settings of %d devices from %s (no longer used, can be deleted)',
+             len(settings), path)
+    return settings
+
+
+def _clean(info):
+    """Normalise one device's settings; tolerates hand-edited JSON with missing or odd fields."""
     return {
-        'host': str(info.get('host', '')).strip(),
-        'port': port,
-        'name': str(info.get('name') or device_id).strip(),
         'alternative_name': str(info.get('alternative_name') or '').strip(),
-        # Kind of cart this Pi drives (mcc/fleet.json); the Pi's own report wins once it is online
-        'cart': str(info.get('cart') or '').strip(),
-        # Link to a Beszel system (see beszel_client.BeszelSync):
+        # Link to a Beszel system (see beszel.BeszelSync):
         #   ""      not linked yet, auto-match by name allowed
         #   "none"  user unlinked it on purpose, never auto-match
         #   other   the Beszel system record id

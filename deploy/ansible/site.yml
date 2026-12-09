@@ -79,6 +79,37 @@
         that: not (pc_health.json.auth_required | bool) or pc_api_token | length > 0
         fail_msg: The control center has API_TOKEN set; pass it with -e pc_api_token=...
 
+    # 【確認控制中心讀的是同一份 inventory】控制中心的裝置清單就是 inventory.yml 本身
+    # （docker-compose 把 deploy/ansible 掛進容器，檔案一改幾秒內生效），沒有另外註冊或複製。
+    # 這裡先問它一次清單，下一步每台比對 IP / port；對不上代表你部署用的 inventory 跟
+    # 控制中心讀的不是同一份（例如在另一台電腦），先停下來，不會部署到一半才發現。
+    - name: Read the device list of the control center
+      delegate_to: localhost
+      become: false
+      run_once: true
+      ansible.builtin.uri:
+        url: "{{ pc_url }}/api/pis"
+      register: pc_pis
+      check_mode: false
+
+    - name: Check that the control center reads this same inventory.yml
+      vars:
+        have: "{{ pc_pis.json.pis[pi_id] | default({}) }}"
+      ansible.builtin.assert:
+        that:
+          - have.host is defined
+          - have.host == register_host
+          - have.port | int == pi_port | int
+        quiet: true
+        fail_msg: >-
+          The control center at {{ pc_url }} lists {{ pi_id }}
+          {{ ('at ' ~ (have.host or '(no address)') ~ ':' ~ have.port) if have.host is defined else 'not at all' }},
+          but this inventory.yml says {{ register_host }}:{{ pi_port }}.
+          It reads the inventory.yml next to its own docker-compose.yml
+          ({{ pc_pis.json.inventory.path | default('a version from before it read inventory.yml: docker compose up -d --build') }}):
+          deploy from that copy, or copy this file there (it picks the change up within seconds),
+          or pass -e pc_url=... for the control center that uses this file.
+
     # 【取得監控 agent 設定】向控制中心要 Beszel hub 的位址、金鑰（KEY）、註冊 token，
     # 之後寫進每台 Pi 的 .env，Pi 上的監控 agent 才能連回 PC 回報 CPU / 溫度等數值。
     # group_vars 的 monitoring: false 時跳過。
@@ -240,27 +271,6 @@
       retries: 30
       delay: 2
 
-    # 【註冊到控制中心】從 PC 對控制中心送 PUT /api/pi/<id>，告訴它這台 Pi 的 IP、port、名稱。
-    # 新的裝置回 201（顯示 changed），已經存在回 200，而且只更新 host / port / name，
-    # 你在網頁上改的顯示名稱、停車位置、監控綁定都會保留。
-    # 以 inventory 為準：同一個 IP:port 上別的裝置會被處理掉（手動加的重複項目刪除，
-    # fleet 裡的另一台 Pi 清掉 IP 變 No IP yet），Report 會印出來。
-    - name: Register the Pi in the control center
-      delegate_to: localhost
-      become: false
-      ansible.builtin.uri:
-        url: "{{ pc_url }}/api/pi/{{ pi_id }}"
-        method: PUT
-        headers: "{{ pc_auth_headers }}"
-        body_format: json
-        body:
-          host: "{{ register_host }}"
-          port: "{{ pi_port | int }}"
-          name: "{{ pi_name }}"
-        status_code: [200, 201]
-      register: registered
-      changed_when: registered.status == 201
-
     # 【確認控制中心看得到】從 PC 問控制中心這台 Pi 的狀態，
     # 控制中心會馬上連一次 Pi，確認 PC → Pi 這個方向真的通（防火牆、IP 都對）。
     - name: Ask the control center how it sees the Pi
@@ -282,7 +292,3 @@
           · Arduino {{ board | default('', true) or '?' }}
           · version {{ seen.json.pi.app_version }}
           · serial {{ pi_serial_port }}
-          {{ ('· replaced ' ~ (reg.removed | join(', ')) ~ ' (same Pi)') if reg.removed | default([]) else '' }}
-          {{ ('· took the IP of ' ~ (reg.cleared | join(', ')) ~ ' (now No IP yet)') if reg.cleared | default([]) else '' }}
-      vars:
-        reg: "{{ registered.json | default({}) }}"

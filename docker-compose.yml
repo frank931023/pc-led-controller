@@ -11,10 +11,11 @@ services:
     # Docker 會建出同名「目錄」，讓 app 的存檔靜默失敗。
     volumes:
       - ./data:/app/data
+      # 裝置清單 = Ansible 的 inventory.yml（唯讀）。改了檔案幾秒內就生效，不用重建。
+      - ./deploy/ansible:/app/deploy/ansible:ro
 
     # 設定放在 .env（見 .env.example），不進版控
     environment:
-      - CONFIG_FILE=${CONFIG_FILE:-/app/data/pi_config.json}
       # 正式環境務必保持 0：debug 會把 Werkzeug debugger 開放到區域網路
       - FLASK_DEBUG=${FLASK_DEBUG:-0}
       # Pi 健康狀態：從同一個 compose 裡的 Beszel hub 讀（容器之間用服務名稱連線）

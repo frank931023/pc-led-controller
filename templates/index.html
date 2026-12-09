@@ -56,7 +56,7 @@
         <h1>Devices</h1>
         <span class="n" id="count"></span>
         <span class="sp"></span>
-        <button class="primary" data-action="open-add">+ Add</button>
+        <small class="src" title="The Pis come from this file (the one Ansible deploys from): edit it to add, remove or re-address one">from inventory.yml</small>
       </div>
       <div class="grow" id="list"><div class="empty">Loading…</div></div>
       <div class="foot">
@@ -68,31 +68,9 @@
 
     <!-- Selected device (rendered by app.js) -->
     <div class="panel" id="detail">
-      <div class="empty" style="margin:auto">Select a device on the left, or add one.</div>
+      <div class="empty" style="margin:auto">Select a device on the left.</div>
     </div>
   </div>
-</div>
-
-<!-- Add device -->
-<div class="ov" id="add-ov">
-  <form class="bx" id="add-form" autocomplete="off">
-    <h3>Add device</h3>
-    <p id="add-agent" hidden>Will be linked to the monitoring agent <b id="add-agent-name"></b>.
-      Enter the Pi's IP address below.</p>
-    <label for="f-id">Device ID</label>
-    <input type="text" id="f-id" placeholder="pi-03" maxlength="32" required>
-    <label for="f-host">Host or IP</label>
-    <input type="text" id="f-host" placeholder="192.168.1.102" required>
-    <label for="f-port">Port</label>
-    <input type="number" id="f-port" value="5000" min="1" max="65535">
-    <label for="f-name">Name</label>
-    <input type="text" id="f-name" placeholder="Same as Device ID if empty" maxlength="64">
-    <div class="err" id="add-err"></div>
-    <div class="acts">
-      <button type="button" class="ghost" data-action="close-add">Cancel</button>
-      <button type="submit" class="primary" id="add-submit">Add</button>
-    </div>
-  </form>
 </div>
 
 <!-- Confirm (replaces the blocking window.confirm) -->

@@ -62,8 +62,8 @@ mcc/                    應用程式本體
     catalog.py              腳本本身（一個函式一個，用 @script 註冊）
   setups.py               存好的 setup（data/setups/）與內建範例（setup_library/），含 overlays
   setup_library/          內建範例 setup（唯讀）：MS Teams V5 的 14 個 test setup
-  devices.py              裝置清單 data/pi_config.json（偵測手動修改、壞檔保護、停車位置、補上 fleet 的 7 台）
-  fleet.json / fleet.py   固定的 7 台 Pi（pi-01 ~ pi-07 的名稱與車種），還沒有 IP 也會列出
+  inventory.py            讀 deploy/ansible/inventory.yml = 裝置清單（ID、名稱、車種、IP、port），檔案一改就重讀
+  devices.py              inventory 的 Pi + 網頁上設的東西（data/device_settings.json：顯示名稱、停車位置、監控綁定）
   speakers.py             Camera lift cart 的 8 顆喇叭：編號、每顆要送的 SXML / SXMR + ESP
   monitor.py              背景狀態輪詢 + 「每台裝置同時只跑一個指令」的鎖
   pi_client.py            呼叫 Pi 的 HTTP（錯誤統一轉成 PiError，附帶它代表的裝置狀態）
@@ -142,13 +142,11 @@ python app.py
 
 1. PC：`.env` 設好 `BESZEL_PASSWORD`，`docker compose up -d`
 2. Windows PC：防火牆開放 **8090** 輸入連線（Pi 的 agent 要連進來），見 [Pi 健康監控](#第一次設定)
-3. **多台 Pi（推薦）**：用 [Ansible](#用-ansible-部署多台-pi) 一次部署——自動產生每台的 `.env`、啟用健康監控、
-   註冊到這裡，第 4、5 步都不用做
-4. 手動的話：每台 Pi 照 Pi 專案 README 部署，`.env` 的 `PI_ID` 設成跟這裡的 Device ID 一樣（例如 `pi-01`），
-   再到網頁上 **+ Add** 新增
-5. （手動時選用）網頁左側 **⚙** 取得 agent 設定，貼到每台 Pi 的 `.env` 啟用健康監控
-
-> 裝置清單一開始是空的（舊版會預先放兩台寫死 IP 的範例裝置，換場域時會多出兩台不存在的 Pi）。
+3. 把 Pi 寫進 `deploy/ansible/inventory.yml`（從 `inventory.example.yml` 複製）：**這個檔案就是裝置清單**，
+   網頁直接讀它，見[裝置清單 = inventory.yml](#裝置清單--inventoryyml)
+4. **多台 Pi（推薦）**：用 [Ansible](#用-ansible-部署多台-pi) 一次部署——自動產生每台的 `.env`、啟用健康監控，第 5、6 步都不用做
+5. 手動的話：每台 Pi 照 Pi 專案 README 部署，`.env` 的 `PI_ID` 設成跟 inventory 的主機名稱一樣（例如 `pi-01`）
+6. （手動時選用）網頁左側 **⚙** 取得 agent 設定，貼到每台 Pi 的 `.env` 啟用健康監控
 
 ---
 
@@ -158,7 +156,7 @@ python app.py
 
 ```
 ┌──┬─────────────┬───────────────────────────────────────────────┐
-│▦ │ Devices  +Add│ floor c ✎                  Online  Test Remove │
+│▦ │ Devices     │ floor c ✎                       Online  Test   │
 │◔ │ ● floor c   │ pi-01 · 172.18.177.105:5000                    │
 │⚙ │   CPU 12%   │ HEALTH  Agent CPU Memory … Uptime  History ▸   │
 │  │ ● front 1 a │ PARKING  X 200 mm · Y 500 mm   Edit  Home&park │
@@ -174,7 +172,7 @@ python app.py
 | 區塊 | 功能 |
 |---|---|
 | 左側欄 | **▦** Devices 頁、**◔** Monitoring 頁（紅色數字 = 目前的告警數）、**⬚** 3D 房間與 setup（見[3D 房間與 setup](#3d-房間與-setup)）、**⚙** 在 Pi 上啟用健康監控的說明、底部圓點 = 與控制中心伺服器的連線 |
-| 裝置清單 | 固定列出 `pi-01` ~ `pi-07`（見[固定的 7 台 Pi](#固定的-7-台-pimccfleetjson)），還沒有 IP 的顯示 **No IP yet**；點一台切換右邊面板；顯示狀態徽章、IP、CPU／溫度、⚠ 告警數；正在跑指令時圓點變成轉圈 |
+| 裝置清單 | 就是 `deploy/ansible/inventory.yml` 裡的 Pi（見[裝置清單 = inventory.yml](#裝置清單--inventoryyml)），沒填 `ansible_host` 的顯示 **No IP yet**；inventory 有錯（找不到檔案、車種打錯、兩台同 IP）時清單上方顯示紅框；點一台切換右邊面板；顯示狀態徽章、IP、CPU／溫度、⚠ 告警數；正在跑指令時圓點變成轉圈 |
 | Home all devices | 每台先歸位（X → Y → Z → 旋轉），再移動到**那台的停車位置**（有設定的話）；裝置之間並行，某一步失敗就停止那台，結束時顯示幾台完成／失敗。見[歸位與停車位置](#歸位與停車位置) |
 | Test all connections | 測試所有有 IP 的裝置，結束時顯示「幾台 online」 |
 | 面板標題 | 點大標題直接改名（Enter 或點旁邊儲存、Esc 取消、清空 = 恢復原名）；下方小字是正式名稱、位址、Pi 程式版本 |
@@ -220,8 +218,8 @@ Arduino 重開）之後，每一軸都算「未歸位」：韌體從開機時的
 - 留空 = 那一軸停在歸位的位置；**Clear all** 清除全部
 - 設定後，**Home all devices** 和 **Home & park** 都會：先跑完歸位，再依序移動到停車位置
   （例如 `SXH → SYH → SZH → RH → SXMA,200 → SYMA,500 → RM,90`）
-- 存在 `data/pi_config.json` 的 `park`（以韌體的絕對移動指令為鍵，例如 `{"SXMA": 200, "RM": 90}`）；
-  Ansible 重新部署（`PUT /api/pi/<id>`）不會清掉它
+- 存在 `data/device_settings.json` 的 `park`（以韌體的絕對移動指令為鍵，例如 `{"SXMA": 200, "RM": 90}`）；
+  改 inventory.yml 或重新部署都不會清掉它
 
 ### 喇叭 1–8（Camera lift cart）
 
@@ -246,7 +244,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     預設 `+36 / +12 / −12 / −36` 是照 3D 模型（列距 24 cm、假設 `ESP` 就是陣列中心）推的，**要到現場量過再存**
   - 左欄 / 右欄要送哪個指令（`SXML` / `SXMR` / 不左右移動）：實機方向跟預設相反時在這裡對調
   - **Defaults** 回到預設
-- 存在 `data/pi_config.json` 那台的 `speakers`；規則與數字在 `mcc/speakers.py`
+- 存在 `data/device_settings.json` 那台的 `speakers`；規則與數字在 `mcc/speakers.py`
 
 ### Monitoring 頁
 
@@ -255,7 +253,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 - **Active alerts**：目前觸發中的告警，最上方紅框
 - **每台一張卡片**：控制連線狀態、agent 狀態、CPU／記憶體／磁碟／溫度長條（顏色跟著告警門檻）、負載、運行時間；
   **History** 開歷史圖表、**Containers** 看那台 Pi 上每個 Docker 容器的狀態、CPU、記憶體
-- **Unlinked agents**：回報中但沒綁定裝置的 Pi，按 **Add as device** 加入
+- **Unlinked agents**：回報中但沒綁定裝置的 Pi；把它加進 inventory.yml 就會自動綁定，或從裝置的 Health 區塊手動 **Link**
 - **Recent alert events**：最近的觸發 / 解除紀錄
 - 右上 **Alert rules** 設定告警，見[告警](#告警)
 
@@ -420,55 +418,44 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 🟡 **No Arduino** | Pi 連得到，但 Arduino 不通 | 查那台 Pi 的 USB 線、`SERIAL_PORT`、`BAUD_RATE`、韌體 |
 | 🔴 **Offline** | 連不到 Pi 的 Flask | 查網路、IP、Pi 上的容器是否在跑 |
 | ⚪ **Checking** | 剛新增，第一次檢測還沒完成 | 等幾秒 |
-| ◌ **No IP yet** | `mcc/fleet.json` 裡有這台，但還沒部署（沒有 IP），不會去連它 | inventory.yml 填 `ansible_host`，跑 Ansible（見下方） |
+| ◌ **No IP yet** | inventory.yml 裡有這台，但 `ansible_host` 是空的，不會去連它 | inventory.yml 填 `ansible_host`（存檔幾秒內就生效），跑 Ansible 部署 |
 
 **黃燈代表網路完全沒問題，別再查網路了**，問題在那台 Pi 跟它的 Arduino 之間。
 
 > 綠燈的門檻是「Arduino 真的回話了」：檢測時 Pi 會實際送一次 `?` 給 Arduino 並等回應，所以韌體沒燒錄、
 > `BAUD_RATE` 設錯這類「USB 插著但 Arduino 從不回話」的情況會顯示黃燈，而不是誤導人的綠燈。
 
-### 固定的 7 台 Pi（`mcc/fleet.json`）
+### 裝置清單 = inventory.yml
 
-房間裡的 7 台車固定列在 `mcc/fleet.json`，**每次啟動都會補進裝置清單**，所以就算還沒部署也看得到：
+**`deploy/ansible/inventory.yml` 是唯一的裝置清單**：Ansible 用它部署，控制中心也直接讀它，沒有第二份。
+要新增、移除、改名、改 IP，**只改這個檔案**（網頁上沒有 + Add / Remove，API 也沒有）：
 
-| Device ID | 名稱 | 車種（`cart`） |
-|---|---|---|
-| `pi-01` | Camera lift cart | `camera-lift` |
-| `pi-02` | Front ceiling cart | `ceiling` |
-| `pi-03` | Rear ceiling cart | `ceiling` |
-| `pi-04` | Dixie cart | `dixie` |
-| `pi-05` | HAT cart | `hat` |
-| `pi-06` | Front table cart | `table` |
-| `pi-07` | Rear table cart | `table` |
+```yaml
+        pi-02:                          # Device ID（= Pi 的主機名稱 = Pi 的 PI_ID）
+          alias: Front ceiling cart     # 名稱
+          cart: ceiling                 # 車種（camera-lift / ceiling / dixie / hat / table）
+          ansible_host: 192.168.1.33    # IP；"" = 還沒部署（No IP yet）
+          # pi_port: 5000               # 選填，預設 group_vars/all.yml 的 pi_port（5000）
+          # register_host: ...          # 選填，控制中心要用別的位址連這台時才填
+```
 
-- 還沒有的那台會以 `host: ""` 加進來，顯示 **No IP yet**：不會去連它、Test / 指令 / setup 都會直接說它還沒有 IP。
-  Ansible 部署時（`PUT /api/pi/<id>`）填上 IP 就變成正常的裝置
-- 已經在清單裡的不會被蓋掉：手動改過的名稱、Beszel 綁定、停車位置都保留。只會補上空的 `cart`，
-  名稱還是光禿禿的 ID（`pi-03`）時換成上表的名稱，`alternative_name` 跟 ID 一樣時清掉
-- **要跟 `deploy/ansible/inventory.yml` 的 `alias` / `cart` 一致**（`tests/test_fleet.py` 會檢查）。
-  要改名稱或加減台數，兩邊一起改
-- 移除 fleet 裡的裝置後，下次啟動會再出現（以 No IP yet 狀態）
-
-### 新增裝置
-
-1. 點 **+ Add**，填入：
-   - **Device ID**：唯一識別，例如 `pi-01`（英數字、`-`、`_`、`.`，最多 32 字）。
-     **要跟那台 Pi `.env` 的 `PI_ID` 一樣**——健康監控靠它對應，對日誌也不會混淆
-   - **Host or IP**：例如 `192.168.1.100` 或 `raspberrypi.local`（不要加 `http://` 或 `:port`）
-   - **Port**：預設 `5000`
-   - **Name**：正式名稱，留空就用 Device ID（建議一樣，免得同一台有兩種寫法）
-2. 按 **Add**：立刻加入清單並切換過去，連線檢測在背景進行（先顯示 Checking，幾秒內更新）
-3. 想要更好認的名字（例如 `Left rail`），點面板上方的大標題改名即可
+- **存檔幾秒內網頁就更新**，不用重啟或重建（Docker 把 `deploy/ansible` 唯讀掛進容器）
+- 寫錯時（找不到檔案、YAML 壞掉、車種打錯、IP 格式錯、兩台同一個 IP）裝置清單上方會顯示紅框說明哪一行；
+  YAML 壞掉時繼續用上一次讀到的清單，不會整頁變空
+- `inventory.yml` 不進版控（`.gitignore`），**每台電腦一份**：換一台電腦跑控制中心，把這個檔案複製過去就好
+- Ansible 部署前會先比對：控制中心讀到的 IP / port 跟你部署用的 inventory 不一樣（例如對著另一台電腦的控制中心）就停下來說明
+- 網頁上設的東西（顯示名稱、停車位置、喇叭設定、監控綁定）存在 `data/device_settings.json`，以 Device ID 對應；
+  從 inventory 拿掉一台再加回來，這些設定還在
 
 ### 三種名稱
 
 | 欄位 | 顯示位置 | 用途 | 能改嗎 |
 |---|---|---|---|
-| Device ID（JSON 的 key） | API 網址 | 唯一識別（`/api/pi/pi-01/...`），對應 Pi 的 `PI_ID` | 新增後不能改 |
-| `name` | 大標題下方小字（IP 左邊） | 正式名稱 | 新增時設定 |
+| Device ID（inventory 的主機名稱） | API 網址 | 唯一識別（`/api/pi/pi-01/...`），對應 Pi 的 `PI_ID` | 改 inventory.yml（網頁設定會跟著舊 ID 留著） |
+| `name`（inventory 的 `alias`） | 大標題下方小字（IP 左邊） | 正式名稱 | 改 inventory.yml |
 | `alternative_name` | 大標題、裝置清單 | 好記的名稱；清空就退回顯示 `name` | 隨時在網頁上改 |
 
-> 從命令列新增含中文名稱的裝置時，請用網頁或 `curl.exe`。Windows PowerShell 5.1 的 `Invoke-RestMethod`
+> 從命令列改含中文的顯示名稱時，請用網頁或 `curl.exe`。Windows PowerShell 5.1 的 `Invoke-RestMethod`
 > 不是用 UTF-8 送 body，中文在送出前就會變成 `???`，伺服器端救不回來。
 
 ---
@@ -533,7 +520,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 ### 與裝置清單同步
 
-`data/pi_config.json` 是**主清單**，每台裝置可以綁定一個 Beszel 系統。控制中心在背景每 10 秒同步一次
+裝置清單是 [inventory.yml](#裝置清單--inventoryyml)，每台可以綁定一個 Beszel 系統（綁定存在 `data/device_settings.json`）。控制中心在背景每 10 秒同步一次
 （在控制中心做了變更時會立刻同步），兩邊都可以改：
 
 | 你做的事 | 結果 |
@@ -542,7 +529,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 控制中心改名 | Beszel 的系統名稱跟著改 |
 | Beszel 網頁改系統名稱 | 控制中心的 `alternative_name` 跟著改（改回跟 `name` 一樣時清空） |
 | 兩邊同時改名 | 以控制中心為準 |
-| 控制中心刪除裝置 | 確認視窗有「Also remove it from Beszel」可勾選，勾了就連同 Beszel 的系統與歷史一起刪 |
+| 從 inventory.yml 拿掉一台 | 它的 Beszel 系統變成 Unlinked agents（歷史保留）；不要了就到 Beszel 網頁刪掉 |
 | Beszel 網頁刪除系統 | 控制中心解除綁定；之後同名的 agent 再連上時會重新自動綁定 |
 | Pi 重灌 / 換 SD 卡 / 換 IP 後重新部署 | agent 是新的，Beszel 會多一個以 Pi 主機名稱（= inventory 名稱，例如 `pi-02`）命名的系統。裝置原本綁的系統**不是 up** 而新的是 up 時，自動改綁到新的；舊的那筆**是 down 且沒有別台在用才刪掉**（paused / pending 的不刪，也從不批次清理） |
 | Health 區塊按 **Unlink** | 解除綁定，且**不再自動綁定**（`beszel_system_id` 設成 `none`）；要恢復按 **Auto-link** 或手動 **Link** |
@@ -564,10 +551,10 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 **沒綁定到任何裝置的 agent** 會列在裝置清單下方的 **Unlinked agents**：
 
-- 按 **Add** → 開啟新增裝置視窗，Device ID 自動帶入 agent 名稱，填上 Pi 的 IP 就會建立並綁定
+- 把那台 Pi 加進 inventory.yml（主機名稱 = agent 名稱）就會自動綁定
 - 或到某台裝置的 Health 區塊，從下拉選單選擇 agent 再按 **Link**（同一個 agent 只能綁一台，綁到新裝置時會從舊裝置移走）
 
-> 刪除裝置時就算勾了從 Beszel 移除，**只要那台 Pi 的 agent 還在跑，幾秒後就會重新註冊**並出現在 Unlinked agents。
+> 在 Beszel 網頁刪掉系統後，**只要那台 Pi 的 agent 還在跑，幾秒後就會重新註冊**並出現在 Unlinked agents。
 > 要永久移除，請在那台 Pi 的 `.env` 拿掉 `COMPOSE_PROFILES=monitoring` 後 `docker compose up -d --remove-orphans`。
 
 ### 注意事項
@@ -588,7 +575,8 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 變數 | 說明 | 預設值 |
 |---|---|---|
 | `HOST_PORT` | 控制中心網頁 / API 連接埠（僅 Docker） | `5001` |
-| `CONFIG_FILE` | 裝置清單的位置（容器內路徑） | `/app/data/pi_config.json` |
+| `INVENTORY_FILE` | 裝置清單（Ansible inventory）的位置；Docker 裡是掛進來的 `deploy/ansible` | `deploy/ansible/inventory.yml` |
+| `DATA_DIR` | `data/` 的位置（舊的 `CONFIG_FILE=/app/data/pi_config.json` 也還認得，取它的目錄） | `data` |
 | `FLASK_DEBUG` | Flask debug 模式（只影響 `python app.py`），**請保持 `0`** | `0` |
 | `API_TOKEN` | 選填。設定後，所有會改變東西的 API（和 agent 設定）都要帶 `Authorization: Bearer <API_TOKEN>`；網頁第一次操作時會要求輸入並記在瀏覽器裡 | 空（不驗證） |
 | `DEFAULT_COMMAND_TIMEOUT` / `MAX_COMMAND_TIMEOUT` | 指令逾時預設值與上限（秒）。每台 Pi 會在 `/api/status` 回報自己的值並以 Pi 為準，這兩個只在還沒成功檢測過那台時使用 | `130` / `300` |
@@ -609,8 +597,8 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 | 位置 | 內容 | 版控 |
 |---|---|---|
-| `data/pi_config.json` | 裝置清單（含停車位置、喇叭設定、Beszel 綁定） | ✗（`.gitignore`） |
-| `mcc/fleet.json` | 固定的 7 台 Pi（名稱、車種），每次啟動補進裝置清單 | ✓ |
+| `deploy/ansible/inventory.yml` | **裝置清單**（ID、名稱、車種、IP、port），Ansible 也用它部署 | ✗（`.gitignore`，範本是 `inventory.example.yml`） |
+| `data/device_settings.json` | 網頁上設的東西：顯示名稱、停車位置、喇叭設定、Beszel 綁定（以 Device ID 對應） | ✗（`.gitignore`） |
 | `data/alerts.json` | 告警規則與 webhook URL（第一次在網頁上儲存時產生） | ✗（`.gitignore`） |
 | `mcc/room.json` | 內建的軸對應表（哪根軸在哪台 Pi、行程、**移動順序**、是否已在實機確認 `verified`） | ✓ |
 | `data/room.json` | （選用）本機的軸對應表，存在時取代 `mcc/room.json`，改完存檔就生效、不用重建 | ✗ |
@@ -620,40 +608,35 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | `mcc/setup_library/` | 內建範例 setup（MS Teams V5 × 14，唯讀；要改請另存一份） | ✓ |
 | `beszel_data/` | Beszel 帳號、系統、歷史數據 | ✗（`.gitignore`） |
 
-`data/pi_config.json` 第一次啟動時自動產生：
+`data/device_settings.json` 第一次啟動時自動產生，**只放網頁上設的東西**（Pi 本身的資料都在 inventory.yml）：
 
 ```json
 {
-  "pis": {
+  "devices": {
     "pi-01": {
-      "host": "192.168.1.100",
-      "port": 5000,
-      "name": "Camera lift cart",
       "alternative_name": "",
-      "cart": "camera-lift",
       "beszel_system_id": "6vybygh6a8h4829",
       "beszel_name": "Camera lift cart",
       "park": { "ESP": 120 },
       "speakers": { "row_offsets_cm": [36, 12, -12, -36] }
-    },
-    "pi-03": { "host": "", "port": 5000, "name": "Rear ceiling cart", "cart": "ceiling", "...": "..." }
+    }
   }
 }
 ```
 
 - `beszel_system_id`：綁定的 Beszel 系統 ID；`""` = 還沒綁定（可自動綁定）、`"none"` = 手動解除綁定（不再自動綁定）
 - `beszel_name`：上次同步時兩邊一致的名稱，用來判斷之後是哪一邊改了名，**不要手動改**
-- `host`：`""` = 還沒有 IP（No IP yet），見[固定的 7 台 Pi](#固定的-7-台-pimccfleetjson)
-- `cart`：車種，來自 `mcc/fleet.json`；那台 Pi 上線後以它自己回報的為準
 - `park`：停車位置，鍵是韌體的絕對移動指令（`SXMA` / `SYMA` / `SZMA` / `RM` / `ESP` / `TO`），沒列出的軸停在歸位位置
 - `speakers`：Camera lift cart 的喇叭設定（`target_cm`、`row_offsets_cm`、`column_commands`），只存改過的，`{}` = 全部預設
-- **只存設定**：連線狀態只放在記憶體，輪詢不會一直改寫檔案。舊版的 `status`、`brightness` 欄位會被忽略，下次存檔時自動拿掉。
-- **可以直接手動編輯**：伺服器偵測到檔案修改時間改變就重新讀取，不用重啟。
-- **壞掉時不會被覆蓋**：JSON 格式錯誤時，伺服器把壞檔另存成 `pi_config.json.broken-<時間>`、記錄錯誤，
-  繼續用記憶體裡的清單；修好檔案後自動重新讀取。
+- **從舊版升級**：舊的 `data/pi_config.json`（以前裝置清單和設定混在一起）第一次啟動時只拿走上面這幾個設定，
+  IP / 名稱一律以 inventory 為準；之後不再使用，確認沒問題可以刪掉
+- **只存設定**：連線狀態只放在記憶體，輪詢不會一直改寫檔案
+- **可以直接手動編輯**：伺服器偵測到檔案修改時間改變就重新讀取，不用重啟
+- **壞掉時不會被覆蓋**：JSON 格式錯誤時，伺服器把壞檔另存成 `device_settings.json.broken-<時間>`、記錄錯誤，
+  繼續用記憶體裡的設定；修好檔案後自動重新讀取
 
 > Docker 掛載的是整個 `data/` **目錄**而不是單一檔案：bind-mount 一個還不存在的檔案時，Docker 會建出同名的
-> **目錄**，程式寫入失敗——新增的裝置重啟後就消失，卻沒有任何錯誤訊息。
+> **目錄**，程式寫入失敗——改的設定重啟後就消失，卻沒有任何錯誤訊息。
 
 ---
 
@@ -665,15 +648,12 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 方法 | 路徑 | 用途 |
 |---|---|---|
 | `GET` | `/api/health` | 服務存活檢查（Docker healthcheck / Ansible），回報是否需要 token |
-| `GET` | `/api/pis` | 所有裝置 + 狀態 + 健康資料（從記憶體回傳，不等 Pi） |
+| `GET` | `/api/pis` | 所有裝置（= inventory.yml）+ 狀態 + 健康資料 + inventory 的錯誤（從記憶體回傳，不等 Pi） |
 | `GET` | `/api/pi/<id>` | 單一裝置，當下即時檢測（最多等 8 秒） |
-| `POST` | `/api/pi` | 新增裝置（可直接綁定 Beszel 系統） |
-| `PUT` | `/api/pi/<id>` | 建立或更新裝置（部署工具用，可重複執行） |
 | `GET` | `/api/pi/<id>/commands` | 那台 Pi 的指令表（按鈕、逾時、Home all 順序） |
 | `GET` | `/api/pi/<id>/home-check?command=SXMA,500&command=...` | 哪些指令會動到「自 Arduino 重開後還沒 Home」的軸（`unhomed` 列出指令、軸、要按的 Home）；什麼都不送，Devices 頁送出前用它跳警告 |
 | `PATCH` | `/api/pi/<id>` | 修改 `alternative_name`、停車位置 `park`、喇叭設定 `speakers` |
 | `GET` | `/api/pi/<id>/speakers` | Camera lift cart：1–8 號喇叭各要送什麼（`?height_cm=` 指定高度）；只計算，不送指令 |
-| `DELETE` | `/api/pi/<id>` | 移除裝置（`?beszel=1` 連同 Beszel 系統一起刪） |
 | `POST` | `/api/pi/<id>/beszel` | 綁定 / 解除綁定 Beszel 系統 |
 | `GET` | `/api/pi/<id>/health/history` | 健康數據歷史（網頁的 History 圖表） |
 | `GET` | `/api/pi/<id>/containers` | 那台 Pi 上的 Docker 容器與資源用量 |
@@ -714,50 +694,22 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
                 "uptime": 86400, "load": 0.42, "agent_version": "0.21.1", "system_id": "..." } } } }
 ```
 
-- `status`：`online` / `busy` / `no-arduino` / `offline` / `checking`（剛新增、還沒檢測完）/ `no-ip`（還沒有 IP，不會去連）
+- `host` / `port` / `name` / `cart` 來自 inventory.yml，其他設定欄位來自 `data/device_settings.json`
+- `status`：`online` / `busy` / `no-arduino` / `offline` / `checking`（剛加進 inventory、還沒檢測完）/ `no-ip`（還沒有 IP，不會去連）
 - `running`：這台正在跑的指令（例如 `"SXC"`），包含不是從這裡送的（Pi 本機網頁、腳本）；沒有則為 `null`
 - `checked_ago`：距離上次檢測幾秒。只要有任何 API 呼叫（網頁、腳本、Ansible），背景每 5 秒檢測一次；
   30 秒沒有任何 API 呼叫就暫停，所以這個數字變大代表狀態可能過時了
 - `app_version`、`rig_name`、`cart`、`command_timeout`、`max_command_timeout`：那台 Pi 上次回報的資訊。
-  還沒上線過時 `cart` 用 `mcc/fleet.json` 的。`cart` 是那台 Pi `.env` 的 `CART`（`camera-lift` / `ceiling` / `dixie` / `hat` / `table`），決定那台的按鈕；
+  還沒上線過時 `cart` 用 inventory 的。`cart` 是那台 Pi `.env` 的 `CART`（`camera-lift` / `ceiling` / `dixie` / `hat` / `table`），決定那台的按鈕；
   名稱裡沒提到車種時，網頁會在裝置清單與標題下顯示它
 - `health`：綁定的 Beszel 系統的健康資料；沒有綁定或沒開健康監控時為 `null`。`temp` 沒有感測器時為 `null`
 - 回應最外層另有 `beszel`（同 `GET /api/beszel`），網頁每 5 秒用它更新 Unlinked agents
+- 以及 `inventory`：`{"path", "error", "problems"}`——讀的是哪個 inventory 檔、讀不到的原因、哪幾台寫錯；
+  網頁在裝置清單上方顯示，Ansible 部署前也用它比對是不是同一份
+- 同一個 IP:port 在 inventory 裡出現兩次時，那兩台會有 `same_address_as`（裝置清單顯示紅字 **⚠ Same Pi as …**）
 
-### `POST /api/pi`
-
-```json
-{ "pi_id": "pi-03", "host": "192.168.1.102", "port": 5000, "name": "pi-03", "alternative_name": "" }
-```
-
-- `pi_id`：1–32 字元，只能用英數字、`-`、`_`、`.`（會出現在網址裡）
-- `host`：主機名稱或 IPv4，不能含 `http://` 或 `:port`；`port` 1–65535
-- `name`、`alternative_name`：最多 64 字元，皆可省略
-- `beszel_system_id`（選填）：直接綁定到這個 Beszel 系統（網頁的 Unlinked agents → **Add** 就是用這個）；
-  系統不存在或已經綁給別台時回 `400`
-- **一台 Pi 只能是一個裝置**：`host:port` 已經是別台裝置時回 `400`（例如 `192.168.1.33:5000 is already pi-02`），
-  免得同一台 Pi 在清單和 Monitoring 出現兩次、監控資料也被拆開。要換名字就直接改那一台
-- **立即回傳**，`status` 為 `checking`，連線檢測在背景進行
-
-### `PUT /api/pi/<id>`
-
-部署工具（Ansible）用：裝置不存在就建立（回 `201`），存在就更新（回 `200`）。可以重複執行。
-
-```json
-{ "host": "192.168.1.100", "port": 5000, "name": "pi-01" }
-```
-
-- 只會改 body 裡有的欄位：網頁上設的 `alternative_name`、Beszel 綁定都會保留
-- 驗證規則同 `POST /api/pi`；回應含 `created`（`true` = 這次新建的）
-- **inventory 為準，IP 跟著 inventory 走**：這台裝置的 host 直接換成新的；同 `host:port` 上別的裝置會自動處理掉：
-  - 不在 `mcc/fleet.json`（固定 7 台）裡的（通常是之前手動 + Add 的同一台 Pi）→ **刪除**；
-    這台沒有可用的 Beszel 綁定（沒綁或綁的不是 up）時接手它的綁定，沒設停車位置時接手它的停車位置；
-    原本那個沒在用的 Beszel 系統是 down 的話順便刪掉
-  - 在 fleet 裡的（之前用這個 IP 的另一台 Pi，例如 DHCP 把 IP 換來換去）→ 清掉 IP 變 **No IP yet**，等它自己部署時再填回
-  - 正在跑指令的那台不動；fleet.json 讀不到時只清 IP、不刪
-  - 回應的 `removed` / `cleared` 列出處理了哪幾台（Ansible 的 Report 也會印出 `replaced …` / `took the IP of …`）
-- 回應的 `same_address_as` 只剩上面「正在跑指令」的情況才會有；`GET /api/pis` 會在雙方加上 `same_address_as`，
-  裝置清單顯示紅字 **⚠ Same Pi as …**（舊版留下的重複項目也會這樣顯示，重新部署那台 Pi 就會自動清掉）
+> 新增 / 移除 / 改名 / 改 IP **沒有 API**（舊版的 `POST /api/pi`、`PUT /api/pi/<id>`、`DELETE /api/pi/<id>` 已移除）：
+> 裝置清單只有 inventory.yml 一份，改那個檔案就好。
 
 ### `GET /api/pi/<id>/commands`
 
@@ -795,13 +747,6 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 - `plans[].problem`：搆不到時寫原因（`"Speaker 1 reaches 118 … 218 cm, not 100 cm"`），否則 `null`
 - `common_reach_cm`：8 顆都搆得到的高度範圍；沒有共同範圍時為 `null`
 - `saved`：實際存起來的設定（沒改過的欄位不在裡面）
-
-### `DELETE /api/pi/<id>`
-
-移除裝置。該台正在跑指令時回 `409`。
-
-- `?beszel=1`：同時刪除綁定的 Beszel 系統（含歷史資料）。**先刪 Beszel**，失敗就回 `502` 且不刪裝置，
-  可以重試或不勾選再刪一次。回應的 `beszel_deleted` 表示 Beszel 那邊有沒有刪掉
 
 ### `POST /api/pi/<id>/beszel`
 
@@ -1032,12 +977,11 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 狀態碼 | 意義 |
 |---|---|
 | `200` | 成功 |
-| `201` | `PUT /api/pi/<id>` 新建了裝置 |
-| `400` | 請求有問題：body 不是 JSON 物件、欄位缺失或格式錯、裝置 ID 重複（錯誤訊息會說是哪一種） |
+| `400` | 請求有問題：body 不是 JSON 物件、欄位缺失或格式錯（錯誤訊息會說是哪一種） |
 | `401` | 有設 `API_TOKEN`，但請求沒帶或帶錯 `Authorization: Bearer <API_TOKEN>` |
-| `404` | 找不到該裝置；`/api/` 底下不存在的路徑也一律回 JSON |
+| `404` | 該裝置不在 inventory.yml；`/api/` 底下不存在的路徑也一律回 JSON |
 | `409` | 該裝置正在跑另一個指令（從這裡或從 Pi 本機送的） |
-| `500` | 伺服器內部錯誤，或裝置清單存檔失敗（細節在伺服器 log） |
+| `500` | 伺服器內部錯誤，或 `data/device_settings.json` 存檔失敗（細節在伺服器 log） |
 | `502` | 連不到 Pi、Pi 回報錯誤（含 Arduino 斷線），或連不到 Beszel |
 | `504` | 連線 Pi 逾時 |
 
@@ -1049,9 +993,10 @@ Pi 有回應，就不該被標成離線。
 ## 用 Ansible 部署多台 Pi
 
 `deploy/ansible/` 對 inventory 裡的每台 Pi：裝 Docker → 取得程式碼或拉 image → 自動找 Arduino 的序列埠 →
-產生 `.env`（含健康監控設定，從這裡的 `/api/beszel/agent-env` 取得）→ 啟動 → 等健康檢查 →
-`PUT /api/pi/<id>` 註冊到這裡。可以重複執行，沒有變更時不會動到任何東西。
-還沒填 `ansible_host` 的 Pi 在網頁上顯示 **No IP yet**；inventory 的 `alias` / `cart` 要跟 `mcc/fleet.json` 一樣。
+產生 `.env`（含健康監控設定，從這裡的 `/api/beszel/agent-env` 取得）→ 啟動 → 等健康檢查 → 問這裡看不看得到它。
+可以重複執行，沒有變更時不會動到任何東西。**不用註冊**：控制中心讀的就是同一份 `inventory.yml`；
+部署前會先確認控制中心讀到的 IP / port 跟你的 inventory 一樣，不一樣（例如 `pc_urls` 找到的是另一台電腦的控制中心）就停下來說明。
+還沒填 `ansible_host` 的 Pi 在網頁上顯示 **No IP yet**。
 
 ```bash
 cd deploy/ansible
@@ -1083,8 +1028,7 @@ python -m pytest
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、`ERR`、超出行程、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、先歸位、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
-| `test_fleet.py` | `fleet.json` 是那 7 台、跟 Ansible inventory 一致、壞的 fleet.json（id / 名稱長度 / 車種 / 重複）、補進裝置清單時保留手動設定、沒變就不寫檔、No IP yet 不會去連（Test、指令表、setup 都直接拒絕） |
-| `test_inventory.py` | 以 inventory 為準：Ansible 註冊（PUT）時 IP 跟著換、同 IP 的手動重複項目被刪並交接 Beszel 綁定 / 停車位置、fleet 裡另一台被清成 No IP yet、跑指令中的不動；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動 |
+| `test_inventory.py` | 裝置清單 = inventory.yml：讀名稱 / 車種 / IP / port（含 group_vars、`register_host`、Jinja 忽略）、改檔不用重啟、寫錯會列出但不藏起那台、壞檔保留上一份；網頁設定分開存、跟著 ID 走、從舊 `pi_config.json` 只接手設定；No IP yet 不會去連；兩台同 IP 會標出；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動 |
 | `test_speakers.py` | 喇叭編號、130 cm 時 8 顆各送什麼、四捨五入、升降範圍兩端與 ±1（118 / 218、46 / 146 cm）、量過的偏移與對調左右欄、設定驗證、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
 
 Pi 端的序列埠協定測試在 Pi 專案裡。

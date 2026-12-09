@@ -5,13 +5,15 @@ Beszel = hub (PocketBase web app, runs next to this service in docker-compose) +
 one agent per Pi. The agent connects *out* to the hub over WebSocket, so the hub
 never needs to reach the Pis.
 
-pi_config.json is the master device list. Each device can be linked to one Beszel
-"system" (devices.py: beszel_system_id). BeszelSync keeps the two in step:
+The Pis come from deploy/ansible/inventory.yml. Each can be linked to one Beszel "system"
+(devices.py: beszel_system_id, kept in data/device_settings.json). BeszelSync keeps the two in step:
 
   * linking   first match by name, then remembered by system id, so renaming on
               either side never breaks the link
   * names     renamed here -> Beszel system renamed; renamed in Beszel ->
               alternative_name updated. If both changed, this side wins.
+  * re-deploy a Pi's agent that registers again (named after the inventory name) takes over
+              the link; the old record is deleted only if it is down and unused (_new_agent).
   * deletes   system deleted in Beszel -> link cleared here; device deleted here ->
               optionally deleted in Beszel too (app.py)
   * unlinked  systems that belong to no device are listed so the UI can offer

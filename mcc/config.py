@@ -6,10 +6,16 @@ from dataclasses import dataclass
 
 @dataclass
 class Settings:
-    # The whole data/ directory is mounted in Docker, not the single file: bind-mounting a
+    # The Pis: deploy/ansible/inventory.yml, the same file Ansible deploys from (mcc/inventory.py).
+    # Docker mounts deploy/ansible read-only, so edits show up without rebuilding.
+    inventory_file: str
+    # What the web page sets per Pi (display name, parking, Beszel link): data/device_settings.json.
+    # The whole data/ directory is mounted in Docker, not single files: bind-mounting a
     # file that doesn't exist yet makes Docker create a *directory* with that name.
-    config_file: str
-    # Alert rules sit next to the device list (same data/ directory, same Docker mount).
+    settings_file: str
+    # The old device list (data/pi_config.json): its web-page settings are taken over once.
+    legacy_config_file: str
+    # Alert rules (same data/ directory, same Docker mount).
     alerts_file: str
     # The 3D room / setups: data/room.json (optional local axis table, overrides the bundled
     # mcc/room.json), data/room_state.json (homed axes, positions), data/setups/ (saved setups).
@@ -39,10 +45,12 @@ class Settings:
 
 
 def load_settings():
-    config_file = os.getenv('CONFIG_FILE', os.path.join('data', 'pi_config.json'))
-    data_dir = os.path.dirname(config_file) or '.'
+    # DATA_DIR; an old .env may still say CONFIG_FILE=/app/data/pi_config.json: same directory.
+    data_dir = os.getenv('DATA_DIR') or os.path.dirname(os.getenv('CONFIG_FILE', '')) or 'data'
     return Settings(
-        config_file=config_file,
+        inventory_file=os.getenv('INVENTORY_FILE', os.path.join('deploy', 'ansible', 'inventory.yml')),
+        settings_file=os.path.join(data_dir, 'device_settings.json'),
+        legacy_config_file=os.path.join(data_dir, 'pi_config.json'),
         alerts_file=os.getenv('ALERTS_FILE', os.path.join(data_dir, 'alerts.json')),
         room_file=os.getenv('ROOM_FILE', os.path.join(data_dir, 'room.json')),
         room_state_file=os.path.join(data_dir, 'room_state.json'),

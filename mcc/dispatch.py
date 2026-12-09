@@ -53,7 +53,7 @@ def run(device_id, command, timeout, wait_busy=0.0):
     monitor = services.monitor
     device = services.store.get(device_id)
     if device is None:
-        raise CommandError(f'{device_id} is not in the device list', 404)
+        raise CommandError(f'{device_id} is not in inventory.yml', 404)
 
     # One command per device: the Arduino handles one blocking command at a time. The Pi
     # refuses a second one too (409), but checking here first saves the round trip.
