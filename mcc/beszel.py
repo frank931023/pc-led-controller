@@ -340,16 +340,6 @@ class BeszelSync:
         log.info('%s: deleted old Beszel system "%s" (%s), it was down', device_id, system.get('name'), system['id'])
         return True
 
-    def retire(self, system_id, device_id):
-        """_retire for a system from the last sync (used when a device hands its link over)."""
-        with self._lock:
-            system = self._systems.get(system_id)
-        if system is None or not self._retire(system, device_id, self._store.all()):
-            return False
-        with self._lock:
-            self._systems.pop(system_id, None)
-        return True
-
     def _sync_name(self, device_id, d, system):
         label = display_name(d)
         remote = system.get('name') or ''

@@ -26,18 +26,15 @@ def list_pis():
               inventory=services.store.inventory.state())
 
 
-def same_address(devices, host=None, port=None):
+def same_address(devices):
     """
     {device id: [other ids at the same host:port]}: two Pis in the inventory with one address,
-    so one of them is wrong (also listed in the inventory problems). With host / port: just the
-    ids at that address.
+    so one of them is wrong (also listed in the inventory problems).
     """
     by_address = {}
     for device_id, d in devices.items():
         if d.get('host'):
             by_address.setdefault((d['host'].lower(), d['port']), []).append(device_id)
-    if host is not None:
-        return by_address.get((host.lower(), port), [])
     return {i: [o for o in ids if o != i] for ids in by_address.values() if len(ids) > 1 for i in ids}
 
 
