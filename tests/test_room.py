@@ -194,7 +194,7 @@ def test_manual_home_counts(rig):
 
 def test_exceeded_travel_fails_the_job_and_skips_the_rest(rig):
     home_all(rig)
-    rig.extra['SYMA,500'] = ['Max Travel = -1', 'Exceeded Max travel.']
+    rig.failing['SYMA,500'] = ['Max Travel = -1', 'Exceeded Max travel.']
     job = finished(rig, apply(rig, {'a.lift': 1.0, 'b.z': 1.0}).get_json()['job']['id'])
     assert job['state'] == 'error'
     assert 'calibrated travel' in job['error']
@@ -203,10 +203,11 @@ def test_exceeded_travel_fails_the_job_and_skips_the_rest(rig):
 
 
 def test_firmware_failure_detection():
-    assert firmware_failure('SXMA,5', {'arduino_result': 'ERR'})
-    assert firmware_failure('SXH', {'arduino_result': 'DONE',
-                                    'arduino_response': ['ERROR: limit switch timeout on pin 5', 'DONE']})
-    assert firmware_failure('SXMA,5', {'arduino_result': 'DONE', 'arduino_response': ['DONE']}) is None
+    assert firmware_failure('SXMA,5', {'arduino_result': 'ERROR', 'arduino_response': ['ERROR']})
+    assert 'limit switch' in firmware_failure('SXH', {'arduino_result': 'ERROR',
+                                                     'arduino_response': ['limit switch timeout on pin 5', 'ERROR']})
+    assert firmware_failure('SXMA,5', {'arduino_result': 'OK', 'arduino_response': ['OK']}) is None
+    assert firmware_failure('SXMA,5', {})               # no result line at all is not a success
 
 
 # ----- refusing before anything moves -----

@@ -45,7 +45,7 @@ def resolve_timeout(device_id, raw):
 
 def run(device_id, command, timeout, wait_busy=0.0):
     """
-    Send one command and wait for the Pi's answer (DONE / ERR from the firmware).
+    Send one command and wait for the Pi's answer (OK / ERROR from the firmware).
 
     wait_busy: seconds to keep waiting for the device when another command of ours is
     still running on it, instead of failing right away. Raises CommandError.

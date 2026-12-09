@@ -58,10 +58,9 @@ async function refresh() {
   renderPark();
   renderSpeakers();
   renderBusy();
+  loadLog(state.selected);
   if (!state.catalogs[state.selected] && !['offline', 'no-ip'].includes(statusOf(state.selected))) loadCatalog(state.selected);
 }
-
-/** Run one command on one device. Resolves true only if it really did what was asked. */
 
 // ===== Events (one delegated handler; no inline onclick strings) =====
 
@@ -203,4 +202,7 @@ setView(HASH_VIEWS[location.hash] || (linkedDevice ? 'devices' : savedView));
 refresh();
 if (location.hash === '#monitoring') openMonitoring();   // shareable link to the setup steps
 setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
-setInterval(tickElapsed, 1000);
+setInterval(() => {
+  tickElapsed();
+  if (!document.hidden && busyCmd(state.selected)) loadLog(state.selected);   // answer lines as they come
+}, 1000);

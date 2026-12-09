@@ -25,7 +25,7 @@ const PREVIEW_CHANNELS = {
 };
 const PREVIEW_FIXED = { SXML: 'SX', SXMR: 'SX', RT: 'R', RB: 'R' };
 
-const preview = { catalogs: null, devices: null, homed: {} };
+const preview = { catalogs: null, devices: null, homed: {}, logs: {} };
 
 function previewHomeNeeded(cmd) {
   const m = /^(S[XYZ])MA,-?\d+$/.exec(cmd);
@@ -69,6 +69,7 @@ async function previewSetup() {
       health: { status: 'up', cpu: 3, mem: 12, disk: 40, temp: 45, load: 0.26, uptime: 3 * 3600 + 59 * 60 },
     };
     preview.homed[id] = new Set();
+    preview.logs[id] = [];
   }
 }
 
@@ -131,16 +132,21 @@ api = async function previewApi(method, path, body) {
       .map((c) => ({ ...c, axis: PREVIEW_CHANNELS[c.channel][0], home_command: PREVIEW_CHANNELS[c.channel][1] }));
     return reply({ pi_id: id, unhomed });
   }
+  if (method === 'GET' && what === 'log') return reply({ pi_id: id, log: preview.logs[id], running: null, now: Date.now() / 1000 });
   if (method === 'POST' && what === 'test') {
     return reply({ pi_id: id, pi_status: 'online', message: 'Connection successful (preview)' });
   }
   if (method === 'POST' && what === 'command') {
     const cmd = String(body.command || '');
+    const entry = { id: preview.logs[id].length + 1, command: cmd, at: Date.now() / 1000, lines: [],
+      result: null, error: null, seconds: 0, running: true };
+    preview.logs[id].unshift(entry);
     await previewWait(/H$|C$|MA,|MR,|^ESP,|^RM,|^TO,|^SXM[LR]$|^R[TB]$|^TF$/.test(cmd) ? 1200 : 300);
     const home = /^(S[XYZ]|R|T)[HC]$/.exec(cmd);
     if (home) preview.homed[id].add(home[1]);
-    return reply({ pi_id: id, command: cmd, pi_response: {
-      arduino_result: 'DONE', arduino_response: [`Preview: ${cmd} was not sent to any Pi`, 'DONE'] } });
+    Object.assign(entry, { lines: [`Preview: ${cmd} was not sent to any Pi`, 'OK'], result: 'OK',
+      running: false, seconds: Date.now() / 1000 - entry.at });
+    return reply({ pi_id: id, command: cmd, pi_response: { arduino_result: 'OK', arduino_response: entry.lines } });
   }
   if (method === 'PATCH' && !what) {
     for (const key of ['alternative_name', 'park', 'speakers']) if (key in body) device[key] = body[key];

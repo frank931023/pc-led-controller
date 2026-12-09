@@ -87,7 +87,7 @@ static/style.css        樣式（沿用 ACQUA-Automation 的設計：主色 #009
 static/motion.js        工作視窗（每一頁都有）：setup 進度、可縮小；模擬設定
 static/js/              前端，依功能分檔、照順序載入、不需要 build
   core.js                 設定、共用狀態、api()、API token、通知、確認視窗
-  devices.js              Devices 頁：裝置清單、控制面板、指令紀錄、新增 / 改名 / 移除
+  devices.js              Devices 頁：裝置清單、控制面板、指令紀錄（讀 Pi 的 /api/log）、改名
   health.js               裝置面板的 Health 區塊、綁定 agent、agent 設定說明
   charts.js               健康歷史圖表
   monitoring.js           Monitoring 頁、容器清單、告警規則
@@ -165,7 +165,7 @@ python app.py
 │  │             │ [X Axis] [Y Axis] [Z Axis] [Rotation] [Cart]   │
 │  │             │ （按鈕依那台的車種，見下方 Controls）            │
 │  │ Home all    │ Custom command ................... [Send]      │
-│● │ Test all    │ 指令紀錄（最近 30 筆，最新在上）                │
+│● │ Test all    │ 指令紀錄（那台 Pi 最近 50 筆，最新在上）        │
 └──┴─────────────┴───────────────────────────────────────────────┘
 ```
 
@@ -181,7 +181,7 @@ python app.py
 | Speakers | 只有 Camera lift cart：1–8 號喇叭各一顆按鈕，按下就把那顆移到中間、指定高度，見[喇叭 1–8](#喇叭-18camera-lift-cart) |
 | Controls | 依那台的車種（inventory 的 `cart`）：滑軌 Calibrate／Home／Position、**Move to**（`SXMA,<mm>`）與 **Move by**（`SXMR,<mm>`）、Rotation（`RM`）、Camera lift 的升降（`ESP`，82–182 cm）與左右攝影機（`SXML` / `SXMR`）、Dixie 的上下（`RT` / `RB`）、Table 的打開／收起（`TO`，725–775 mm／`TF`）。輸入欄按 Enter 即送出，超出韌體範圍的值不會送出。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致。**還沒 Home 的軸**按絕對移動（Move to / Rotate to / Open to、`SXML` / `SXMR`、`RT` / `RB`、喇叭 1–8）會先跳 **Axis not homed** 警告，按 **Send anyway** 才送，見[歸位與停車位置](#歸位與停車位置) |
 | Custom command | 按鈕清單以外的韌體指令（例如除錯用），Enter 即送出；逾時用那台 Pi 的 `COMMAND_TIMEOUT` |
-| 指令紀錄 | 每台各自保留最近 30 筆；執行中顯示經過秒數；結果為 **Done** / **Out of range**（超出行程、沒有實際移動）/ **Unknown command**（韌體回 ERR）/ 錯誤原因 |
+| 指令紀錄 | 讀那台 Pi 自己的紀錄（Pi 的 `GET /api/log`，最近 50 筆）：**不論從哪裡送的**（這頁、別的電腦、Pi 本機網頁、ACQUA）都看得到，重新整理也還在（Pi 容器重啟才清空）。每筆列出 Arduino 回的每一行（最多 20 行，多的顯示 `… N more lines`）；執行中每秒更新，邊跑邊看到已收到的行。結果為 **Done**（`OK`）/ **Out of range**（`Range must be between …` 或 `Exceeded Max travel`，沒有實際移動）/ **Not calibrated**（`Max Travel = -1`）/ **Error**（其他 `ERROR`，原因在上面幾行）/ 連線錯誤原因。Pi 還是舊版（沒有 `/api/log`）時改顯示這個分頁送過的指令，並提示要重新部署 |
 
 **預覽頁 `http://<PC IP>:5001/preview`**：同一個 Devices 頁，但裝置是假的——每種車一台，再加一台
 **Test cart (every button)** 放了所有車的所有按鈕。按鈕都按得下去、指令紀錄會出現，但**什麼都不會送到 Pi**
@@ -280,7 +280,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
    **setup 裡有未歸位的軸就整個拒絕**（`409`，`problems` 寫 `Not homed: micRig1.x (pi-02 SXH)`），一根軸都不動，
    要先在 Devices 頁按 Home（或 Home all devices）。執行中途 Arduino 重開，那一步算失敗、後面的軸跳過，
    不會自己歸位重送
-4. **失敗判斷**：韌體回 `ERR`、`Exceeded Max travel`（沒校正或超出校正行程；錯誤訊息會附上韌體回報的 `Max Travel`）、`ERROR: ...`，都算失敗並停止後面的軸
+4. **失敗判斷**：韌體回 `ERROR` 就算失敗並停止後面的軸。錯誤訊息用 `ERROR` 前面那一行（例如 `Range must be between 82cm to 182cm`）；`Exceeded Max travel`（沒校正或超出校正行程）會附上韌體回報的 `Max Travel`
 
 手動按 Home / Calibrate（Devices 頁、Home & park、Home all）就是歸位；Camera lift 的升降（`ESP`）沒有歸位，隨時可以動。
 
@@ -659,6 +659,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | `GET` | `/api/pi/<id>/containers` | 那台 Pi 上的 Docker 容器與資源用量 |
 | `GET`/`POST` | `/api/pi/<id>/test` | 測試連線（請 Arduino 回應一次） |
 | `POST` | `/api/pi/<id>/command` | 送韌體指令 |
+| `GET` | `/api/pi/<id>/log` | 那台 Pi 最近 50 個指令與 Arduino 的回應（不論誰送的） |
 | `GET` | `/api/beszel` | 健康監控狀態 + 未綁定的 agent |
 | `GET` | `/api/beszel/agent-env` | 產生 Pi `.env` 的 agent 設定 |
 | `GET` | `/api/alerts` | 告警規則、觸發中的告警、最近的觸發 / 解除紀錄 |
@@ -793,15 +794,30 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 {
   "status": "success", "pi_id": "pi-01", "command": "SXMA,500",
   "pi_response": {
-    "arduino_result": "DONE",
-    "arduino_response": ["Calling move x", "Max Travel = 1000", "moving toward: 500", "DONE"]
+    "arduino_result": "OK",
+    "arduino_response": ["Calling move x", "Max Travel = 1000", "moving toward: 500", "OK"]
   }
 }
 ```
 
-- `arduino_result`：`"DONE"`，或 `"ERR"`（韌體看不懂這個指令，但連線本身正常）
-- ⚠ **超出行程時韌體仍以 `DONE` 收尾**，只是中間多一行 `Exceeded Max travel.`。要知道有沒有真的移動，
-  必須掃描 `arduino_response`（網頁已經幫忙判斷並標成 **Out of range**）
+- `arduino_result`：`"OK"`，或 `"ERROR"`（韌體拒絕或做不了，原因在 `arduino_response`，例如
+  `["Range must be between 82cm to 182cm", "ERROR"]`、超出行程的 `Exceeded Max travel.`；
+  連線本身正常，所以還是 200）。網頁把超出範圍標成 **Out of range**
+
+### `GET /api/pi/<id>/log`
+
+轉發那台 Pi 的 `GET /api/log`：最近 50 個指令（最新在上，不論誰送的），Devices 頁的指令紀錄就是它。
+
+```json
+{ "status": "success", "pi_id": "pi-01", "now": 1765260000.5, "running": null,
+  "log": [ { "id": 7, "command": "ESP,200", "at": 1765259990.0, "running": false, "seconds": 0.1,
+             "lines": ["Range must be between 82cm to 182cm", "ERROR"], "result": "ERROR", "error": null } ] }
+```
+
+- `at`、`now` 都是 **Pi 的時鐘**：用 `now - at` 算多久以前，PC 跟 Pi 時鐘不同步也不影響
+- 正在跑的指令 `running: true`、`seconds` 是目前經過的秒數、`lines` 是到目前為止收到的行
+- `result` 是 `"OK"` / `"ERROR"`，沒收到收尾（逾時、斷線）時是 `null`、原因在 `error`
+- Pi 還是舊版、沒有這個端點：`404`，多一個 `"outdated": true`（重新部署那台 Pi 即可）
 
 ### `GET /api/beszel`
 
@@ -905,8 +921,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 ```
 
 - `state`：`running` → `done` / `error` / `aborted`（不會出現 `queued`，收到就開始）
-- `done` 的條件：每個指令都回 `DONE`，**而且**沒有 `Exceeded Max travel.` / `ERROR:`。
-  超出行程算 `error`，例如 `"pi-05 HATS — MRP height: SZMA,450: beyond the calibrated travel (...)"`
+- `done` 的條件：每個指令都回 `OK`。韌體回 `ERROR`（超出範圍、超出行程）就是 `error`，例如 `"pi-05 HATS — MRP height: SZMA,450: beyond the calibrated travel (...)"`
 - `positions` 只在結束時給：每根要求的軸最後在哪（韌體數值）；失敗那一軸位置未知就不列
 - `progress`、`eta_seconds`、`simulated` 是額外資訊，ACQUA 不需要讀
 - 找不到 job（控制中心重啟過）回 `404`
@@ -1020,12 +1035,12 @@ python -m pytest
 
 | 檔案 | 內容 |
 |---|---|
-| `test_pc.py` | 裝置清單 upsert、逾時決定方式、Pi 的 busy / 409 對應、指令表轉發、健康歷史、容器、停車位置、告警、API token |
+| `test_pc.py` | 裝置清單、逾時決定方式、Pi 的 busy / 409 對應、指令表與指令紀錄（`/log`，含舊版 Pi 的 404）轉發、健康歷史、容器、停車位置、告警、API token |
 | `test_room.py` | 軸對應表驗證（含未接線 / 未確認的軸）、移動順序、未歸位就拒絕（不會自動歸位）、Arduino 重開後要重新手動歸位、移動中 / 兩軸之間 Arduino 重開、失敗與停止、送出前的檢查、setup 存取、overlays |
 | `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（Calibrate 算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致） |
 | `test_live.py` | 今天接好的軸：升降、天車未歸位被拒絕 / 手動 Home 後才動、各種失敗訊息、停止、reverse、確認視窗的指令 = 實際送出的指令（在 node 跑 live.js） |
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
-| `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、`ERR`、超出行程、Pi 中途斷線 |
+| `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、先歸位、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
 | `test_inventory.py` | 裝置清單 = inventory.yml：讀名稱 / 車種 / IP / port（含 group_vars、`register_host`、Jinja 忽略）、改檔不用重啟、寫錯會列出但不藏起那台、壞檔保留上一份；網頁設定分開存、跟著 ID 走、從舊 `pi_config.json` 只接手設定；No IP yet 不會去連；兩台同 IP 會標出；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動 |
@@ -1058,11 +1073,11 @@ curl http://localhost:5000/api/ping
 
 ### 顯示 🟢 Online，但車沒有動
 
-綠燈代表指令有送到 Arduino 並收到 `DONE`／`ERR`，問題多半在韌體狀態或設定：
+綠燈代表指令有送到 Arduino 並收到 `OK`／`ERROR`，問題多半在韌體狀態或設定（指令紀錄裡看得到 Arduino 回的每一行）：
 
-1. 紀錄顯示 **Unknown command**（韌體回 `ERR`）：那台 Pi 的車種設錯了，按鈕跟韌體對不起來。
+1. 紀錄顯示 **Error**，Arduino 的回應說看不懂指令：那台 Pi 的車種設錯了，按鈕跟韌體對不起來。
    檢查 inventory 的 `cart`（標題下小字、Pi 本機網頁的 Cart 欄位），改好重跑 Ansible
-2. 紀錄顯示 **Out of range**（`Exceeded Max travel.`）：那一軸還沒校正，或目標超出校正行程。這是正常行為
+2. 紀錄顯示 **Out of range**（`Exceeded Max travel.`、`Range must be between …`）：目標超出校正行程或韌體範圍；**Not calibrated**：那一軸還沒校正。這是正常行為
 3. Arduino 重開機（Pi 重開、重新部署、USB 拔插）之後，滑軌 / 旋轉 / 桌面要先 **Home** 才能用絕對位置移動；
    什麼都不會自動歸位：Devices 頁會先跳 **Axis not homed** 提醒，Live / ACQUA 會拒絕，都要自己按 Home
 4. Camera lift 的升降只收 82 ~ 182 cm、桌面只收 725 ~ 775 mm，超出的值網頁不會送出
@@ -1157,7 +1172,7 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 - **指令表由 Pi 提供**：按鈕、逾時、Home all 順序來自每台 Pi 的 `/api/commands`，PC 與 Pi 本機網頁不再各自
   維護一份；不同 Pi 燒了不同韌體也能各自顯示正確的按鈕。
 - **指令限制單行**：Pi 會在指令後面補換行字元、原樣寫進 Serial。指令裡夾著換行的話會一次送出兩個指令，
-  Pi 卻只等一個 `DONE`，之後的回應就全部錯位。
+  Pi 卻只等一個 `OK` / `ERROR`，之後的回應就全部錯位。
 - **`timeout + 5` 秒緩衝**：PC 等 Pi 的時間比轉發給 Pi 的 `timeout` 多 5 秒，讓 Pi 有機會先回報明確的錯誤
   （`TIMEOUT_NO_TERMINAL` 等），而不是 PC 先斷線，變成看不出原因的連線失敗。
 - **設定檔原子寫入**：先寫暫存檔再 `os.replace()`，全程持鎖；先寫檔成功才更新記憶體，存檔失敗時 API 回 500，
@@ -1188,7 +1203,7 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 
 - **必須是單一程序**：狀態快取和指令鎖都在記憶體裡。Docker 裡用 gunicorn **1 個 worker** + 16 threads；
   不要調高 worker 數，多個 worker 會各自上鎖、各自輪詢。
-- **指令紀錄只存在瀏覽器分頁的記憶體裡**：重新整理就會清空。告警的觸發 / 解除紀錄只存在伺服器記憶體，重啟會清空。
+- **指令紀錄存在每台 Pi 的記憶體裡**（最近 50 筆）：Pi 容器重啟就清空。告警的觸發 / 解除紀錄只存在伺服器記憶體，重啟會清空。
 - **Home all / Home & park 由瀏覽器依序送出**：執行途中關掉或重新整理頁面，剩下的步驟就不會送。
 - **`API_TOKEN` 只是共用密碼**：沒有使用者帳號，也沒有 HTTPS；讀取類的 API（狀態、健康資料）不需要 token。
   請只在受信任的區網使用。Pi 的 API 本身沒有驗證。

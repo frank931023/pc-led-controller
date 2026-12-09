@@ -234,6 +234,7 @@ label.check[hidden] { display:none; }   /* display:flex above would otherwise be
 .hist pre { margin:4px 0 0; font:11px/1.5 Consolas,"Cascadia Mono",monospace;
             color:var(--muted); white-space:pre-wrap; word-break:break-all; }
 .hist .empty { padding:18px; }
+.hist .note { padding:6px 12px; font-size:11px; color:var(--warn); border-bottom:1px solid var(--line); }
 .res { font-size:11px; font-weight:600; }
 .res.ok { color:var(--ok); } .res.warn { color:var(--warn); }
 .res.fail { color:var(--fail); } .res.idle { color:var(--faint); font-weight:400; }

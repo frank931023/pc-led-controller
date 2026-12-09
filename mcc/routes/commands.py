@@ -1,4 +1,6 @@
-"""Talking to one Pi: connection test, its command catalog, sending a command."""
+"""Talking to one Pi: connection test, its command catalog and log, sending a command."""
+
+import time
 
 from flask import Blueprint, request
 
@@ -47,6 +49,27 @@ def command_catalog(pi_id):
     return ok(pi_id=pi_id, **{k: catalog.get(k) for k in ('cart', 'cart_label', 'groups', 'home_sequence', 'default_timeout')})
 
 
+@bp.get('/api/pi/<pi_id>/log')
+def command_log(pi_id):
+    """
+    The Pi's own log of its last commands with the Arduino's answers (the Devices page's command
+    list): every command it ran, sent from here, a Live / ACQUA job, the Pi's page or anywhere else,
+    including the one running now with the lines so far.
+    """
+    device = services.store.get(pi_id)
+    if device is None:
+        return fail('Pi not found', 404)
+    try:
+        body = pi_client.command_log(device)
+    except pi_client.PiError as e:
+        if e.pi_http == 404:
+            return fail('This Pi runs an older version without a command log: '
+                        'redeploy it (ansible-playbook site.yml)', 404, outdated=True)
+        return fail(str(e), e.http_status)
+    return ok(pi_id=pi_id, log=body.get('log') or [], running=body.get('running'),
+              now=body.get('now') or time.time())
+
+
 @bp.get('/api/pi/<pi_id>/home-check')
 def home_check(pi_id):
     """
@@ -88,7 +111,7 @@ def send_command(pi_id):
         return fail('Missing command', 400)
     if len(cmd) > MAX_COMMAND or any(c in cmd for c in '\r\n'):
         # ⚠ The Pi appends "\n" and writes the string as-is: an embedded newline would
-        # send two commands while the Pi waits for only one DONE, desyncing the link.
+        # send two commands while the Pi waits for only one OK, desyncing the link.
         return fail(f'Command must be one line, at most {MAX_COMMAND} characters', 400)
 
     timeout, error = resolve_timeout(pi_id, data.get('timeout'))

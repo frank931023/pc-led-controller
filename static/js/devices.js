@@ -162,6 +162,7 @@ function renderDetail() {
   renderPark();
   renderSpeakers();
   renderHistory();
+  loadLog(id);
   loadCatalog(id);      // marks the device as loading before the first paint
   renderControls();
 }
@@ -182,22 +183,32 @@ function updateHeader() {
 function renderHistory() {
   const el = $('#hist');
   if (!el) return;
-  const items = state.history[state.selected] || [];
+  const log = state.logs[state.selected];
+  const note = log && log.note ? `<div class="note">${esc(log.note)}</div>` : '';
+  const items = historyItems(state.selected);
   if (!items.length) {
-    el.innerHTML = '<div class="empty">No commands sent yet</div>';
+    el.innerHTML = `${note}<div class="empty">No commands yet</div>`;
     return;
   }
-  el.innerHTML = items.map((h, i) => {
+  el.innerHTML = note + items.map((h) => {
     const result = h.pending
-      ? `<span class="spin"></span><span class="res idle" data-elapsed="${h.at.getTime()}">Running…</span>`
+      ? `<span class="spin"></span><span class="res idle" data-elapsed="${h.startedAt}">Running…</span>`
       : `<span class="res ${h.cls}">${esc(h.text)}</span>`;
     return `
       <div class="it">
         <div class="lh"><code>${esc(h.cmd)}</code><span class="sp"></span>${result}<time>${clock(h.at)}</time></div>
-        ${h.lines && h.lines.length && i < 5 ? `<pre>${esc(h.lines.join('\n'))}</pre>` : ''}
+        ${linesHtml(h.lines)}
       </div>`;
   }).join('');
   tickElapsed();
+}
+
+/** The Arduino's answer, at most LOG_LINES_SHOWN lines (a long dump stays one scroll away). */
+function linesHtml(lines) {
+  if (!lines || !lines.length) return '';
+  const more = lines.length - LOG_LINES_SHOWN;
+  const shown = more > 0 ? lines.slice(0, LOG_LINES_SHOWN) : lines;
+  return `<pre>${esc(shown.join('\n'))}${more > 0 ? `\n… ${more} more lines` : ''}</pre>`;
 }
 
 /** Disable this device's command buttons while it is busy; highlight the running one. */
@@ -227,14 +238,59 @@ function setServerUp(up) {
   toast(up ? 'Connection to the control server restored' : 'Lost connection to the control server', up ? 'info' : 'error');
 }
 
-// ===== History =====
+// ===== Command list =====
+// The Pi keeps its own log of its last commands (GET /api/pi/<id>/log): every command it ran,
+// sent from here, a Live / ACQUA job, the Pi's own page or another tab, with the Arduino's
+// answer (the lines so far while one runs). That is what the list shows. This page's own list
+// is the fallback, for a Pi that cannot be asked right now or runs an older version.
+
+const NO_ANSWER = {
+  TIMEOUT_NO_TERMINAL: 'No answer (timed out)',
+  DESYNC_RECOVERY_TIMEOUT: 'Still waiting for the previous answer',
+  SERIAL_DISCONNECTED: 'Arduino not connected',
+};
+
+async function loadLog(id) {
+  if (!id || state.logLoading[id] || ['offline', 'no-ip'].includes(statusOf(id))) return;
+  state.logLoading[id] = true;
+  const res = await api('GET', `/api/pi/${encodeURIComponent(id)}/log`, null, 8000);
+  state.logLoading[id] = false;
+  const before = state.logs[id];
+  if (res.ok) {
+    // The Pi's clock may differ from this computer's: place entries by their age instead.
+    const offset = Date.now() - res.data.now * 1000;
+    state.logs[id] = { entries: res.data.log.map((e) => logItem(e, offset)), note: null };
+  } else {
+    const keep = !res.data.outdated && before ? before.entries : null;
+    state.logs[id] = { entries: keep, note: keep
+      ? `Not updated: ${res.error}`
+      : `${res.error}. Showing only the commands sent from this page.` };
+  }
+  if (id === state.selected) renderHistory();
+}
+
+function logItem(e, offset) {
+  const at = new Date(e.at * 1000 + offset);
+  if (e.running) return { cmd: e.command, at, lines: e.lines, pending: true, startedAt: at.getTime() };
+  const r = e.result ? resultLabel(e.result, e.lines) : { text: NO_ANSWER[e.error] || e.error || 'No answer', cls: 'fail' };
+  return { cmd: e.command, at, lines: e.lines, ...r };
+}
+
+/** What the list shows: the Pi's log, plus a command sent from here a moment ago that is not in it yet. */
+function historyItems(id) {
+  const log = state.logs[id];
+  const local = state.history[id] || [];
+  if (!log || !log.entries) return local;
+  const waiting = local.filter((h) => h.pending && !log.entries.some((e) => e.pending && e.cmd === h.cmd));
+  return [...waiting, ...log.entries];
+}
 
 function pushHistory(id, entry) {
   const list = state.history[id] || (state.history[id] = []);
-  list.unshift(entry);
+  list.unshift({ ...entry, startedAt: entry.at.getTime() });
   if (list.length > HISTORY_MAX) list.length = HISTORY_MAX;
   if (id === state.selected) renderHistory();
-  return entry;
+  return list[0];
 }
 
 function finishHistory(id, entry, fields) {
@@ -242,27 +298,21 @@ function finishHistory(id, entry, fields) {
   if (id === state.selected) renderHistory();
 }
 
-/** Turn a successful /command answer into a history result. */
+/** The firmware's last line (OK / ERROR) as a label; for ERROR, why, as far as the answer tells. */
+function resultLabel(result, lines) {
+  if (result === 'OK') return { text: 'Done', cls: 'ok', ok: true };
+  if (result !== 'ERROR') return { text: result || 'No answer', cls: 'idle', ok: false };
+  const text = lines.join(' ');
+  if (/max travel\s*=\s*-\d/i.test(text)) return { text: 'Not calibrated', cls: 'warn', ok: false };
+  if (/range must be|exceeded max travel/i.test(text)) return { text: 'Out of range', cls: 'warn', ok: false };
+  return { text: 'Error', cls: 'fail', ok: false };
+}
+
+/** A successful /command answer as a list entry. */
 function interpretResult(piResponse) {
   const r = piResponse || {};
-  // Older Pi builds return a single string instead of an array
-  const raw = r.arduino_response;
-  const lines = Array.isArray(raw) ? raw : (raw != null && raw !== '' ? [String(raw)] : []);
-  // ⚠ Firmware still ends with DONE when a move exceeds the travel limit; only this
-  // line tells us nothing actually moved (e.g. axis not calibrated yet).
-  const exceeded = lines.some((l) => /exceeded max travel/i.test(l));
-  // "Max Travel = -1" before it: the axis was never calibrated
-  const uncalibrated = exceeded && lines.some((l) => /max travel\s*=\s*-\d/i.test(l));
-  // e.g. "ERROR: limit switch timeout ..." — also followed by DONE
-  const failed = lines.some((l) => /^ERROR/.test(String(l)));
-  if (r.arduino_result === 'DONE') {
-    if (uncalibrated) return { text: 'Not calibrated', cls: 'warn', lines, ok: false };
-    if (exceeded) return { text: 'Out of range', cls: 'warn', lines, ok: false };
-    if (failed) return { text: 'Firmware error', cls: 'fail', lines, ok: false };
-    return { text: 'Done', cls: 'ok', lines, ok: true };
-  }
-  if (r.arduino_result === 'ERR') return { text: 'Unknown command', cls: 'fail', lines, ok: false };
-  return { text: r.arduino_result || 'No response', cls: 'idle', lines, ok: false };
+  const lines = Array.isArray(r.arduino_response) ? r.arduino_response : [];
+  return { ...resultLabel(r.arduino_result, lines), lines };
 }
 
 async function runCommand(id, cmd, timeout) {
@@ -274,6 +324,7 @@ async function runCommand(id, cmd, timeout) {
   const entry = pushHistory(id, { cmd, at: new Date(), pending: true });
   renderList();
   if (id === state.selected) renderBusy();
+  setTimeout(() => loadLog(id), 400);          // the Pi's log shows the answer as it comes in
 
   // Server waits up to timeout + 5 s for the Pi; give it a little more before giving up here.
   const res = await api('POST', `/api/pi/${encodeURIComponent(id)}/command`, { command: cmd, timeout }, (timeout + 15) * 1000);
@@ -295,6 +346,7 @@ async function runCommand(id, cmd, timeout) {
   }
   renderList();
   if (id === state.selected) { updateHeader(); renderBusy(); }
+  loadLog(id);
   return ok;
 }
 

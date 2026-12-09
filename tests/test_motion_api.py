@@ -198,21 +198,17 @@ def test_api_token_is_required_when_set(rig, monkeypatch):
 # ----- failures while moving -----
 
 def test_exceeded_travel_is_an_error_not_done(rig):
-    rig.extra['SYMA,450'] = ['Exceeded Max travel.']
+    rig.failing['SYMA,450'] = ['Exceeded Max travel.']
     job = motion_finished(rig, motion(rig, {'pi-01': {'SYMA': 450}}).get_json()['job_id'])
     assert job['state'] == 'error' and job['error'].startswith('pi-01 ')
     assert 'SYMA,450' in job['error'] and 'calibrated travel' in job['error']
     assert 'SYMA' not in job['positions'].get('pi-01', {})
 
 
-def test_err_from_the_firmware_is_an_error(rig, monkeypatch):
-    def unknown_move(device, command, timeout):
-        body = rig.send(device, command, timeout)
-        return {**body, 'arduino_result': 'ERR'} if command.startswith('SYMA') else body
-
-    monkeypatch.setattr(pi_client, 'send_command', unknown_move)
+def test_error_from_the_firmware_is_an_error(rig):
+    rig.failing['SYMA,450'] = []                          # the firmware answers just ERROR
     job = motion_finished(rig, motion(rig, {'pi-01': {'SYMA': 450}}).get_json()['job_id'])
-    assert job['state'] == 'error' and 'does not know SYMA,450' in job['error']
+    assert job['state'] == 'error' and 'SYMA,450: the firmware answered ERROR' in job['error']
 
 
 def test_pi_going_offline_mid_job_is_an_error(rig, monkeypatch):

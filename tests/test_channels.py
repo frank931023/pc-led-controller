@@ -148,7 +148,7 @@ def test_every_channel_command_is_recognised():
 #  What each command tells us about the position (RoomState.observe)
 # ════════════════════════════════════════════════════════════════════════════
 
-DONE = {'arduino_result': 'DONE', 'arduino_response': ['DONE'], 'arduino_session': 's1'}
+ANSWERED_OK = {'arduino_result': 'OK', 'arduino_response': ['OK'], 'arduino_session': 's1'}
 
 
 @pytest.fixture
@@ -158,7 +158,7 @@ def state(tmp_path):
 
 def sent(state, *commands, failed=False):
     for command in commands:
-        state.observe('pi-01', command, DONE, failed=failed)
+        state.observe('pi-01', command, ANSWERED_OK, failed=failed)
 
 
 def test_relative_move_after_homing_adds_up(state):

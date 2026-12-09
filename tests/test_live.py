@@ -223,7 +223,7 @@ def test_arduino_restart_makes_positions_unknown_until_homed_again(today):
 
 def test_not_calibrated_axis_fails_with_a_clear_message(today):
     today.home('pi-02', 'SXH')
-    today.extra['SXMA,1100'] = ['Max Travel = -1', 'Exceeded Max travel.']
+    today.failing['SXMA,1100'] = ['Max Travel = -1', 'Exceeded Max travel.']
     job = finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
     assert job['state'] == 'error'
     assert 'not calibrated' in job['error'] and 'Calibrate' in job['error']
@@ -232,21 +232,21 @@ def test_not_calibrated_axis_fails_with_a_clear_message(today):
 
 def test_target_beyond_the_real_travel_reports_the_travel(today):
     today.home('pi-02', 'SYH')
-    today.extra['SYMA,2500'] = ['Max Travel = 2150', 'Exceeded Max travel.']
+    today.failing['SYMA,2500'] = ['Max Travel = 2150', 'Exceeded Max travel.']
     job = finished(today, move(today, 'micRig1.z', 1.2).get_json()['job']['id'])
     assert job['state'] == 'error' and 'Max Travel = 2150 mm' in job['error']
 
 
 def test_limit_switch_error_fails_the_job(today):
     today.home('pi-02', 'SZH')
-    today.extra['SZMA,300'] = ['ERROR: limit switch timeout on pin 7']
+    today.failing['SZMA,300'] = ['limit switch timeout on pin 7']
     job = finished(today, move(today, 'micRig1.h', 1.0).get_json()['job']['id'])
     assert job['state'] == 'error' and 'limit switch timeout' in job['error']
     assert not live(today)['axes']['micRig1.h']['known']             # it may have stopped anywhere
 
 
 def test_a_failed_home_does_not_count(today):
-    today.extra['SZH'] = ['ERROR: limit switch timeout on pin 7']
+    today.failing['SZH'] = ['limit switch timeout on pin 7']
     today.client.post('/api/pi/pi-02/command', json={'command': 'SZH'})
     assert not live(today)['axes']['micRig1.h']['homed']
     assert move(today, 'micRig1.h', 1.0).status_code == 409
@@ -369,16 +369,18 @@ def test_reverse_from_acqua_motion_api(today):
 
 # ═════════════════════════ firmware answers ═════════════════════════
 
-@pytest.mark.parametrize('lines, expect', [
-    (['DONE'], None),
-    (['Calling move x', 'DONE'], None),
-    (['Max Travel = -1', 'Exceeded Max travel.', 'DONE'], 'not calibrated'),
-    (['Max Travel = 2150', 'Exceeded Max travel.', 'DONE'], 'Max Travel = 2150 mm'),
-    (['Exceeded Max travel.', 'DONE'], 'calibrate this axis first'),
-    (['ERROR: limit switch timeout on pin 5', 'DONE'], 'limit switch timeout'),
+@pytest.mark.parametrize('lines, result, expect', [
+    (['OK'], 'OK', None),
+    (['Calling move x', 'OK'], 'OK', None),
+    (['Max Travel = -1', 'Exceeded Max travel.', 'ERROR'], 'ERROR', 'not calibrated'),
+    (['Max Travel = 2150', 'Exceeded Max travel.', 'ERROR'], 'ERROR', 'Max Travel = 2150 mm'),
+    (['Exceeded Max travel.', 'ERROR'], 'ERROR', 'calibrate this axis first'),
+    (['limit switch timeout on pin 5', 'ERROR'], 'ERROR', 'SXMA,5: limit switch timeout on pin 5'),
+    (['Range must be between 82cm to 182cm'], 'ERROR', 'SXMA,5: Range must be between 82cm to 182cm'),
+    (['ERROR'], 'ERROR', 'the firmware answered ERROR'),
 ])
-def test_firmware_answers(lines, expect):
-    failure = firmware_failure('SXMA,5', {'arduino_result': 'DONE', 'arduino_response': lines})
+def test_firmware_answers(lines, result, expect):
+    failure = firmware_failure('SXMA,5', {'arduino_result': result, 'arduino_response': lines})
     assert (failure is None) if expect is None else (expect in failure)
 
 
@@ -480,15 +482,16 @@ def test_vendored_three_is_not_excluded_from_the_image():
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 @pytest.mark.parametrize('response, text', [
-    ({'arduino_result': 'DONE', 'arduino_response': ['Calling move x', 'DONE']}, 'Done'),
-    ({'arduino_result': 'DONE', 'arduino_response': ['Max Travel = -1', 'Exceeded Max travel.', 'DONE']}, 'Not calibrated'),
-    ({'arduino_result': 'DONE', 'arduino_response': ['Max Travel = 2150', 'Exceeded Max travel.', 'DONE']}, 'Out of range'),
-    ({'arduino_result': 'DONE', 'arduino_response': ['ERROR: limit switch timeout on pin 5', 'DONE']}, 'Firmware error'),
-    ({'arduino_result': 'ERR', 'arduino_response': ['ERR: NOPE']}, 'Unknown command'),
+    ({'arduino_result': 'OK', 'arduino_response': ['Calling move x', 'OK']}, 'Done'),
+    ({'arduino_result': 'ERROR', 'arduino_response': ['Max Travel = -1', 'Exceeded Max travel.', 'ERROR']}, 'Not calibrated'),
+    ({'arduino_result': 'ERROR', 'arduino_response': ['Max Travel = 2150', 'Exceeded Max travel.', 'ERROR']}, 'Out of range'),
+    ({'arduino_result': 'ERROR', 'arduino_response': ['Range must be between 82cm to 182cm']}, 'Out of range'),
+    ({'arduino_result': 'ERROR', 'arduino_response': ['limit switch timeout on pin 5', 'ERROR']}, 'Error'),
 ])
 def test_devices_page_names_the_result(response, text):
     src = open(os.path.join(ROOT, 'static', 'js', 'devices.js'), encoding='utf-8').read()
-    func = re.search(r'function interpretResult\(.*?\n}\n', src, re.S).group(0)
-    script = func + "\nconsole.log(interpretResult(JSON.parse(require('fs').readFileSync(0, 'utf8'))).text);"
+    funcs = ''.join(re.search(rf'function {name}\(.*?\n}}\n', src, re.S).group(0)
+                    for name in ('resultLabel', 'interpretResult'))
+    script = funcs + "\nconsole.log(interpretResult(JSON.parse(require('fs').readFileSync(0, 'utf8'))).text);"
     out = subprocess.run(['node', '-e', script], input=json.dumps(response), capture_output=True, text=True, check=True)
     assert out.stdout.strip() == text

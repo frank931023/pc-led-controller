@@ -7,8 +7,9 @@ Pi API contract this module relies on:
                       plus command_timeout / max_command_timeout / app_version
   GET  /api/ping      200 if the Arduino answered, 503 serial problem, 409 busy
   GET  /api/commands  firmware command catalog with every timeout filled in
-  POST /api/command   200 with arduino_result DONE|ERR, 400 bad request,
-                      409 another command is running, 503 serial problem
+  GET  /api/log       the last commands it ran (from anywhere) with the Arduino's answers
+  POST /api/command   200 with arduino_result OK|ERROR (the firmware's last line), 400 bad
+                      request, 409 another command is running, 503 serial problem
 """
 
 import logging
@@ -40,12 +41,14 @@ class PiError(Exception):
     pi_status: what this failure says about the device (BUSY/NO_ARDUINO/OFFLINE),
                or None when it says nothing new (e.g. the Pi rejected the request).
     http_status: status code the PC API should answer with.
+    pi_http: the status code the Pi itself answered with, if it answered.
     """
 
-    def __init__(self, message, pi_status, http_status=502):
+    def __init__(self, message, pi_status, http_status=502, pi_http=None):
         super().__init__(message)
         self.pi_status = pi_status
         self.http_status = http_status
+        self.pi_http = pi_http
 
 
 @dataclass
@@ -95,7 +98,7 @@ def _request(method, device, endpoint, timeout, **kwargs):
         # Pi is fine, serial/Arduino is not (disconnected, timed out, desynced)
         raise PiError(error, NO_ARDUINO, 502)
     # 4xx/other 5xx: the Pi answered, so it is reachable. Don't guess a new status.
-    raise PiError(error, None, 502)
+    raise PiError(error, None, 502, pi_http=resp.status_code)
 
 
 def probe(device):
@@ -118,7 +121,12 @@ def commands(device):
     return _request('GET', device, '/api/commands', STATUS_TIMEOUT)
 
 
+def command_log(device):
+    """The Pi's last commands, newest first. Never touches the serial port. Raises PiError."""
+    return _request('GET', device, '/api/log', STATUS_TIMEOUT)
+
+
 def send_command(device, command, timeout):
-    """Send one firmware command and wait for DONE/ERR. Raises PiError on failure."""
+    """Send one firmware command and wait for OK / ERROR. Raises PiError on failure."""
     return _request('POST', device, '/api/command', timeout + COMMAND_TIMEOUT_BUFFER,
                     json={'command': command, 'timeout': timeout})

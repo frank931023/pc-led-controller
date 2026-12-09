@@ -68,7 +68,7 @@ def test_home_check_is_clear_after_a_home_and_again_after_a_restart(rig):
 def test_home_check_counts_calibrate_but_not_a_failed_home(rig):
     rig.home('pi-01', 'SXC')
     assert check(rig, 'pi-01', 'SXMA,500') == []
-    rig.extra['SYH'] = ['ERROR: limit switch timeout on pin 5']
+    rig.failing['SYH'] = ['limit switch timeout on pin 5']
     rig.client.post('/api/pi/pi-01/command', json={'command': 'SYH'})
     assert check(rig, 'pi-01', 'SYMA,5') != []
 

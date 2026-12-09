@@ -310,7 +310,7 @@ class Room:
 
     def estimate(self, step):
         """Where a step's axis probably is now (room units): linear from start to goal over
-        the phase's duration. The serial line is busy until DONE, so it cannot be asked."""
+        the phase's duration. The serial line is busy until OK / ERROR, so it cannot be asked."""
         phase = step.get('_phase')
         if not phase:
             pos = self.position(step['_axis'], step['_simulated'])

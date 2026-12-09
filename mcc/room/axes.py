@@ -380,27 +380,28 @@ def firmware_failure(command, body):
     """
     Why a command that came back from the Pi still did not do its job, or None.
 
-    The firmware ends almost everything with DONE, failures included: "Exceeded Max
-    travel." (target beyond the calibrated travel, or never calibrated) and
-    "ERROR: limit switch timeout ..." both still finish with DONE.
+    The firmware's last line is the result: OK, or ERROR when it did not do it. The lines
+    before say why, e.g. "Exceeded Max travel." or the elevator's "Range must be between
+    82cm to 182cm" (which the Pi counts as ERROR by itself).
     """
-    if body.get('arduino_result') == 'ERR':
-        return f'The firmware does not know {command}'
+    if body.get('arduino_result') == 'OK':
+        return None
     lines = [str(line) for line in body.get('arduino_response') or []]
-    for text in lines:
-        if 'Exceeded Max travel' in text:
-            # The firmware prints its calibrated travel just before: "Max Travel = 2150"
-            travel = next((m.group(1) for m in map(_MAX_TRAVEL_RE.search, lines) if m), None)
-            if travel is not None and int(travel) < 0:
-                return (f'{command}: beyond the calibrated travel — this axis is not calibrated '
-                        f'(Max Travel = {travel}): run its Calibrate once on the Devices page')
-            if travel is not None:
-                return (f'{command}: beyond the calibrated travel (Max Travel = {travel} mm): '
-                        'check the target, or the axis\'s min / max in room.json')
-            return f'{command}: beyond the calibrated travel (calibrate this axis first, or check the target)'
-        if text.startswith('ERROR'):
-            return f'{command}: {text}'
-    return None
+    if any('Exceeded Max travel' in text for text in lines):
+        # The firmware prints its calibrated travel just before: "Max Travel = 2150"
+        travel = next((m.group(1) for m in map(_MAX_TRAVEL_RE.search, lines) if m), None)
+        if travel is not None and int(travel) < 0:
+            return (f'{command}: beyond the calibrated travel — this axis is not calibrated '
+                    f'(Max Travel = {travel}): run its Calibrate once on the Devices page')
+        if travel is not None:
+            return (f'{command}: beyond the calibrated travel (Max Travel = {travel} mm): '
+                    'check the target, or the axis\'s min / max in room.json')
+        return f'{command}: beyond the calibrated travel (calibrate this axis first, or check the target)'
+    reason = next((text for text in reversed(lines) if text not in RESULT_LINES), None)
+    return f'{command}: {reason or "the firmware answered ERROR"}'
+
+
+RESULT_LINES = ('OK', 'ERROR')          # the firmware's last line (see the Pi project)
 
 
 _MAX_TRAVEL_RE = re.compile(r'Max Travel\s*=\s*(-?\d+)', re.IGNORECASE)

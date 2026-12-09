@@ -46,12 +46,12 @@ def short_sleep(seconds):
 
 
 class FakePis:
-    """Answers like the Pi: DONE, plus the Arduino session of each device."""
+    """Answers like the Pi: OK, plus the Arduino session of each device."""
 
     def __init__(self):
         self.sent = []                       # (device, command)
         self.session = {'pi-01': 's1', 'pi-02': 's1'}
-        self.extra = {}                      # command -> extra response lines
+        self.failing = {}                    # command -> what the firmware prints before its ERROR
         self.restart_on = None               # command that makes the Arduino restart
 
     def send(self, device, command, timeout):
@@ -60,8 +60,8 @@ class FakePis:
         if command == self.restart_on:
             self.session[device_id] += 'r'
             self.restart_on = None
-        lines = self.extra.get(command, []) + ['DONE']
-        return {'arduino_result': 'DONE', 'arduino_response': lines,
+        result = 'ERROR' if command in self.failing else 'OK'
+        return {'arduino_result': result, 'arduino_response': self.failing.get(command, []) + [result],
                 'arduino_session': self.session[device_id]}
 
     def commands(self, device_id=None):

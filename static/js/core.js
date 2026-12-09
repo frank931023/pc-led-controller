@@ -30,6 +30,7 @@
 // (GET /api/pi/<id>/commands -> the Pi's commands.py), so they always match its firmware.
 const POLL_MS = 5000;
 const HISTORY_MAX = 30;
+const LOG_LINES_SHOWN = 20;       // lines of one answer shown in the command list
 const STATUS_TEXT = { online: 'Online', busy: 'Busy', 'no-arduino': 'No Arduino', offline: 'Offline', checking: 'Checking',
                       'no-ip': 'No IP yet' };
 // Kind of cart each Pi reports (CART in the Pi's .env); it decides which buttons the Pi offers.
@@ -48,7 +49,9 @@ const TOKEN_KEY = 'mcc-api-token';
 const state = {
   devices: {},        // id -> { host, port, name, alternative_name, status, running }
   selected: null,
-  history: {},        // id -> [{ cmd, text, cls, lines, at, pending }], newest first
+  history: {},        // id -> commands sent from this page [{ cmd, text, cls, lines, at, pending }], newest first
+  logs: {},           // id -> { entries (the Pi's own log, same shape), note } from GET /api/pi/<id>/log
+  logLoading: {},     // id -> true while its log is being fetched
   running: {},        // id -> { cmd, startedAt } for commands started from this tab
   catalogs: {},       // id -> command catalog from that Pi (GET /api/pi/<id>/commands)
   catalogErrors: {},  // id -> why the last catalog fetch failed

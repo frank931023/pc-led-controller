@@ -35,12 +35,12 @@ def client(monkeypatch, tmp_path):
 
 @pytest.fixture
 def sent(monkeypatch):
-    """Records commands sent to Pis and answers DONE."""
+    """Records commands sent to Pis and answers OK."""
     calls = []
 
     def fake_send(device, command, timeout):
         calls.append({'command': command, 'timeout': timeout})
-        return {'arduino_result': 'DONE', 'arduino_response': ['DONE']}
+        return {'arduino_result': 'OK', 'arduino_response': ['OK']}
 
     monkeypatch.setattr(pi_client, 'send_command', fake_send)
     return calls
@@ -295,3 +295,27 @@ def test_containers_are_proxied(client, beszel, monkeypatch):
     body = client.get('/api/pi/pi-01/containers').get_json()
     assert [c['name'] for c in body['containers']] == ['pi-arduino-controller', 'beszel-agent']   # busiest first
     assert body['containers'][0]['health'] == 'healthy' and body['containers'][1]['health'] is None
+
+
+# ----- the Pi's command log (the Devices page's command list) -----
+
+def test_command_log_is_passed_through(client, monkeypatch):
+    entry = {'id': 3, 'command': 'RB', 'at': 1.0, 'lines': ['turning'], 'result': None, 'error': None,
+             'seconds': 4.2, 'running': True}
+    monkeypatch.setattr(pi_client, 'command_log', lambda device: {'log': [entry], 'running': {'command': 'RB'},
+                                                                   'now': 5.0})
+    body = client.get('/api/pi/pi-01/log').get_json()
+    assert (body['log'], body['running'], body['now']) == ([entry], {'command': 'RB'}, 5.0)
+
+
+@pytest.mark.parametrize('error, status, outdated', [
+    (pi_client.PiError('Pi returned HTTP 404', None, 502, pi_http=404), 404, True),
+    (pi_client.PiError('Cannot reach Pi: ConnectionError', pi_client.OFFLINE, 502), 502, None),
+])
+def test_command_log_errors(client, monkeypatch, error, status, outdated):
+    def failing(device):
+        raise error
+    monkeypatch.setattr(pi_client, 'command_log', failing)
+    resp = client.get('/api/pi/pi-01/log')
+    assert resp.status_code == status and resp.get_json().get('outdated') is outdated
+    assert client.get('/api/pi/nope/log').status_code == 404
