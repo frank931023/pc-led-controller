@@ -243,6 +243,8 @@
     # 【註冊到控制中心】從 PC 對控制中心送 PUT /api/pi/<id>，告訴它這台 Pi 的 IP、port、名稱。
     # 新的裝置回 201（顯示 changed），已經存在回 200，而且只更新 host / port / name，
     # 你在網頁上改的顯示名稱、停車位置、監控綁定都會保留。
+    # 以 inventory 為準：同一個 IP:port 上別的裝置會被處理掉（手動加的重複項目刪除，
+    # fleet 裡的另一台 Pi 清掉 IP 變 No IP yet），Report 會印出來。
     - name: Register the Pi in the control center
       delegate_to: localhost
       become: false
@@ -280,3 +282,7 @@
           · Arduino {{ board | default('', true) or '?' }}
           · version {{ seen.json.pi.app_version }}
           · serial {{ pi_serial_port }}
+          {{ ('· replaced ' ~ (reg.removed | join(', ')) ~ ' (same Pi)') if reg.removed | default([]) else '' }}
+          {{ ('· took the IP of ' ~ (reg.cleared | join(', ')) ~ ' (now No IP yet)') if reg.cleared | default([]) else '' }}
+      vars:
+        reg: "{{ registered.json | default({}) }}"

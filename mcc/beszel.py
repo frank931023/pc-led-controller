@@ -282,6 +282,21 @@ class BeszelSync:
                 continue
             changes = {}
 
+            # 0. the inventory wins: this Pi's agent registered again (re-flashed Pi, new IP, other
+            #    hub machine...) -> move the link to it and retire the old record if it is dead
+            fresh = _new_agent(device_id, sid, systems, claimed)
+            if fresh:
+                old = systems.get(sid)
+                log.info('%s: its agent registered again as Beszel system %s, linking that one instead of %s',
+                         device_id, fresh['id'], sid or 'nothing')
+                claimed.discard(sid)
+                claimed.add(fresh['id'])
+                sid = fresh['id']
+                changes.update(beszel_system_id=sid, beszel_name='')
+                d = {**d, 'beszel_name': ''}
+                if old and self._retire(old, device_id, devices):
+                    del systems[old['id']]
+
             # 1. linked system was deleted in Beszel -> forget the link, allow re-matching
             if sid and sid not in systems:
                 log.info('%s: Beszel system %s no longer exists, unlinking', device_id, sid)
@@ -304,6 +319,34 @@ class BeszelSync:
 
             if changes:
                 self._store.update(device_id, **changes)
+
+    def _retire(self, system, device_id, devices):
+        """
+        Delete a system this device no longer uses, but only when it is surely dead: status "down"
+        and no other device links it. Never anything else (no mass clean-up). True if deleted.
+        """
+        if system.get('status') != 'down':
+            return False
+        if any(d.get('beszel_system_id') == system['id'] for i, d in devices.items() if i != device_id):
+            return False
+        try:
+            self.client.delete_system(system['id'])
+        except BeszelError as e:
+            log.warning('%s: could not delete old Beszel system "%s" (%s): %s',
+                        device_id, system.get('name'), system['id'], e)
+            return False
+        log.info('%s: deleted old Beszel system "%s" (%s), it was down', device_id, system.get('name'), system['id'])
+        return True
+
+    def retire(self, system_id, device_id):
+        """_retire for a system from the last sync (used when a device hands its link over)."""
+        with self._lock:
+            system = self._systems.get(system_id)
+        if system is None or not self._retire(system, device_id, self._store.all()):
+            return False
+        with self._lock:
+            self._systems.pop(system_id, None)
+        return True
 
     def _sync_name(self, device_id, d, system):
         label = display_name(d)
@@ -354,6 +397,25 @@ class BeszelSync:
         return [{'system_id': s['id'], 'name': s.get('name'), 'host': s.get('host'),
                  'status': s.get('status')}
                 for s in systems if s['id'] not in linked]
+
+
+def _new_agent(device_id, sid, systems, claimed):
+    """
+    An agent that just registered for this device and should replace its link, or None.
+    The Pi's agent registers under the Pi's host name, which Ansible sets to the inventory name
+    (= device id). Linked systems are renamed to the device's display name at the first sync, so
+    an unclaimed system still named exactly like the id is a new registration (a re-flashed Pi
+    gets a new agent key, so Beszel makes a new system and the old one goes down).
+    Only an "up" one, and only when the current link is not up: a stale leftover or a second
+    record never takes the place of an agent that works.
+    """
+    current = systems.get(sid)
+    if current and current.get('status') == 'up':
+        return None
+    for s in systems.values():
+        if s.get('name') == device_id and s['id'] not in claimed and s['id'] != sid and s.get('status') == 'up':
+            return s
+    return None
 
 
 def _find_match(device_id, device, systems, claimed):

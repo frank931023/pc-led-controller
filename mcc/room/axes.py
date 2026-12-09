@@ -100,6 +100,26 @@ def parse_command(command):
     return kind, ch, None if value is None else int(value)
 
 
+# Fixed positions the firmware drives to from its home zero (no value): the camera slider's
+# left / right cameras to the centre, the Dixie camera to the top / bottom.
+FIXED_POSITIONS = {'SXML': 'SX', 'SXMR': 'SX', 'RT': 'R', 'RB': 'R'}
+
+
+def home_needed(command):
+    """
+    The channel that must be homed for this command to end up where it says, else None:
+    absolute moves (SXMA,500 / RM,90 / TO,750) and the fixed positions (SXML / SXMR / RT / RB).
+    Relative moves (SXMR,-20), Home, Calibrate, queries and the camera elevator (ESP: no home
+    switch) need nothing. Before a Home the firmware counts from wherever the axis was at
+    power-on, so an absolute move lands somewhere unknown.
+    """
+    parsed = parse_command(command)
+    if parsed:
+        kind, ch, _ = parsed
+        return ch if kind == 'move' and CHANNELS[ch].home else None
+    return FIXED_POSITIONS.get(str(command).strip())
+
+
 class RoomConfigError(ValueError):
     pass
 

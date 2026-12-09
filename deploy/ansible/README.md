@@ -28,7 +28,9 @@
   ```
 - **每台 Pi**：Raspberry Pi OS / Debian，能用 SSH key 登入，帳號有 sudo。
   inventory 的登入帳號 = 主機名稱（`ansible_user: "{{ inventory_hostname }}"`）。key 用 `ssh-key.yml` 一次裝到所有 Pi（見下方「使用」）；
-  或一台一台 `ssh-copy-id pi-01@<IP>`，或燒錄時在 Raspberry Pi Imager 直接貼公鑰。Docker、git、iptables 不用先裝，playbook 會裝
+  或一台一台 `ssh-copy-id pi-01@<IP>`，或燒錄時在 Raspberry Pi Imager 直接貼公鑰。Docker、git、iptables 不用先裝，playbook 會裝。
+  sudo 要密碼的 Pi：inventory 的 `vars` 加 `ansible_become_password: "{{ inventory_hostname }}"`（密碼 = 主機名稱），
+  否則第一步就 `Missing sudo password`；密碼不同就刪掉那行、改用 `-K`
 - 控制端連得到每台 Pi 的 SSH，也連得到 PC 控制中心的 `5001`
   （WSL 出現 `Network is unreachable`：見 TUTORIAL 4.3，`.wslconfig` 的 `networkingMode=mirrored` 改 `nat`）
 

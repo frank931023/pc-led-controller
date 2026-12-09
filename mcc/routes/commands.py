@@ -1,14 +1,16 @@
 """Talking to one Pi: connection test, its command catalog, sending a command."""
 
-from flask import Blueprint
+from flask import Blueprint, request
 
 from .. import pi_client, services
 from ..dispatch import CommandError, resolve_timeout, run
+from ..room.axes import CHANNELS, home_needed
 from ..web import BAD_JSON, fail, json_object, ok
 
 bp = Blueprint('commands', __name__)
 
 MAX_COMMAND = 64
+MAX_CHECKED = 10        # commands one home-check looks at (a speaker button sends two)
 
 
 @bp.route('/api/pi/<pi_id>/test', methods=['GET', 'POST'])
@@ -43,6 +45,29 @@ def command_catalog(pi_id):
     except pi_client.PiError as e:
         return fail(str(e), e.http_status)
     return ok(pi_id=pi_id, **{k: catalog.get(k) for k in ('cart', 'cart_label', 'groups', 'home_sequence', 'default_timeout')})
+
+
+@bp.get('/api/pi/<pi_id>/home-check')
+def home_check(pi_id):
+    """
+    Which of ?command=SXMA,500&command=ESP,120 would move an axis that is not homed since the
+    Arduino last restarted (absolute moves and fixed positions; see axes.home_needed). The
+    Devices page asks before sending those. Nothing is sent.
+
+    "Homed" is what the control center saw: a Home sent from the Pi's own page is not seen,
+    so this is a warning, never a block.
+    """
+    if services.store.get(pi_id) is None:
+        return fail('Pi not found', 404)
+    room = services.room
+    room.sync_sessions([pi_id])
+    unhomed = []
+    for cmd in request.args.getlist('command')[:MAX_CHECKED]:
+        ch = home_needed(cmd)
+        if ch and not room.state.homed(pi_id, ch):
+            unhomed.append({'command': cmd, 'channel': ch, 'axis': CHANNELS[ch].title,
+                            'home_command': CHANNELS[ch].home})
+    return ok(pi_id=pi_id, unhomed=unhomed)
 
 
 @bp.post('/api/pi/<pi_id>/command')

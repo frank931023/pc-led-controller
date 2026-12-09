@@ -334,6 +334,8 @@ all:
       vars:
         # 每台 Pi 的登入帳號 = 主機名稱（pi-01 用 pi-01 登入）
         ansible_user: "{{ inventory_hostname }}"
+        # sudo 密碼 = 主機名稱（pi-01 的密碼是 pi-01）；裝 Docker 要用 sudo
+        ansible_become_password: "{{ inventory_hostname }}"
       hosts:
         pi-01:
           alias: Camera lift cart
@@ -368,6 +370,10 @@ all:
 注意事項：
 
 - **縮排要用空白，不能用 Tab**，而且要對齊（YAML 很在意縮排）
+- **`ansible_become_password`**：playbook 要用 sudo 在 Pi 上裝 Docker、git，Pi 的帳號 sudo 要輸入密碼時就靠它。
+  寫的是「密碼 = 主機名稱」這個規則，不是密碼本身。沒有這行會在第一步就停下：`Missing sudo password`。
+  密碼不是主機名稱的話，這行刪掉，部署時改加 `-K`（會問一次 sudo 密碼，所有 Pi 共用）；
+  sudo 不用密碼的 Pi 有這行也沒關係
 - **`cart` 每台都要填**：`camera-lift` / `ceiling` / `dixie` / `hat` / `table`，照那台 Pi 控制的車填。
   每種車的韌體指令不同，它決定控制中心顯示哪些按鈕；沒填或填錯，playbook 會在那台停下來並告訴你
 - **`alias`** 是控制中心顯示的名稱，統一用「位置 + 用途 + cart」的格式（例如 `Front ceiling cart`）
@@ -459,11 +465,34 @@ curl http://192.168.1.17:5001/api/beszel/agent-env
 
 ### 8.1 先部署一台試試
 
+**一定要先 `pideploy`** 進到 Ansible 資料夾（不然會出現 `the playbook: site.yml could not be found`）：
+
 ```bash
+pideploy
 ansible-playbook site.yml --limit pi-01
 ```
 
 第一次比較久（要在 Pi 上裝 Docker、build image），**可能要好幾分鐘**，畫面停在某一步是正常的。
+
+開頭可能出現一段黃字 `CryptographyDeprecationWarning: DSA is deprecated ...`：只是 Ansible 用的套件在提醒，
+跟部署無關，不用理它。
+
+第一步 `Gathering Facts` 就出現 `Missing sudo password`：`inventory.yml` 少了 6.2 的 `ansible_become_password` 那一行。
+補上去（只要一次，之後每次部署都會用到）：
+
+```bash
+nano inventory.yml
+```
+
+在 `ansible_user` 那行下面加一行，縮排跟它對齊：
+
+```yaml
+      vars:
+        ansible_user: "{{ inventory_hostname }}"
+        ansible_become_password: "{{ inventory_hostname }}"
+```
+
+`Ctrl+O` → Enter 存檔、`Ctrl+X` 離開，再跑一次 `ansible-playbook site.yml --limit pi-01`。
 
 成功的話最後會看到：
 
@@ -517,6 +546,7 @@ ansible-playbook site.yml
 | **更新 Pi 程式** | Pi 專案 `git push` → `ansible-playbook site.yml` |
 | **新增一台 Pi** | 做步驟 3 → inventory 加一行 → `ansible-playbook ssh-key.yml --limit pi-08` → `ansible-playbook site.yml --limit pi-08`（也要加進控制中心的 `mcc/fleet.json`） |
 | **換一台電腦部署** | 那台的 WSL 做步驟 4、5.1、6.1（路徑改成那台的專案位置），複製 `inventory.yml` 過去，再 `ansible-playbook ssh-key.yml` |
+| **Pi 換了 IP / 重灌 / 換 SD 卡** | 改 inventory 的 `ansible_host`（IP 沒變就不用改）→ 重灌過的先 `ssh-keygen -R <IP>` 和 `ansible-playbook ssh-key.yml --limit pi-02` → `ansible-playbook site.yml --limit pi-02`。控制中心**以 inventory 為準自動處理**：IP 換成新的、同 IP 的重複裝置刪掉（Report 印 `replaced …`）、之前用這個 IP 的另一台變 No IP yet（印 `took the IP of …`）、監控自動改綁到新的 agent，舊的監控紀錄是 down 的話自動刪掉 |
 | **只處理某一台** | `ansible-playbook site.yml --limit pi-03` |
 | **處理幾台** | `ansible-playbook site.yml --limit pi-01,pi-03` |
 | **改 timeout / baud rate** | 改 `group_vars/all.yml` → `ansible-playbook site.yml`（不要直接改 Pi 上的 `.env`，下次會被覆蓋） |
@@ -562,7 +592,10 @@ Pi 專案已經有 GitHub Actions（`.github/workflows/image.yml`），push 後�
 | `UNREACHABLE! ... Permission denied (publickey,password)` | SSH key 沒裝到那台 Pi，重做 5.2；或燒錄時的使用者名稱不是主機名稱（inventory 用主機名稱當帳號） |
 | `REMOTE HOST IDENTIFICATION HAS CHANGED` | 那個 IP 換了 Pi 或 SD 卡重燒過。`ssh-keygen -R <IP>` 後再試 |
 | `UNREACHABLE! ... Connection timed out` / `No route to host` | IP 錯了、Pi 沒開機或不在同一個網路。先 `ping <IP>` |
-| `Missing sudo password` | 那台 Pi 的帳號 sudo 需要密碼（Imager 建的帳號通常不用）。密碼 = 主機名稱時加 `-e '{"ansible_become_password": "{{ inventory_hostname }}"}'`；否則加 `-K`，會問一次 sudo 密碼 |
+| `the playbook: site.yml could not be found` | 不在 Ansible 資料夾裡（例如在 `/mnt/c/windows/system32`）。先打 `pideploy` 再跑 |
+| 黃字 `CryptographyDeprecationWarning: DSA is deprecated` | 只是警告，不影響部署，不用理 |
+| `Missing sudo password` | 那台 Pi 的帳號 sudo 需要密碼。`inventory.yml` 的 `vars` 加 `ansible_become_password: "{{ inventory_hostname }}"`（見 6.2，密碼 = 主機名稱時）；密碼不同就刪掉那行、指令加 `-K`，會問一次 sudo 密碼 |
+| `Incorrect sudo password` | 那台的密碼不是主機名稱：指令加 `-K` 自己輸入，或把那台的 `ansible_become_password` 寫在它自己底下 |
 | `Stop when no address answered` 失敗 | `pc_urls` 裡每個位址都連不到。確認 PC 目前的 IP（`ipconfig`）在清單裡、控制中心有在跑、Windows 防火牆允許 5001 |
 | `Fail early when the control center needs a token` | 控制中心有設 `API_TOKEN`，加 `-e pc_api_token=...` |
 | `Refuse a hub URL the Pis cannot reach` | `pc_urls` 寫了 localhost / 127.0.0.1，改成 PC 的區網 IP |

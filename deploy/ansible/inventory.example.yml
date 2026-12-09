@@ -30,6 +30,9 @@ all:
         # Each Pi's login user is the same as its host name (pi-01 logs in as pi-01):
         # name the user that way in Raspberry Pi Imager. Or put one fixed user here, e.g. ansible_user: pi
         ansible_user: "{{ inventory_hostname }}"
+        # sudo password = the host name too (installing Docker needs sudo). Without it the first step stops
+        # with "Missing sudo password". Other passwords: delete this line and add -K when deploying.
+        ansible_become_password: "{{ inventory_hostname }}"
       hosts:
         pi-01:
           alias: Camera lift cart

@@ -1,0 +1,514 @@
+{
+ "camera-lift": {
+  "cart": "camera-lift",
+  "cart_label": "Camera lift cart",
+  "groups": [
+   {
+    "title": "Elevator",
+    "range": "82 – 182 cm",
+    "actions": [
+     {
+      "cmd": "EGP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "ESP",
+     "label": "Move to",
+     "unit": "cm",
+     "min": 82,
+     "max": 182,
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Camera Slider",
+    "range": "left or right cameras centered",
+    "actions": [
+     {
+      "cmd": "SXC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXML",
+      "label": "Left cameras to center",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXMR",
+      "label": "Right cameras to center",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "home_sequence": [
+   "SXH"
+  ],
+  "default_timeout": 130
+ },
+ "ceiling": {
+  "cart": "ceiling",
+  "cart_label": "Ceiling cart",
+  "groups": [
+   {
+    "title": "X Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SXC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SXMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SXMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Y Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SYC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SYMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SYMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Z Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SZC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SZH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SZP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SZMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SZMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Rotation",
+    "range": "-180° – 180°",
+    "actions": [
+     {
+      "cmd": "RH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "RP",
+      "label": "Angle",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "RM",
+     "label": "Rotate to",
+     "unit": "°",
+     "min": -180,
+     "max": 180,
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Cart",
+    "range": "front or rear (EEPROM)",
+    "actions": [
+     {
+      "cmd": "ERC",
+      "label": "Front or rear?",
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "home_sequence": [
+   "SXH",
+   "SYH",
+   "SZH",
+   "RH"
+  ],
+  "default_timeout": 130
+ },
+ "dixie": {
+  "cart": "dixie",
+  "cart_label": "Dixie cart",
+  "groups": [
+   {
+    "title": "Rotation",
+    "range": "camera on top or bottom",
+    "actions": [
+     {
+      "cmd": "RC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "RH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "RT",
+      "label": "Camera to top",
+      "timeout": 130
+     },
+     {
+      "cmd": "RB",
+      "label": "Camera to bottom",
+      "timeout": 130
+     },
+     {
+      "cmd": "RP",
+      "label": "Top or bottom?",
+      "timeout": 10
+     }
+    ]
+   },
+   {
+    "title": "Y Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SYC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SYMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SYMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   }
+  ],
+  "home_sequence": [
+   "RH",
+   "SYH"
+  ],
+  "default_timeout": 130
+ },
+ "hat": {
+  "cart": "hat",
+  "cart_label": "HAT cart",
+  "groups": [
+   {
+    "title": "X Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SXC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SXP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SXMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SXMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Y Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SYC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SYMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SYMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Z Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SZC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SZH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SZP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SZMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SZMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Rotation",
+    "range": "-180° – 180°",
+    "actions": [
+     {
+      "cmd": "RC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "RH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "RP",
+      "label": "Angle",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "RM",
+     "label": "Rotate to",
+     "unit": "°",
+     "min": -180,
+     "max": 180,
+     "timeout": 130
+    }
+   }
+  ],
+  "home_sequence": [
+   "SXH",
+   "SYH",
+   "SZH",
+   "RH"
+  ],
+  "default_timeout": 130
+ },
+ "table": {
+  "cart": "table",
+  "cart_label": "Table cart",
+  "groups": [
+   {
+    "title": "Table",
+    "range": "open 725 – 775 mm, or folded",
+    "actions": [
+     {
+      "cmd": "TC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "TH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "TF",
+      "label": "Fold",
+      "timeout": 130
+     },
+     {
+      "cmd": "TP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "TO",
+     "label": "Open to",
+     "unit": "mm",
+     "min": 725,
+     "max": 775,
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Y Axis",
+    "range": "mm from home",
+    "actions": [
+     {
+      "cmd": "SYC",
+      "label": "Calibrate",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYH",
+      "label": "Home",
+      "timeout": 130
+     },
+     {
+      "cmd": "SYP",
+      "label": "Position",
+      "timeout": 10
+     }
+    ],
+    "move": {
+     "prefix": "SYMA",
+     "label": "Move to",
+     "unit": "mm",
+     "timeout": 130
+    },
+    "move_by": {
+     "prefix": "SYMR",
+     "label": "Move by",
+     "unit": "mm",
+     "timeout": 130
+    }
+   },
+   {
+    "title": "Cart",
+    "range": "front or rear (EEPROM)",
+    "actions": [
+     {
+      "cmd": "ERC",
+      "label": "Front or rear?",
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "home_sequence": [
+   "TH",
+   "SYH"
+  ],
+  "default_timeout": 130
+ }
+}

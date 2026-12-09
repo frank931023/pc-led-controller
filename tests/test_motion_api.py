@@ -14,6 +14,16 @@ from mcc import pi_client, services
 # b.z    = pi-02 SZ, 0 … 2 m            ->  0 … 2000 mm
 
 
+@pytest.fixture(autouse=True)
+def homed(request):
+    """Someone pressed Home on every rail first (nothing homes by itself): the tests below are
+    about what happens after that. test_axes_not_homed_are_refused covers the other case."""
+    if 'rig' in request.fixturenames:
+        rig = request.getfixturevalue('rig')
+        rig.home('pi-01', 'SYH', 'SXH')
+        rig.home('pi-02', 'SZH')
+
+
 # ----- the normal path -----
 
 def test_firmware_targets_run_in_axis_table_order(rig):
@@ -22,7 +32,7 @@ def test_firmware_targets_run_in_axis_table_order(rig):
     assert resp.status_code == 202 and resp.get_json()['status'] == 'success'
     job = motion_finished(rig, resp.get_json()['job_id'])
     assert job['state'] == 'done' and job['error'] is None and job['label'] == 'location2'
-    assert rig.commands() == ['SYH', 'SYMA,450', 'SXH', 'SXMA,1250', 'SZH', 'SZMA,1500']
+    assert rig.commands() == ['SYMA,450', 'SXMA,1250', 'SZMA,1500']
     assert job['positions'] == {'pi-01': {'SYMA': 450, 'SXMA': 1250}, 'pi-02': {'SZMA': 1500}}
     assert job['progress'] == {'done': 3, 'total': 3, 'unchanged': 0}
     assert job['simulated'] is False
@@ -60,6 +70,15 @@ def test_label_and_source(rig):
     job_id = motion(rig, {'pi-01': {'SYMA': 2}}, label='').get_json()['job_id']
     assert services.room.job(job_id)['name'] == 'ACQUA setup'
     assert services.room.job(job_id)['source'] == 'acqua'
+
+
+def test_axes_not_homed_are_refused(rig):
+    rig.session['pi-02'] = 's2'                 # pi-02's Arduino restarted: SZ forgot its home
+    resp = motion(rig, {'pi-01': {'SYMA': 450}, 'pi-02': {'SZMA': 1500}})
+    assert resp.status_code == 409               # ACQUA records "not applied" with this text
+    error = resp.get_json()['error']
+    assert 'not homed' in error and 'b.z (pi-02 SZH)' in error
+    assert rig.sent == []
 
 
 def test_camera_elevator_is_sent_in_cm_and_never_homed(rig):

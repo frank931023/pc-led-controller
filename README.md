@@ -95,6 +95,8 @@ static/js/              前端，依功能分檔、照順序載入、不需要 b
   speakers.js             Camera lift cart 的 Speakers 區塊：1–8 號喇叭按鈕、設定
   scripts.js              Test scripts 頁：執行腳本、看即時 log
   main.js                 定時刷新、事件處理、啟動
+  preview.js              只在 /preview 載入：假裝置、所有 API 在瀏覽器裡回答（按鈕不送任何指令）
+static/preview/catalogs.json  /preview 用的各車按鈕清單（Pi 專案 commands.py 的複本）
 static/room/            3D 房間（從 ACQUA Automation 的 soundproofroom 移植，ES module）
   spec.js / look.js / config.js / builders.js / interaction.js   場景（尺寸、外觀、物件、拖曳），程式與 ACQUA 相同，註解改成英文
   main.js / live.js / setups.js / ui.js                          面板、即時模式、setup 存取、對話框（接本專案 API）
@@ -179,15 +181,38 @@ python app.py
 | Health | 目前的 CPU／記憶體／磁碟／溫度；**History** 開歷史圖表，見 [Pi 健康監控](#pi-健康監控beszel) |
 | Parking | 這台的停車位置；**Edit** 設定、**Home & park** 只對這台執行歸位 + 停車 |
 | Speakers | 只有 Camera lift cart：1–8 號喇叭各一顆按鈕，按下就把那顆移到中間、指定高度，見[喇叭 1–8](#喇叭-18camera-lift-cart) |
-| Controls | 依那台的車種（inventory 的 `cart`）：滑軌 Calibrate／Home／Position、**Move to**（`SXMA,<mm>`）與 **Move by**（`SXMR,<mm>`）、Rotation（`RM`）、Camera lift 的升降（`ESP`，82–182 cm）與左右攝影機（`SXML` / `SXMR`）、Dixie 的上下（`RT` / `RB`）、Table 的打開／收起（`TO`，725–775 mm／`TF`）。輸入欄按 Enter 即送出，超出韌體範圍的值不會送出。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致 |
+| Controls | 依那台的車種（inventory 的 `cart`）：滑軌 Calibrate／Home／Position、**Move to**（`SXMA,<mm>`）與 **Move by**（`SXMR,<mm>`）、Rotation（`RM`）、Camera lift 的升降（`ESP`，82–182 cm）與左右攝影機（`SXML` / `SXMR`）、Dixie 的上下（`RT` / `RB`）、Table 的打開／收起（`TO`，725–775 mm／`TF`）。輸入欄按 Enter 即送出，超出韌體範圍的值不會送出。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致。**還沒 Home 的軸**按絕對移動（Move to / Rotate to / Open to、`SXML` / `SXMR`、`RT` / `RB`、喇叭 1–8）會先跳 **Axis not homed** 警告，按 **Send anyway** 才送，見[歸位與停車位置](#歸位與停車位置) |
 | Custom command | 按鈕清單以外的韌體指令（例如除錯用），Enter 即送出；逾時用那台 Pi 的 `COMMAND_TIMEOUT` |
 | 指令紀錄 | 每台各自保留最近 30 筆；執行中顯示經過秒數；結果為 **Done** / **Out of range**（超出行程、沒有實際移動）/ **Unknown command**（韌體回 ERR）/ 錯誤原因 |
+
+**預覽頁 `http://<PC IP>:5001/preview`**：同一個 Devices 頁，但裝置是假的——每種車一台，再加一台
+**Test cart (every button)** 放了所有車的所有按鈕。按鈕都按得下去、指令紀錄會出現，但**什麼都不會送到 Pi**
+（所有 API 都在瀏覽器裡用假資料回答，見 `static/js/preview.js`）；改名、停車位置只存在那個分頁，重新整理就清掉。
+用來看介面長怎樣、練習操作；上方黃色橫條提醒你在預覽頁。按鈕清單是 Pi 專案 `commands.py` 的複本
+（`static/preview/catalogs.json`），`commands.py` 改了要重新產生（`tests/test_homing.py` 會檢查兩邊一樣）：
+
+```bash
+python -c "import json,sys; sys.path.insert(0,'../pi-arduino-connection-test-0717'); import commands; open('static/preview/catalogs.json','w',encoding='utf-8',newline='
+').write(json.dumps({c: commands.catalog(c,130) for c in commands.CARTS},indent=1,ensure_ascii=False)+'
+')"
+```
 
 ### 歸位與停車位置
 
 **歸位（Home）** 由韌體定義：每一軸往極限開關移動，碰到後就是該軸的 0 點，所以每台都一樣、不用設定。
 順序依車種寫在 Pi 專案的 `commands.py`（`home_sequence`，例如 HAT cart 是 `SXH → SYH → SZH → RH`、
 Table cart 是 `TH → SYH`）。Camera lift 的升降（`ESP`）沒有歸位指令；歸位前要先校正過。
+
+**什麼都不會自動歸位**：連上 Pi、開網頁、送 setup 都不會送 Home，只有你按的 **Home**、**Calibrate**、
+**Home & park**、**Home all devices** 才會。Arduino 重開機（Pi 重開、重新部署、USB 重插；Pi 打開序列埠時也會讓
+Arduino 重開）之後，每一軸都算「未歸位」：韌體從開機時的位置開始算，絕對移動會到不知道哪裡。所以：
+
+- **Devices 頁**：未歸位的軸按絕對移動（`SXMA` / `SYMA` / `SZMA` / `RM` / `TO`，以及固定位置 `SXML` / `SXMR` / `RT` / `RB`、
+  喇叭按鈕）會先跳 **Axis not homed** 確認；**Move by**（`SXMR,<mm>` 相對移動）、Home、Calibrate、查詢、升降 `ESP` 不會問。
+  只是警告不擋：控制中心只知道經過它送的 Home，從 Pi 本機網頁按的 Home 它看不到
+- **3D 房間 Live / ACQUA**：未歸位的軸**直接拒絕**（`409`，說明要先按哪個 Home），Live 的拉桿鎖住並顯示原因；
+  按了 Home 之後幾秒內解鎖
+- 「已歸位」= 這次 Arduino 開機後，經過控制中心送過那一軸的 Home 或 Calibrate 而且成功（Home 失敗不算）
 
 **停車位置（Parking）** 是每台各自的待命位置，在裝置面板的 Parking 列按 **Edit** 設定：
 
@@ -242,6 +267,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 - **Setup 模式**：拖曳物件或拉桿排出一組位置，存成 setup。不會動到任何機構
 - **Live 模式**：3D 顯示控制中心回報的實機位置；拉桿放手會先跳確認（從哪到哪、多遠、多久、哪個指令）才移動；
+  還沒歸位的軸拉桿鎖住（游標停上去會說要按哪個 Home），到 Devices 頁按 Home 後幾秒內解鎖；
   也可以選一個存好的 setup **Apply to the rig**，或把目前實機位置存成 setup
 
 **setup 由這個專案執行**：ACQUA Automation 送「擺位名稱 + 每台 Pi 的目標（韌體數值）」到
@@ -251,12 +277,14 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 1. **對應**：哪根軸在哪台 Pi、哪個韌體軸、公尺換算成 mm，寫在軸對應表 `mcc/room.json`
 2. **順序**：**一次只動一軸**，照軸對應表裡的排列順序（要先讓開的軸排前面）
-3. **歸位**：Arduino 重開機後（Pi 重開、重新部署、USB 重插都會）每一軸的位置都會歸零失準。
-   Pi 會回報 `arduino_session`，每次重開都不同；控制中心偵測到變了，就把那台的軸標成「未歸位」，
-   下一次移動前**自動先歸位**再移動。移動途中 Arduino 重開，會再歸位一次並重送
+3. **歸位（不會自動做）**：Arduino 重開機後（Pi 重開、重新部署、USB 重插都會）每一軸的位置都會歸零失準。
+   Pi 會回報 `arduino_session`，每次重開都不同；控制中心偵測到變了，就把那台的軸標成「未歸位」。
+   **setup 裡有未歸位的軸就整個拒絕**（`409`，`problems` 寫 `Not homed: micRig1.x (pi-02 SXH)`），一根軸都不動，
+   要先在 Devices 頁按 Home（或 Home all devices）。執行中途 Arduino 重開，那一步算失敗、後面的軸跳過，
+   不會自己歸位重送
 4. **失敗判斷**：韌體回 `ERR`、`Exceeded Max travel`（沒校正或超出校正行程；錯誤訊息會附上韌體回報的 `Max Travel`）、`ERROR: ...`，都算失敗並停止後面的軸
 
-手動按 Home（Devices 頁、Home all）也算歸位，之後的 setup 不會再歸位一次。
+手動按 Home / Calibrate（Devices 頁、Home & park、Home all）就是歸位；Camera lift 的升降（`ESP`）沒有歸位，隨時可以動。
 
 #### 補上實機對應（`room.json`）
 
@@ -300,7 +328,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 每一頁（儀表板、3D 房間）都有。有 setup 工作時：
 
 - **自動跳出**：ACQUA 或測試腳本送來的工作會跳出視窗，顯示進度條、每一軸的狀態
-  （✓ 完成、▶ 移動中、⌂ 先歸位、– 跳過、✗ 失敗）、已經過幾秒、大約還要多久
+  （✓ 完成、▶ 移動中、⌂ 先歸位（只有模擬模式會假裝歸位）、– 跳過、✗ 失敗）、已經過幾秒、大約還要多久
 - **縮小（Minimize）不會停止任何東西**：工作在伺服器上跑，網頁可以照常操作；
   縮小後變成底部（3D 房間在上方）的小卡片，持續更新進度，點它再打開。按 Esc 或點背景也是縮小
 - 縮小過一次之後，**之後的工作也維持縮小**（連續送 14 個擺位不會一直跳），直到你再打開
@@ -374,7 +402,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 3D 畫面的行程（`static/room/spec.js`）和軸對應表不一致時，Live 模式會顯示警告，實際以軸對應表為準。
 
 > ⚠ 需要新版 Pi 程式（會回報 `arduino_session`）。舊版 Pi 不回報時，控制中心無法偵測重開機，
-> 會在**每次**移動前都先歸位（安全但慢）。更新方式：Pi 專案 push 後重跑 Ansible。
+> 它的軸永遠算「未歸位」，Live / ACQUA 都會拒絕。更新方式：Pi 專案 push 後重跑 Ansible。
 
 ### 非阻塞操作
 
@@ -516,9 +544,14 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 兩邊同時改名 | 以控制中心為準 |
 | 控制中心刪除裝置 | 確認視窗有「Also remove it from Beszel」可勾選，勾了就連同 Beszel 的系統與歷史一起刪 |
 | Beszel 網頁刪除系統 | 控制中心解除綁定；之後同名的 agent 再連上時會重新自動綁定 |
+| Pi 重灌 / 換 SD 卡 / 換 IP 後重新部署 | agent 是新的，Beszel 會多一個以 Pi 主機名稱（= inventory 名稱，例如 `pi-02`）命名的系統。裝置原本綁的系統**不是 up** 而新的是 up 時，自動改綁到新的；舊的那筆**是 down 且沒有別台在用才刪掉**（paused / pending 的不刪，也從不批次清理） |
 | Health 區塊按 **Unlink** | 解除綁定，且**不再自動綁定**（`beszel_system_id` 設成 `none`）；要恢復按 **Auto-link** 或手動 **Link** |
 
 綁定後是用 Beszel 的系統 ID 記住的，所以**之後兩邊怎麼改名都不會斷**。
+
+**以 inventory 為準**：Pi 的主機名稱 = `inventory.yml` 的名稱 = Device ID，agent 就用這個名字註冊。
+綁定時系統會立刻被改成裝置的顯示名稱，所以「名稱剛好等於某個 Device ID、又沒人綁」的系統一定是那台 Pi 剛註冊的 agent，
+上表「重灌」那列就是靠這點自動處理的（`mcc/beszel.py` `_new_agent` / `_retire`）。按過 **Unlink**（`none`）的裝置不會被自動改綁。
 
 **自動綁定的比對規則**（只在還沒綁定時用，取第一個符合、且還沒被別台綁走的系統）：
 
@@ -637,6 +670,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | `POST` | `/api/pi` | 新增裝置（可直接綁定 Beszel 系統） |
 | `PUT` | `/api/pi/<id>` | 建立或更新裝置（部署工具用，可重複執行） |
 | `GET` | `/api/pi/<id>/commands` | 那台 Pi 的指令表（按鈕、逾時、Home all 順序） |
+| `GET` | `/api/pi/<id>/home-check?command=SXMA,500&command=...` | 哪些指令會動到「自 Arduino 重開後還沒 Home」的軸（`unhomed` 列出指令、軸、要按的 Home）；什麼都不送，Devices 頁送出前用它跳警告 |
 | `PATCH` | `/api/pi/<id>` | 修改 `alternative_name`、停車位置 `park`、喇叭設定 `speakers` |
 | `GET` | `/api/pi/<id>/speakers` | Camera lift cart：1–8 號喇叭各要送什麼（`?height_cm=` 指定高度）；只計算，不送指令 |
 | `DELETE` | `/api/pi/<id>` | 移除裝置（`?beszel=1` 連同 Beszel 系統一起刪） |
@@ -701,6 +735,8 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 - `name`、`alternative_name`：最多 64 字元，皆可省略
 - `beszel_system_id`（選填）：直接綁定到這個 Beszel 系統（網頁的 Unlinked agents → **Add** 就是用這個）；
   系統不存在或已經綁給別台時回 `400`
+- **一台 Pi 只能是一個裝置**：`host:port` 已經是別台裝置時回 `400`（例如 `192.168.1.33:5000 is already pi-02`），
+  免得同一台 Pi 在清單和 Monitoring 出現兩次、監控資料也被拆開。要換名字就直接改那一台
 - **立即回傳**，`status` 為 `checking`，連線檢測在背景進行
 
 ### `PUT /api/pi/<id>`
@@ -713,6 +749,15 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 - 只會改 body 裡有的欄位：網頁上設的 `alternative_name`、Beszel 綁定都會保留
 - 驗證規則同 `POST /api/pi`；回應含 `created`（`true` = 這次新建的）
+- **inventory 為準，IP 跟著 inventory 走**：這台裝置的 host 直接換成新的；同 `host:port` 上別的裝置會自動處理掉：
+  - 不在 `mcc/fleet.json`（固定 7 台）裡的（通常是之前手動 + Add 的同一台 Pi）→ **刪除**；
+    這台沒有可用的 Beszel 綁定（沒綁或綁的不是 up）時接手它的綁定，沒設停車位置時接手它的停車位置；
+    原本那個沒在用的 Beszel 系統是 down 的話順便刪掉
+  - 在 fleet 裡的（之前用這個 IP 的另一台 Pi，例如 DHCP 把 IP 換來換去）→ 清掉 IP 變 **No IP yet**，等它自己部署時再填回
+  - 正在跑指令的那台不動；fleet.json 讀不到時只清 IP、不刪
+  - 回應的 `removed` / `cleared` 列出處理了哪幾台（Ansible 的 Report 也會印出 `replaced …` / `took the IP of …`）
+- 回應的 `same_address_as` 只剩上面「正在跑指令」的情況才會有；`GET /api/pis` 會在雙方加上 `same_address_as`，
+  裝置清單顯示紅字 **⚠ Same Pi as …**（舊版留下的重複項目也會這樣顯示，重新部署那台 Pi 就會自動清掉）
 
 ### `GET /api/pi/<id>/commands`
 
@@ -897,11 +942,11 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
    | 狀態碼 | 什麼時候 |
    |---|---|
    | `400` | 裝置不在軸對應表（例如 `pi-003`）、不認得的指令鍵、那台 Pi 沒有這個軸、不是數字、超出行程或韌體範圍（例如 `ESP,200`） |
-   | `409` | 已經有工作在跑、某台裝置正在執行別的指令（例如有人在網頁手動操作） |
+   | `409` | 已經有工作在跑、某台裝置正在執行別的指令（例如有人在網頁手動操作）、**某根軸自 Arduino 重開後還沒 Home**（`error` 寫是哪根、要按哪個 Home） |
    | `503` | 某台裝置不在清單 / offline / no-arduino，或某根軸還沒在實機確認（`room.json` 的 `"verified": false`） |
    | `401` | 有設 `API_TOKEN` 但沒帶或帶錯 |
 
-3. **執行**：照軸對應表的順序**一次一軸**；那軸自 Arduino 開機後還沒歸位就先歸位；已經在目標的軸不送指令
+3. **執行**：照軸對應表的順序**一次一軸**；不會自動歸位（還沒歸位的軸在第 2 步就被拒絕）；已經在目標的軸不送指令
 4. 回 `202 {"status": "success", "job_id": "4766a66731a7"}`
 
 然後 ACQUA 每秒 `GET /api/motion/jobs/<job_id>`：
@@ -935,7 +980,8 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 - 也可以送 `{"setup_id": "..."}` 套用這裡存好的 setup
 - **先全部檢查才開始動**，任何一項不通過就回錯誤、一軸都不動：
   - `400`：未知的軸、不是數字、超出行程 → `problems` 列出每一項
-  - `409`：有 setup 正在跑、裝置正在執行別的指令 → `problems` 列出每一台
+  - `409`：有 setup 正在跑、裝置正在執行別的指令 → `problems` 列出每一台；
+    有軸自 Arduino 重開後還沒 Home → `problems` 是 `Not homed: <軸> (<裝置> <Home 指令>)`
   - `503`：裝置不在清單 / 不在線上，或軸還沒在實機確認（`verified: false`）/ 沒接 Pi → `problems` 列出
 - 通過就回 `202` 和 job（這時還沒動完）：
 
@@ -950,7 +996,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 | `state` | 意思 |
 |---|---|
-| `running` | 進行中；`index` 是正在處理第幾步，該步的 `state` 是 `homing`（先歸位）或 `moving` |
+| `running` | 進行中；`index` 是正在處理第幾步，該步的 `state` 是 `moving`（模擬模式還會有 `homing`：假裝先歸位） |
 | `aborting` | 收到停止，正在等目前這一軸走完 |
 | `done` | 全部到位 |
 | `error` | 某一軸失敗，`error` 說明原因，後面的軸 `skipped`（沒動） |
@@ -971,7 +1017,8 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 ```
 
 - `ready: false`：那一軸還沒接 Pi 或還沒在實機確認（`room.json`），不會真的動
-- `known: false`：那一軸自 Arduino 上次開機後還沒歸位，位置未知（`value` 是 `room.json` 的 `default`，只給 3D 畫面用）
+- `known: false`：位置未知——還沒歸位，或（升降這種不用歸位的軸）開機後還沒送過指令（`value` 是 `room.json` 的 `default`，只給 3D 畫面用）
+- `homed: false`：那一軸自 Arduino 上次開機後還沒歸位；Live 的拉桿鎖住，setup 會被拒絕（`409`）
 - `estimated: true`：正在移動中（依標稱速度推算）或位置未知
 
 ### `GET /api/beszel/agent-env`
@@ -1029,12 +1076,15 @@ python -m pytest
 | 檔案 | 內容 |
 |---|---|
 | `test_pc.py` | 裝置清單 upsert、逾時決定方式、Pi 的 busy / 409 對應、指令表轉發、健康歷史、容器、停車位置、告警、API token |
-| `test_room.py` | 軸對應表驗證（含未接線 / 未確認的軸）、移動順序、未歸位先歸位、Arduino 重開後重新歸位、失敗與停止、送出前的檢查、setup 存取、overlays |
+| `test_room.py` | 軸對應表驗證（含未接線 / 未確認的軸）、移動順序、未歸位就拒絕（不會自動歸位）、Arduino 重開後要重新手動歸位、移動中 / 兩軸之間 Arduino 重開、失敗與停止、送出前的檢查、setup 存取、overlays |
+| `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（Calibrate 算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致） |
+| `test_live.py` | 今天接好的軸：升降、天車未歸位被拒絕 / 手動 Home 後才動、各種失敗訊息、停止、reverse、確認視窗的指令 = 實際送出的指令（在 node 跑 live.js） |
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、`ERR`、超出行程、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、先歸位、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
 | `test_fleet.py` | `fleet.json` 是那 7 台、跟 Ansible inventory 一致、壞的 fleet.json（id / 名稱長度 / 車種 / 重複）、補進裝置清單時保留手動設定、沒變就不寫檔、No IP yet 不會去連（Test、指令表、setup 都直接拒絕） |
+| `test_inventory.py` | 以 inventory 為準：Ansible 註冊（PUT）時 IP 跟著換、同 IP 的手動重複項目被刪並交接 Beszel 綁定 / 停車位置、fleet 裡另一台被清成 No IP yet、跑指令中的不動；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動 |
 | `test_speakers.py` | 喇叭編號、130 cm 時 8 顆各送什麼、四捨五入、升降範圍兩端與 ±1（118 / 218、46 / 146 cm）、量過的偏移與對調左右欄、設定驗證、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
 
 Pi 端的序列埠協定測試在 Pi 專案裡。
@@ -1070,7 +1120,7 @@ curl http://localhost:5000/api/ping
    檢查 inventory 的 `cart`（標題下小字、Pi 本機網頁的 Cart 欄位），改好重跑 Ansible
 2. 紀錄顯示 **Out of range**（`Exceeded Max travel.`）：那一軸還沒校正，或目標超出校正行程。這是正常行為
 3. Arduino 重開機（Pi 重開、重新部署、USB 拔插）之後，滑軌 / 旋轉 / 桌面要先 **Home** 才能用絕對位置移動；
-   setup 工作會自己先歸位，手動操作時要自己按
+   什麼都不會自動歸位：Devices 頁會先跳 **Axis not homed** 提醒，Live / ACQUA 會拒絕，都要自己按 Home
 4. Camera lift 的升降只收 82 ~ 182 cm、桌面只收 725 ~ 775 mm，超出的值網頁不會送出
 
 ### 指令顯示 Busy

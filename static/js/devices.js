@@ -22,6 +22,7 @@ function renderList() {
           <b>${esc(label(id))}</b>
           <small>${esc([addressOf(id), cartNote(id)].filter(Boolean).join(' · '))}</small>
           ${healthLine(d.health)}
+          ${(d.same_address_as || []).length ? `<small class="dup" title="Two devices at one address are one Pi shown twice: remove the one that is not in the fleet (pi-01 … pi-07)">⚠ Same Pi as ${esc(d.same_address_as.join(', '))}</small>` : ''}
         </div>
         ${alertsFor(id).length ? `<span class="badge offline" title="${esc(alertsFor(id).map((a) => a.text).join('\n'))}">⚠ ${alertsFor(id).length}</span>` : ''}
         <span class="badge ${s}">${STATUS_TEXT[s]}</span>
@@ -293,8 +294,30 @@ async function runCommand(id, cmd, timeout) {
   return ok;
 }
 
-function runOnSelected(cmd, timeout) {
-  if (state.selected) runCommand(state.selected, cmd, timeout);
+/**
+ * Before an absolute move (SXMA,500 / RM,90 / TO,750) or a fixed position (SXML / SXMR / RT / RB)
+ * on an axis that is not homed since its Arduino restarted: ask first. Nothing homes by itself,
+ * and before a Home the firmware counts from wherever the axis stood at power-on.
+ * Resolves true to go ahead. Only a warning: a Home pressed on the Pi's own page is not seen here,
+ * and if the check itself fails the command goes ahead as before.
+ */
+async function confirmHomed(id, cmds) {
+  const query = cmds.map((c) => `command=${encodeURIComponent(c)}`).join('&');
+  const res = await api('GET', `/api/pi/${encodeURIComponent(id)}/home-check?${query}`);
+  const first = res.ok && res.data.unhomed && res.data.unhomed[0];
+  if (!first) return true;
+  return confirmDialog(
+    'Axis not homed',
+    `${first.axis} is not homed since the Arduino last restarted, so ${first.command} would start from `
+    + `an unknown zero and may end up anywhere. Press Home (${first.home_command}) first. Send anyway?`,
+    'Send anyway');
+}
+
+async function runOnSelected(cmd, timeout) {
+  const id = state.selected;
+  if (!id) return;
+  if (!(await confirmHomed(id, [cmd]))) return;
+  runCommand(id, cmd, timeout);
 }
 
 async function testDevice(id, quiet = false) {

@@ -157,3 +157,35 @@ def test_jobs_name_the_pi_without_ip(undeployed):
     with pytest.raises(RoomError) as e:
         check_devices(['pi-01', 'pi-05'])
     assert e.value.problems == ['pi-05 has no IP address yet (not deployed)']
+
+
+# ═════════════════════════ one Pi, one device ═════════════════════════
+
+def test_adding_a_second_device_for_the_same_pi_is_refused(rig):
+    resp = rig.client.post('/api/pi', json={'pi_id': 'Front-ceiling-cart', 'host': 'PI-02.test', 'port': 5000})
+    assert resp.status_code == 400 and 'already pi-02' in resp.get_json()['error']
+    assert services.store.get('Front-ceiling-cart') is None
+    # same host, another port: a different service, allowed
+    assert rig.client.post('/api/pi', json={'pi_id': 'other', 'host': 'pi-02.test', 'port': 5001}).status_code == 200
+
+
+def test_a_duplicate_is_flagged_until_ansible_registers_the_pi(rig):
+    """A device added by hand for the same Pi (e.g. from an older version, which allowed it): both
+    are listed, each says which one it duplicates, and the next deploy of that Pi (PUT) removes
+    the extra one (tests/test_inventory.py has the rules)."""
+    services.store.add('Front-ceiling-cart', {'host': 'pi-02.test', 'port': 5000})
+    pis = rig.client.get('/api/pis').get_json()['pis']
+    assert pis['pi-02']['same_address_as'] == ['Front-ceiling-cart']
+    assert pis['Front-ceiling-cart']['same_address_as'] == ['pi-02']
+    assert 'same_address_as' not in pis['pi-01']
+    resp = rig.client.put('/api/pi/pi-02', json={'host': 'pi-02.test', 'port': 5000, 'name': 'Front ceiling cart'})
+    assert resp.status_code == 200 and resp.get_json()['removed'] == ['Front-ceiling-cart']
+    pis = rig.client.get('/api/pis').get_json()['pis']
+    assert 'Front-ceiling-cart' not in pis and 'same_address_as' not in pis['pi-02']
+
+
+def test_devices_without_an_ip_are_never_duplicates(rig):
+    services.store.upsert('pi-03', {'host': '', 'port': 5000})
+    services.store.upsert('pi-04', {'host': '', 'port': 5000})
+    pis = rig.client.get('/api/pis').get_json()['pis']
+    assert 'same_address_as' not in pis['pi-03'] and 'same_address_as' not in pis['pi-04']

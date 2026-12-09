@@ -94,6 +94,7 @@ async function moveSpeaker(id, n) {
   if (!data) return;
   const plan = data.plans.find((p) => p.speaker === n);
   if (plan.problem) { toast(plan.problem, 'error'); return; }
+  if (!(await confirmHomed(id, plan.commands))) return;     // SXML / SXMR need the slider homed
   for (const cmd of plan.commands) {
     if (!(await runCommand(id, cmd, speakerTimeout(catalog, cmd)))) {
       toast(`Speaker ${n}: stopped at ${cmd} — see the command log`, 'error');

@@ -9,7 +9,8 @@
  * which firmware command). Nothing in the view moves before OK is pressed.
  *
  * Moves and setups run as jobs on the control center (POST /api/room/move | apply), one axis
- * at a time; an axis that has not been homed since its Arduino restarted is homed first.
+ * at a time. Nothing is homed automatically: an axis that is not homed since its Arduino restarted
+ * is locked (and refused by the server) until someone presses Home on the Devices page.
  *
  * Smoothing: the server estimates the position of a moving axis, but the page polls only every
  * 350 ms, so each frame eases the drawn position towards the last report (see tick). Numbers in
@@ -126,14 +127,20 @@ export function createLive({ controls, applyToScene, statusHost }) {
       // "~" marks a value that is estimated (moving) or not known (not homed yet).
       c.out.textContent = (a.known ? (a.estimated ? '~' : '') : '? ') + c.format(a.value);
       c.out.title = a.known ? (a.estimated ? 'Estimated while moving' : 'Last position sent')
-        : 'Not known: not homed since the Arduino restarted (a setup homes it first)';
+        : a.homed ? 'Not known yet: nothing sent to it since its Arduino started'
+          : 'Not known: not homed since the Arduino restarted (press Home on the Devices page)';
       c.out.classList.toggle('est', !!a.estimated);
       c.wrap.classList.toggle('moving', id === movingAxis);
-      // not wired / not verified in room.json: never moves for real (simulation is fine)
-      const locked = !a.ready && !snap.simulation;
+      // Not wired / not verified in room.json: never moves for real. Not homed: locked until
+      // someone presses Home on the Devices page (nothing homes by itself). Simulation is fine.
+      const unhomed = a.ready && !a.homed && !snap.simulation;
+      const locked = (!a.ready || unhomed) && !snap.simulation;
       c.el.disabled = busy || pendingId !== null || locked;
       c.wrap.classList.toggle('locked', locked);
-      c.wrap.title = locked ? 'Not set up for the real rig yet: fill in device / ch and set "verified": true in room.json' : '';
+      const home = manifest?.byId?.[id]?.home_command;
+      c.wrap.title = !locked ? ''
+        : unhomed ? `Not homed since its Arduino restarted: press Home${home ? ` (${home})` : ''} on the Devices page first`
+          : 'Not set up for the real rig yet: fill in device / ch and set "verified": true in room.json';
       // Keep the slider on the rig position, except while a hand is on it: the poll would
       // otherwise snatch it back mid-drag.
       const touching = document.activeElement === c.el || !c.tgt.hidden;
@@ -181,10 +188,11 @@ export function createLive({ controls, applyToScene, statusHost }) {
         (greyed out): they never move for real. Fill in their wiring in <code>room.json</code>.</div>`);
     }
 
-    const unknown = allAxes.filter((a) => !a.known && a.ready).length;
-    if (unknown && !snap.simulation) {
-      parts.push(`<div class="lvnote">${unknown} axes are not homed since their Arduino last started
-        (shown with "?"). Moving them homes them first.</div>`);
+    const unhomed = allAxes.filter((a) => a.ready && !a.homed).length;
+    if (unhomed && !snap.simulation) {
+      parts.push(`<div class="lvnote">${unhomed} axes are not homed since their Arduino last started
+        (locked, shown with "?"). Nothing homes by itself: press Home on the Devices page
+        (or Home all devices), and they unlock within a few seconds.</div>`);
     }
 
     const job = snap?.job;
@@ -261,8 +269,11 @@ export function createLive({ controls, applyToScene, statusHost }) {
             esc(moveCommand(ax, target))}</code></div>` : ''}
         </div>
         ${known ? '' : ax?.home_command
-          ? `<div class="bxnote">This axis is not homed since its Arduino restarted:
-            it is homed first (<code>${esc(ax.home_command)}</code>), then moved.</div>`
+          ? (snap?.simulation
+            ? `<div class="bxnote">Simulation: this axis pretends to home first
+              (<code>${esc(ax.home_command)}</code>), then moves.</div>`
+            : `<div class="bxnote warn">This axis is not homed since its Arduino restarted: the move
+              will be refused. Press Home (<code>${esc(ax.home_command)}</code>) on the Devices page first.</div>`)
           : `<div class="bxnote">Where this axis is now is not known yet (nothing sent to it since its
             Arduino started). It needs no homing: it goes straight to the target.</div>`}
         <div class="bxnote warn">The rig will really move, and <b>it cannot be stopped halfway</b>:
@@ -310,7 +321,14 @@ export function createLive({ controls, applyToScene, statusHost }) {
       const ax = manifest?.byId?.[r.id];
       return acc + (ax ? Math.abs(r.v - (r.cur ?? r.v)) / ax.speed : 0);
     }, 0);
-    const unhomed = rows.filter((r) => !r.known).length;
+    // Real rig: an axis that is not homed is refused by the server; say so before asking.
+    const notHomed = snap?.simulation ? [] : rows.filter((r) => snap?.axes?.[r.id]?.homed === false);
+    if (notHomed.length) {
+      toast(`Not homed since their Arduino restarted: ${notHomed.map((r) => r.c.label).join(', ')}.
+        Press Home on the Devices page first.`, 'bad', 7000);
+      return;
+    }
+    const unhomed = rows.filter((r) => !r.known && manifest?.byId?.[r.id]?.home_command).length;
 
     const yes = await confirmBox({
       title: `Apply "${label}" to the rig?`,

@@ -19,7 +19,9 @@ right after that axis has been homed (driven to its home switch) since the Ardui
 restarted. Opening the serial port resets a Mega, so a Pi reboot, a redeploy or a USB
 reconnect all make the Arduino forget every position, silently. The Pi reports an
 `arduino_session` that changes on every restart; when it changes, every axis on that
-device counts as not homed, and the next setup homes it before moving it.
+device counts as not homed. Nothing is homed automatically: a setup that needs an axis that
+is not homed is refused (409) until someone homes it by hand (Home on the Devices page,
+Home & park, Home all devices), and the Devices page asks before an absolute move on it.
 
 Positions are what we last *sent*, not measured: the steppers are open loop, and asking
 the firmware (SXP...) would just echo its own step count back.

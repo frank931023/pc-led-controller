@@ -2,8 +2,9 @@
 How one step (one axis) of a job is carried out. The job loop in jobs.py is the same for
 every kind of job; only the runner differs:
 
-  RigRunner        the real rig: home first when needed, then the absolute move, through
-                   the Pi (dispatch.run), with the firmware's answer checked
+  RigRunner        the real rig: the absolute move through the Pi (dispatch.run), with the
+                   firmware's answer checked. It never homes by itself: an axis that is not
+                   homed fails the step (the job checks this before it starts, too)
   SimulatedRunner  no hardware: the move plays out in time at `speed` times the nominal
                    speed, the pretend position is updated at the end
 
@@ -32,18 +33,16 @@ class RigRunner:
         timeout, _ = resolve_timeout(ax.device, None)
         self.room.sync_sessions([ax.device])
         if ax.needs_home and not state.homed(ax.device, ax.ch):
-            self._home(step, ax, timeout)
+            # Checked when the setup was accepted; the Arduino restarted since then. Nothing is
+            # homed automatically: someone homes it by hand.
+            raise StepFailed(f'{ax.id} is not homed: {ax.device} restarted its Arduino since the setup '
+                             f'was accepted. Home it ({ax.home_command} on the Devices page), then try again')
         session = state.session(ax.device)
         self._send(step, ax, step['command'], timeout, 'moving', step['to'])
         if ax.needs_home and state.session(ax.device) != session:
-            # The Arduino restarted while moving: its zero is gone, so the move went
-            # nowhere meaningful. Home and move again (once).
-            self._home(step, ax, timeout)
-            self._send(step, ax, step['command'], timeout, 'moving', step['to'])
-
-    def _home(self, step, ax, timeout):
-        step['homed_first'] = True
-        self._send(step, ax, ax.home_command, timeout, 'homing', ax.home_position)
+            # Its zero is gone, so the move went nowhere meaningful (the position is forgotten).
+            raise StepFailed(f'{ax.device} restarted its Arduino while moving {ax.id}: where it is now is not '
+                             f'known. Home it ({ax.home_command} on the Devices page), then try again')
 
     def _send(self, step, ax, command, timeout, phase, goal):
         self.room.begin_phase(step, phase, goal)

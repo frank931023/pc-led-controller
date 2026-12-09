@@ -75,6 +75,22 @@ def check_ready_for_rig(by_id, wanted):
         raise RoomError('Some axes are not set up for the real rig yet', 503, problems)
 
 
+def check_homed(by_id, wanted, state):
+    """
+    On the real rig nothing is homed automatically: an axis with a home switch moves only after
+    someone homed it (Home on the Devices page, Home & park, Home all devices) since its
+    Arduino last restarted. Before that its zero is wherever it stood at power-on, so an
+    absolute move could end up anywhere. 409: home them, then send the setup again.
+    """
+    missing = [f'{aid} ({by_id[aid].device} {by_id[aid].home_command})' for aid in wanted
+               if by_id[aid].wired and by_id[aid].needs_home
+               and not state.homed(by_id[aid].device, by_id[aid].ch)]
+    if missing:
+        raise RoomError('Some axes are not homed since their Arduino last restarted: home them on the '
+                        'Devices page (Home, or Home all devices), then try again', 409,
+                        ['Not homed: ' + ', '.join(missing)])
+
+
 def check_devices(devices):
     """Busy (worth retrying later) is 409; offline / missing / no Arduino is 503."""
     busy, down = [], []
@@ -175,6 +191,7 @@ class Room:
             if mode == 'rig':
                 check_devices(devices)
                 self.sync_sessions(devices)
+                check_homed(by_id, wanted, self.state)
             job = self._plan(by_id, wanted, devices, name, source, mode, settings['speed'])
             self._jobs[job['id']] = job
             self._current = job['id']

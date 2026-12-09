@@ -158,6 +158,7 @@ def test_not_while_a_real_setup_is_moving(rig, monkeypatch):
         release.wait(5)
         return rig.send(device, command, timeout)
 
+    rig.home('pi-01', 'SYH')
     monkeypatch.setattr(pi_client, 'send_command', held_back)
     rig.client.post('/api/room/apply', json={'axes': {'a.lift': 1.0}})
     resp = start(rig, 'one-setup')

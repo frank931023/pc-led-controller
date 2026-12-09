@@ -64,6 +64,15 @@ class FakePis:
     def commands(self, device_id=None):
         return [c for d, c in self.sent if device_id in (None, d)]
 
+    def home(self, device_id, *commands):
+        """Press Home by hand (the command API, as the Devices page does): nothing homes by
+        itself any more. Leaves these commands out of `sent`, so a test sees only its job's."""
+        before = len(self.sent)
+        for command in commands:
+            resp = self.client.post(f'/api/pi/{device_id}/command', json={'command': command})
+            assert resp.status_code == 200, resp.get_json()
+        del self.sent[before:]
+
 
 @pytest.fixture
 def rig(monkeypatch, tmp_path):
