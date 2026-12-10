@@ -57,9 +57,9 @@ async function refresh() {
   renderHealth();
   renderPark();
   renderSpeakers();
-  renderBusy();
+  renderLock();
   loadLog(state.selected);
-  if (!state.catalogs[state.selected] && !['offline', 'no-ip'].includes(statusOf(state.selected))) loadCatalog(state.selected);
+  loadCatalog(state.selected);                  // once the Pi answers (it skips a Pi it cannot ask)
 }
 
 // ===== Events (one delegated handler; no inline onclick strings) =====
@@ -107,7 +107,7 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'rename': startRename(); break;
-    case 'test': testDevice(state.selected); break;
+    case 'test': testSelected(); break;
     case 'home-all': homeAll(); break;
     case 'test-all': testAll(); break;
     case 'open-monitoring': openMonitoring(); break;
@@ -120,7 +120,7 @@ document.addEventListener('click', (e) => {
     }
     case 'unlink':
       e.preventDefault();
-      linkSystem(state.selected, null, 'Unlinked. Use Link to connect it again.');
+      unlinkSelected();
       break;
     case 'auto-link': linkSystem(state.selected, '', 'Auto-link on'); break;
     case 'open-charts':
@@ -199,6 +199,7 @@ const linkedDevice = location.hash.startsWith('#device=') ? decodeURIComponent(l
 if (linkedDevice) state.selected = linkedDevice;
 const HASH_VIEWS = { '#health': 'monitoring', '#scripts': 'scripts' };
 setView(HASH_VIEWS[location.hash] || (linkedDevice ? 'devices' : savedView));
+loadCartCatalogs();
 refresh();
 if (location.hash === '#monitoring') openMonitoring();   // shareable link to the setup steps
 setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);

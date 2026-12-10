@@ -10,7 +10,8 @@
      {
       "cmd": "EGP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -26,11 +27,6 @@
     "title": "Camera Slider",
     "range": "left or right cameras centered",
     "actions": [
-     {
-      "cmd": "SXC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
      {
       "cmd": "SXH",
       "label": "Home",
@@ -49,7 +45,8 @@
      {
       "cmd": "SXP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ]
    }
@@ -68,11 +65,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SXC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SXH",
       "label": "Home",
       "timeout": 130
@@ -80,7 +72,8 @@
      {
       "cmd": "SXP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -101,11 +94,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SYC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SYH",
       "label": "Home",
       "timeout": 130
@@ -113,7 +101,8 @@
      {
       "cmd": "SYP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -134,11 +123,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SZC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SZH",
       "label": "Home",
       "timeout": 130
@@ -146,7 +130,8 @@
      {
       "cmd": "SZP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -174,7 +159,8 @@
      {
       "cmd": "RP",
       "label": "Angle",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -193,7 +179,8 @@
      {
       "cmd": "ERC",
       "label": "Front or rear?",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ]
    }
@@ -215,11 +202,6 @@
     "range": "camera on top or bottom",
     "actions": [
      {
-      "cmd": "RC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "RH",
       "label": "Home",
       "timeout": 130
@@ -237,7 +219,8 @@
      {
       "cmd": "RP",
       "label": "Top or bottom?",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ]
    },
@@ -246,11 +229,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SYC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SYH",
       "label": "Home",
       "timeout": 130
@@ -258,7 +236,8 @@
      {
       "cmd": "SYP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -290,11 +269,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SXC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SXH",
       "label": "Home",
       "timeout": 130
@@ -302,7 +276,8 @@
      {
       "cmd": "SXP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -323,11 +298,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SYC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SYH",
       "label": "Home",
       "timeout": 130
@@ -335,7 +305,8 @@
      {
       "cmd": "SYP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -356,11 +327,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SZC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SZH",
       "label": "Home",
       "timeout": 130
@@ -368,7 +334,8 @@
      {
       "cmd": "SZP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -389,11 +356,6 @@
     "range": "-180° – 180°",
     "actions": [
      {
-      "cmd": "RC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "RH",
       "label": "Home",
       "timeout": 130
@@ -401,7 +363,8 @@
      {
       "cmd": "RP",
       "label": "Angle",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -431,11 +394,6 @@
     "range": "open 725 – 775 mm, or folded",
     "actions": [
      {
-      "cmd": "TC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "TH",
       "label": "Home",
       "timeout": 130
@@ -448,7 +406,8 @@
      {
       "cmd": "TP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -465,11 +424,6 @@
     "range": "mm from home",
     "actions": [
      {
-      "cmd": "SYC",
-      "label": "Calibrate",
-      "timeout": 130
-     },
-     {
       "cmd": "SYH",
       "label": "Home",
       "timeout": 130
@@ -477,7 +431,8 @@
      {
       "cmd": "SYP",
       "label": "Position",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ],
     "move": {
@@ -500,7 +455,8 @@
      {
       "cmd": "ERC",
       "label": "Front or rear?",
-      "timeout": 10
+      "timeout": 10,
+      "query": true
      }
     ]
    }

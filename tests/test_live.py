@@ -226,7 +226,7 @@ def test_not_calibrated_axis_fails_with_a_clear_message(today):
     today.failing['SXMA,1100'] = ['Max Travel = -1', 'Exceeded Max travel.']
     job = finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
     assert job['state'] == 'error'
-    assert 'not calibrated' in job['error'] and 'Calibrate' in job['error']
+    assert 'not calibrated' in job['error'] and 'send SXC once from Custom command' in job['error']
     assert not live(today)['axes']['micRig1.x']['known']             # it may have stopped anywhere
 
 

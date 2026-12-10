@@ -51,7 +51,7 @@ function renderSpeakers() {
   if (input && !input.value && data.height_cm != null) input.value = data.height_cm;
   const html = data.error ? `<div class="empty">${esc(data.error)}</div>` : speakerGridHtml(data);
   const body = $('#spk-body');
-  if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; renderBusy(); }
+  if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; renderLock(); }
 }
 
 function speakerGridHtml(data) {
@@ -94,7 +94,8 @@ async function moveSpeaker(id, n) {
   if (!data) return;
   const plan = data.plans.find((p) => p.speaker === n);
   if (plan.problem) { toast(plan.problem, 'error'); return; }
-  if (!(await confirmHomed(id, plan.commands))) return;     // SXML / SXMR need the slider homed
+  const intro = `Speaker ${n} to the middle at ${data.height_cm} cm.`;
+  if (!(await confirmMoves(`Move ${label(id)}?`, [{ id, cmds: plan.commands }], intro))) return;
   for (const cmd of plan.commands) {
     if (!(await runCommand(id, cmd, speakerTimeout(catalog, cmd)))) {
       toast(`Speaker ${n}: stopped at ${cmd} — see the command log`, 'error');

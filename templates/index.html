@@ -7,7 +7,7 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23009B85'/%3E%3Ctext x='16' y='22' font-family='Segoe UI,sans-serif' font-size='17' font-weight='700' fill='white' text-anchor='middle'%3EM%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ v }}">
 </head>
-<body{% if preview %} class="preview" data-catalogs="{{ url_for('static', filename='preview/catalogs.json') }}?v={{ v }}"{% endif %}>
+<body data-catalogs="{{ url_for('static', filename='catalogs.json') }}?v={{ v }}"{% if preview %} class="preview"{% endif %}>
 {% if preview %}<div class="pvbar">Preview — pretend devices. <b>Buttons do nothing</b>: no command is sent to any Pi. <a href="/">Back to the real devices</a></div>{% endif %}
 <div class="shell">
   <nav class="nav">

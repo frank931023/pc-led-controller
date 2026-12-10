@@ -35,9 +35,19 @@ def json_object():
 
 def device_view(device_id, device, device_health=None):
     """A device as the API returns it: stored fields + live status + health.
-    cart: what the Pi itself reports once it has been online, else the inventory's."""
+    cart: what the Pi itself reports once it has been online, else the inventory's.
+    cart_problem: why the two disagree (the page locks the controls until they agree), or None."""
     live = services.monitor.snapshot(device_id)
     if not device.get('host'):
         live['status'] = pi_client.NO_IP          # nothing to probe: known at once, no "checking"
     return {**device, **live, 'cart': live.get('cart') or device.get('cart') or None,
+            'cart_problem': cart_problem(device.get('cart'), live.get('cart')),
             'health': device_health}
+
+
+def cart_problem(inventory_cart, reported_cart):
+    """The Pi runs as another kind of cart than inventory.yml says: its .env is out of date."""
+    if inventory_cart and reported_cart and inventory_cart != reported_cart:
+        return (f'inventory.yml says cart: {inventory_cart}, but the Pi runs as {reported_cart}: '
+                'deploy it again (ansible-playbook site.yml)')
+    return None

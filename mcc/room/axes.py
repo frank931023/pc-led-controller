@@ -376,6 +376,14 @@ class RoomConfig:
             return {'path': self._path, 'error': self._error}
 
 
+def _calibrate_hint(command):
+    """How to calibrate the axis a command moves (calibrate has no button: custom command only)."""
+    parsed = parse_command(command)
+    name = parsed and CHANNELS[parsed[1]].calibrate
+    where = 'from Custom command on the Devices page'
+    return f'send {name} once {where}' if name else f'calibrate it once {where}'
+
+
 def firmware_failure(command, body):
     """
     Why a command that came back from the Pi still did not do its job, or None.
@@ -392,7 +400,7 @@ def firmware_failure(command, body):
         travel = next((m.group(1) for m in map(_MAX_TRAVEL_RE.search, lines) if m), None)
         if travel is not None and int(travel) < 0:
             return (f'{command}: beyond the calibrated travel — this axis is not calibrated '
-                    f'(Max Travel = {travel}): run its Calibrate once on the Devices page')
+                    f'(Max Travel = {travel}): {_calibrate_hint(command)}')
         if travel is not None:
             return (f'{command}: beyond the calibrated travel (Max Travel = {travel} mm): '
                     'check the target, or the axis\'s min / max in room.json')

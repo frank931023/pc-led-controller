@@ -180,6 +180,20 @@ def test_device_list_shows_no_ip(undeployed):
     assert pis['pi-01']['status'] == pi_client.ONLINE
 
 
+@pytest.mark.parametrize('reported, problem', [
+    (None, None),                                  # not online yet: the inventory's cart is all we know
+    ('camera-lift', None),
+    ('hat', 'inventory.yml says cart: camera-lift, but the Pi runs as hat: deploy it again'),
+])
+def test_a_pi_running_as_another_cart_is_flagged(rig, monkeypatch, reported, problem):
+    """The page locks the controls until the inventory and the Pi agree on the kind of cart."""
+    services.store.inventory.set('pi-01', host='10.0.0.1', cart='camera-lift')
+    monkeypatch.setitem(services.monitor._info, 'pi-01', {'cart': reported})
+    pi = rig.client.get('/api/pis').get_json()['pis']['pi-01']
+    assert pi['cart'] == (reported or 'camera-lift')
+    assert (pi['cart_problem'] or '').startswith(problem or '') and bool(pi['cart_problem']) == bool(problem)
+
+
 def test_device_status_stays_no_ip_whatever_the_monitor_says(undeployed):
     services.monitor.set('pi-05', pi_client.ONLINE)
     assert undeployed.client.get('/api/pis').get_json()['pis']['pi-05']['status'] == pi_client.NO_IP

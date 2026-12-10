@@ -68,6 +68,26 @@ function renderHealth() {
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
 }
 
+/** Unlink after saying exactly what it does and does not do. */
+async function unlinkSelected() {
+  const id = state.selected;
+  const h = id && state.devices[id] && state.devices[id].health;
+  if (!h) return;
+  const yes = await confirmDialog(`Unlink the monitoring agent from ${label(id)}?`, [
+    `${label(id)} now shows the health data of the Beszel monitoring agent "${h.name}".`,
+    '',
+    'After Unlink:',
+    '• The Health tiles (CPU, memory, disk, temperature…) and History are no longer shown for this device.',
+    '• It stays unlinked: it does not link to an agent again by itself.',
+    '• Nothing is deleted: the agent keeps running on the Pi, and Beszel keeps its history.',
+    '• Controls and commands work exactly as before.',
+    '',
+    'Only needed when the data shown belongs to another Pi. To undo: in Health, choose the agent '
+    + 'and press Link, or press Auto-link.',
+  ].join('\n'), 'Unlink');
+  if (yes) linkSystem(id, null, 'Unlinked. Use Link or Auto-link in Health to connect it again.');
+}
+
 async function linkSystem(id, systemId, okMsg) {
   const res = await api('POST', `/api/pi/${encodeURIComponent(id)}/beszel`, { system_id: systemId });
   if (!res.ok) { toast(`Link failed: ${res.error}`, 'error'); return; }

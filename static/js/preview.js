@@ -4,8 +4,8 @@
 // has every button of every cart. Every API call is answered here, in the browser: nothing reaches
 // the control center's API and no command reaches a Pi. Loaded right after core.js: it replaces api().
 //
-// The command catalogs are static/preview/catalogs.json, a copy of the Pi project's commands.py
-// (tests/test_preview.py checks the copy when the Pi project is next to this one).
+// The command catalogs are static/catalogs.json, a copy of the Pi project's commands.py
+// (tests/test_homing.py checks the copy when the Pi project is next to this one).
 
 const PREVIEW_DEVICES = [
   // id, label, cart, address
@@ -134,6 +134,8 @@ api = async function previewApi(method, path, body) {
   }
   if (method === 'GET' && what === 'log') return reply({ pi_id: id, log: preview.logs[id], running: null, now: Date.now() / 1000 });
   if (method === 'POST' && what === 'test') {
+    preview.logs[id].unshift({ id: preview.logs[id].length + 1, command: '?', at: Date.now() / 1000,
+      lines: ['Preview: ? was not sent to any Pi', 'OK'], result: 'OK', error: null, seconds: 0, running: false });
     return reply({ pi_id: id, pi_status: 'online', message: 'Connection successful (preview)' });
   }
   if (method === 'POST' && what === 'command') {

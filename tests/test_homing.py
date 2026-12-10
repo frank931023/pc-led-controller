@@ -18,7 +18,7 @@ from mcc.room.axes import home_needed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PI_PROJECT = os.path.join(os.path.dirname(ROOT), 'pi-arduino-connection-test-0717')
-CATALOGS = os.path.join(ROOT, 'static', 'preview', 'catalogs.json')
+CATALOGS = os.path.join(ROOT, 'static', 'catalogs.json')
 NEEDS = [
     ('SXMA,500', 'SX'), ('SYMA,0', 'SY'), ('SZMA,1500', 'SZ'), ('RM,-90', 'R'), ('TO,750', 'T'),
     ('SXML', 'SX'), ('SXMR', 'SX'), ('RT', 'R'), ('RB', 'R'),            # fixed positions
@@ -83,14 +83,271 @@ def test_the_command_api_itself_never_blocks_an_unhomed_move(rig):
     assert resp.status_code == 200 and rig.commands() == ['SXMA,500']
 
 
-def test_devices_page_asks_before_absolute_moves_and_speaker_buttons():
-    devices = open(os.path.join(ROOT, 'static', 'js', 'devices.js'), encoding='utf-8').read()
-    spk = open(os.path.join(ROOT, 'static', 'js', 'speakers.js'), encoding='utf-8').read()
-    run_on_selected = devices[devices.index('async function runOnSelected'):]
-    assert 'confirmHomed(id, [cmd])' in run_on_selected[:300]
-    assert 'confirmHomed(id, plan.commands)' in spk
-    assert '/home-check?' in devices
+NODE_CONFIRM = r'''
+const fs = require('fs');
+const vm = require('vm');
+const [dir, catalogsFile] = process.argv.slice(1);
+const button = { disabled: false, textContent: '' };
+const ctx = { console, setTimeout, encodeURIComponent, CATALOGS: JSON.parse(fs.readFileSync(catalogsFile, 'utf8')),
+              document: { querySelector: () => button, querySelectorAll: () => [] } };
+vm.createContext(ctx);
+for (const f of ['core', 'devices', 'park', 'speakers']) vm.runInContext(fs.readFileSync(`${dir}/${f}.js`, 'utf8'), ctx);
+vm.runInContext(`
+  var sent, asked, answer, unhomed = [];
+  api = async (method, url) => ({ ok: true, data: url.includes('/home-check') ? { unhomed } : {} });
+  confirmDialog = async (title, text, okLabel) => { asked.push({ title, text, okLabel }); return answer; };
+  runCommand = async (id, cmd) => { sent.push(cmd); return true; };
+  loadSpeakers = async () => ({ height_cm: 130, plans: [{ speaker: 3, commands: ['SXML', 'ESP,118'] }] });
+  toast = renderList = updateHeader = () => {};
+  for (const cart of Object.keys(CATALOGS)) {
+    state.devices[cart] = { host: '10.0.0.1', port: 5000, name: cart + ' cart', park: {}, status: 'online', cart };
+    state.catalogs[cart] = CATALOGS[cart];
+  }
+  state.devices['camera-lift'].park = { ESP: 120 };
+  state.devices.ceiling.park = { SXMA: 200 };
+  const step = async (ok, fn) => { sent = []; asked = []; answer = ok; await fn(); return { sent, asked }; };
+  const press = (id, cmd) => { state.selected = id; return runOnSelected(cmd, 10); };
+  var RESULT = { buttons: [] };
+  var RUN = (async () => {
+    // every button of every kind of cart, cancelled
+    for (const [cart, catalog] of Object.entries(CATALOGS)) {
+      for (const g of catalog.groups) {
+        for (const a of g.actions) {
+          RESULT.buttons.push({ cart, cmd: a.cmd, query: !!a.query, ...(await step(false, () => press(cart, a.cmd))) });
+        }
+        for (const m of [g.move, g.move_by].filter(Boolean)) {
+          const cmd = m.prefix + ',' + ('min' in m ? m.min : 100);
+          RESULT.buttons.push({ cart, cmd, query: false, ...(await step(false, () => press(cart, cmd))) });
+        }
+      }
+    }
+    RESULT['rig name'] = await step(false, () => press('hat', '?'));
+    RESULT['typed command'] = await step(false, () => press('hat', 'SXC'));
+    RESULT['speaker'] = await step(true, () => moveSpeaker('camera-lift', 3));
+    RESULT['speaker, cancelled'] = await step(false, () => moveSpeaker('camera-lift', 3));
+    RESULT['home & park, cancelled'] = await step(false, () => parkDevice('camera-lift'));
+    RESULT['home all, cancelled'] = await step(false, () => homeAll());
+    RESULT['home all'] = await step(true, () => homeAll());
+    // SXMA,200 parks an unhomed axis, but its Home (SXH) is sent just before: no warning
+    unhomed = [{ axis: 'X rail', command: 'SXMA,200', home_command: 'SXH' }];
+    RESULT['home & park, unhomed'] = await step(false, () => parkDevice('ceiling'));
+    unhomed = [{ axis: 'Camera slider', command: 'SXML', home_command: 'SXH' }];
+    RESULT['not homed'] = await step(true, () => press('camera-lift', 'SXML'));
+  })();
+`, ctx);
+ctx.RUN.then(() => console.log(JSON.stringify(vm.runInContext('RESULT', ctx))),
+             (e) => { console.error(e); process.exit(1); });
+'''
 
+
+@pytest.fixture(scope='module')
+def confirmations():
+    """What the Devices page asks and sends for each kind of button (the real front end in node)."""
+    if shutil.which('node') is None:
+        pytest.skip('node not installed')
+    out = subprocess.run(['node', '-e', NODE_CONFIRM, os.path.join(ROOT, 'static', 'js'), CATALOGS],
+                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def _button_ids():
+    """cart:command for every button of every catalog (the same list the node run presses)."""
+    ids = []
+    for cart, catalog in json.load(open(CATALOGS, encoding='utf-8')).items():
+        for g in catalog['groups']:
+            ids += [f"{cart}:{a['cmd']}" for a in g['actions']]
+            ids += [f"{cart}:{m['prefix']}" for m in (g.get('move'), g.get('move_by')) if m]
+    return ids
+
+
+@pytest.mark.parametrize('index', range(len(_button_ids())), ids=_button_ids())
+def test_every_button_of_every_cart_follows_the_same_rule(confirmations, index):
+    """Moves: one question in the same form for every cart, and Cancel sends nothing. Queries: sent."""
+    b = confirmations['buttons'][index]
+    if b['query']:
+        assert b['asked'] == [] and b['sent'] == [b['cmd']]
+        return
+    assert b['sent'] == [] and len(b['asked']) == 1
+    q = b['asked'][0]
+    assert q['title'] == f"Move {b['cart']} cart?" and q['okLabel'] == 'Move'
+    lines = q['text'].split('\n')
+    assert lines[0] == f"{b['cart']} cart:"
+    assert re.fullmatch(rf"1\. .+ · .+ \({re.escape(b['cmd'])}\)", lines[1]), lines[1]
+    assert 'moves for real' in q['text']
+
+
+def test_buttons_are_described_in_their_own_words(confirmations):
+    text = {b['cmd']: b['asked'][0]['text'].split('\n')[1] for b in confirmations['buttons']
+            if b['cart'] in ('camera-lift', 'table') and b['asked']}
+    assert text['ESP,82'] == '1. Elevator · Move to 82 cm (ESP,82)'
+    assert text['SXML'] == '1. Camera Slider · Left cameras to center (SXML)'
+    assert text['TO,725'] == '1. Table · Open to 725 mm (TO,725)'
+    assert text['TF'] == '1. Table · Fold (TF)'
+
+
+def test_the_rig_name_query_is_sent_without_asking(confirmations):
+    assert confirmations['rig name'] == {'sent': ['?'], 'asked': []}
+
+
+def test_a_typed_command_that_is_not_a_query_asks_like_a_button(confirmations):
+    step = confirmations['typed command']
+    assert step['sent'] == [] and '1. Custom command (SXC)' in step['asked'][0]['text']
+
+
+@pytest.mark.parametrize('name', ['speaker, cancelled', 'home & park, cancelled', 'home all, cancelled'])
+def test_multi_step_actions_ask_once_and_cancel_sends_nothing(confirmations, name):
+    step = confirmations[name]
+    assert len(step['asked']) == 1 and step['sent'] == [] and step['asked'][0]['okLabel'] == 'Move'
+
+
+def test_multi_step_actions_list_every_step_in_the_same_form(confirmations):
+    speaker = confirmations['speaker']
+    assert speaker['sent'] == ['SXML', 'ESP,118']
+    assert speaker['asked'][0]['text'].split('\n')[:5] == [
+        'Speaker 3 to the middle at 130 cm.', '', 'camera-lift cart:',
+        '1. Camera Slider · Left cameras to center (SXML)', '2. Elevator · Move to 118 cm (ESP,118)']
+    park = confirmations['home & park, cancelled']['asked'][0]
+    assert park['title'] == 'Home & park camera-lift cart?'
+    assert '1. Camera Slider · Home (SXH)\n2. Elevator · Move to 120 cm (ESP,120)' in park['text']
+
+
+def test_home_all_lists_every_device_then_homes_and_parks_them(confirmations):
+    step = confirmations['home all']
+    text = step['asked'][0]['text']
+    assert all(f'{cart} cart:' in text for cart in ('camera-lift', 'ceiling', 'dixie', 'hat', 'table'))
+    assert 'same time' in text and len(step['asked']) == 1
+    assert 'SXMA,200' in step['sent'] and 'ESP,120' in step['sent']
+
+
+def test_a_home_sent_first_in_the_same_action_counts(confirmations):
+    q = confirmations['home & park, unhomed']['asked'][0]
+    assert q['title'] == 'Home & park ceiling cart?' and '⚠' not in q['text']
+
+
+def test_an_unhomed_axis_is_warned_about_in_the_same_question(confirmations):
+    step = confirmations['not homed']
+    assert len(step['asked']) == 1 and step['sent'] == ['SXML']
+    assert step['asked'][0]['title'] == 'Axis not homed' and step['asked'][0]['okLabel'] == 'Send anyway'
+    assert 'Press Home (SXH) first' in step['asked'][0]['text']
+
+
+NODE_LOCK = r'''
+const fs = require('fs');
+const vm = require('vm');
+const [dir, catalogsFile] = process.argv.slice(1);
+const el = () => ({ disabled: false, hidden: false, textContent: '', dataset: {}, classList: { toggle() {} } });
+const page = { buttons: [el(), el()], inputs: [el(), el()], note: el(), test: { ...el(), textContent: 'Test' } };
+const ctx = { console, setTimeout, encodeURIComponent, CATALOGS: JSON.parse(fs.readFileSync(catalogsFile, 'utf8')), page,
+  document: {
+    querySelector: (s) => ({ '#lock': page.note, '#d-test': page.test }[s] || el()),
+    querySelectorAll: (s) => ({ '#detail .cmd': page.buttons, '#groups input, #custom': page.inputs }[s] || []),
+  } };
+vm.createContext(ctx);
+for (const f of ['core', 'devices', 'park']) vm.runInContext(fs.readFileSync(`${dir}/${f}.js`, 'utf8'), ctx);
+vm.runInContext(`
+  var sent = [], asked = [];
+  api = async (method, url) => ({ ok: true, data: url.includes('/home-check') ? { unhomed: [] } : {} });
+  confirmDialog = async (title, text) => { asked.push(text); return true; };
+  runCommand = async (id, cmd) => { sent.push(id + ' ' + cmd); return true; };
+  toast = renderList = updateHeader = () => {};
+  state.cartCatalogs = CATALOGS;
+  const ready = () => ({ host: '10.0.0.1', port: 5000, name: 'HAT cart', cart: 'hat', status: 'online', park: {} });
+  const CASES = {
+    'all fine': () => {},
+    'busy (not a lock: only its own wait)': (d) => { d.status = 'busy'; },
+    'control server down': () => { state.serverUp = false; },
+    'same address': (d) => { d.same_address_as = ['pi-02']; },
+    'no IP': (d) => { d.status = 'no-ip'; d.host = ''; },
+    'checking': (d) => { d.status = 'checking'; },
+    'offline': (d) => { d.status = 'offline'; },
+    'no Arduino': (d) => { d.status = 'no-arduino'; },
+    'cart mismatch': (d) => { d.cart_problem = 'inventory.yml says cart: table, but the Pi runs as hat'; },
+    'buttons not loaded yet': () => { delete state.catalogs.p; },
+    'buttons failed to load': () => { delete state.catalogs.p; state.catalogErrors.p = 'Cannot reach Pi'; },
+  };
+  var RESULT = { cases: {} };
+  for (const [name, change] of Object.entries(CASES)) {
+    state.serverUp = true; state.devices = { p: ready() }; state.catalogs = { p: CATALOGS.hat }; state.catalogErrors = {};
+    state.selected = 'p';
+    change(state.devices.p);
+    renderLock();
+    RESULT.cases[name] = { lock: controlsLock('p'), shown: !!shownCatalog('p'),
+      buttons: page.buttons.map((b) => b.disabled), inputs: page.inputs.map((i) => i.disabled),
+      note: page.note.hidden ? null : page.note.textContent, test: page.test.disabled };
+  }
+  var RUN = (async () => {
+    // a click that raced the lock sends nothing
+    state.serverUp = true; state.devices = { p: ready() }; state.devices.p.status = 'offline';
+    state.catalogs = { p: CATALOGS.hat }; state.selected = 'p';
+    await runOnSelected('SXH', 10);
+    RESULT.raced = { sent, asked }; sent = []; asked = [];
+    // Home all: a device that is not ready is left out, by the same rule, and said so
+    state.devices = { a: ready(), b: { ...ready(), name: 'Dixie cart', cart: 'dixie', status: 'no-arduino' } };
+    state.catalogs = { a: CATALOGS.hat, b: CATALOGS.dixie };
+    await homeAll();
+    RESULT.homeAll = { sent, asked };
+  })();
+`, ctx);
+ctx.RUN.then(() => console.log(JSON.stringify(vm.runInContext('RESULT', ctx))),
+             (e) => { console.error(e); process.exit(1); });
+'''
+
+
+@pytest.fixture(scope='module')
+def locks():
+    """The lock rules of the Devices page, run in node with the real front end."""
+    if shutil.which('node') is None:
+        pytest.skip('node not installed')
+    out = subprocess.run(['node', '-e', NODE_LOCK, os.path.join(ROOT, 'static', 'js'), CATALOGS],
+                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+LOCKED = {
+    'control server down': 'No connection to the control server',
+    'same address': 'same address as pi-02',
+    'no IP': 'No IP address yet',
+    'checking': 'Checking the connection',
+    'offline': 'Cannot reach the Pi at 10.0.0.1:5000',
+    'no Arduino': 'its Arduino does not',
+    'cart mismatch': 'inventory.yml says cart: table',
+    'buttons not loaded yet': 'Loading the buttons from the Pi',
+    'buttons failed to load': 'Cannot load the buttons from the Pi: Cannot reach Pi',
+}
+
+
+@pytest.mark.parametrize('case', list(LOCKED))
+def test_every_button_is_shown_but_locked_until_nothing_is_wrong(locks, case):
+    c = locks['cases'][case]
+    assert LOCKED[case] in c['lock'] and c['note'] == f"Controls locked: {c['lock']}"
+    assert c['shown'], 'the buttons are still on screen (from the copy of the catalog)'
+    assert all(c['buttons']) and all(c['inputs'])
+
+
+@pytest.mark.parametrize('case', ['all fine', 'busy (not a lock: only its own wait)'])
+def test_nothing_wrong_nothing_locked(locks, case):
+    c = locks['cases'][case]
+    assert c['lock'] is None and c['note'] is None and not any(c['inputs'])
+    assert all(c['buttons']) == (case != 'all fine')          # while a command runs, the buttons wait
+
+
+@pytest.mark.parametrize('case, usable', [('offline', True), ('no Arduino', True), ('no IP', False),
+                                          ('control server down', False)])
+def test_test_stays_usable_to_check_again(locks, case, usable):
+    assert locks['cases'][case]['test'] is not usable
+
+
+def test_a_locked_device_sends_nothing_even_if_clicked(locks):
+    assert locks['raced'] == {'sent': [], 'asked': []}
+
+
+def test_home_all_leaves_out_a_device_that_is_not_ready_and_says_why(locks):
+    step = locks['homeAll']
+    assert len(step['asked']) == 1
+    assert 'Left out (not ready):\n• Dixie cart: The Pi answers, but its Arduino does not' in step['asked'][0]
+    assert step['sent'] and all(s.startswith('a ') for s in step['sent'])
 
 # ═════════════════════════ /preview ═════════════════════════
 
@@ -98,7 +355,7 @@ def test_preview_page_loads_the_fake_api_before_anything_else(rig):
     html = rig.client.get('/preview').get_data(as_text=True)
     scripts = re.findall(r'/static/js/(\w+)\.js', html)
     assert scripts[:3] == ['core', 'preview', 'devices'] and scripts[-1] == 'main'
-    assert 'Buttons do nothing' in html and 'preview/catalogs.json' in html
+    assert 'Buttons do nothing' in html and 'static/catalogs.json' in html
     assert 'motion.js' not in html                  # the job window acts on real jobs
     real = rig.client.get('/').get_data(as_text=True)
     assert 'preview' not in re.findall(r'/static/js/(\w+)\.js', real) and 'Buttons do nothing' not in real
@@ -114,7 +371,7 @@ def test_preview_catalogs_match_the_pi_project():
         sys.path.remove(PI_PROJECT)
     copy = json.load(open(CATALOGS, encoding='utf-8'))
     assert copy == {c: pi_commands.catalog(c, 130) for c in pi_commands.CARTS}, \
-        'static/preview/catalogs.json is out of date: regenerate it from the Pi project (see static/js/preview.js)'
+        'static/catalogs.json is out of date: regenerate it from the Pi project (see README)'
 
 
 NODE_PREVIEW = r'''
@@ -124,7 +381,7 @@ const fetched = [];
 const ctx = {
   console, URL, setTimeout, Set, JSON, Math, Number, String, Object, Array, Promise,
   location: { origin: 'http://preview.test' },
-  document: { body: { dataset: { catalogs: '/static/preview/catalogs.json?v=1' } } },
+  document: { body: { dataset: { catalogs: '/static/catalogs.json?v=1' } } },
   fetch: async (url) => { fetched.push(String(url));
     return { json: async () => JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) }; },
 };
@@ -160,7 +417,7 @@ def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     r = json.loads(out.stdout)
     assert 'crash' not in r, r
     # the only request preview.js ever makes: the static catalog file, once
-    assert r['fetched'] == ['/static/preview/catalogs.json?v=1']
+    assert r['fetched'] == ['/static/catalogs.json?v=1']
 
     pis = r['pis']['data']['pis']
     assert set(pis) == {'test-cart', 'pi-01', 'pi-02', 'pi-04', 'pi-05', 'pi-06'}
@@ -172,7 +429,8 @@ def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     got = r['testCart']['data']['groups']
     assert len(got) == len(every)
     cmds = {a['cmd'] for g in got for a in g['actions']} | {g[k]['prefix'] for g in got for k in ('move', 'move_by') if k in g}
-    assert {'SXML', 'SXMR', 'RT', 'RB', 'TF', 'ESP', 'RM', 'TO', 'SXMA', 'SZMR', 'ERC', 'RC'} <= cmds
+    assert {'SXML', 'SXMR', 'RT', 'RB', 'TF', 'ESP', 'RM', 'TO', 'SXMA', 'SZMR', 'ERC', 'RH'} <= cmds
+    assert not cmds & {'SXC', 'SYC', 'SZC', 'RC', 'TC'}           # calibrate: custom command only
     assert len({g['title'] for g in got}) == len(got)           # e.g. "Rotation (Dixie cart)"
 
     # the home check behaves like the server's

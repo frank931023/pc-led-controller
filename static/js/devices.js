@@ -92,23 +92,65 @@ function groupHtml(g) {
 function renderControls() {
   const el = $('#groups');
   if (!el) return;
-  const catalog = state.catalogs[state.selected];
-  if (catalog) {
-    el.innerHTML = catalog.groups.map(groupHtml).join('');
-  } else {
-    const error = state.catalogErrors[state.selected];
-    const text = state.loading[state.selected] ? 'Loading controls…'
-      : error ? `Cannot load the controls from this Pi: ${esc(error)}`
-      : 'Controls appear once this Pi is reachable.';
-    el.innerHTML = `<div class="empty">${text}</div>`;
+  const catalog = shownCatalog(state.selected);
+  const html = catalog ? catalog.groups.map(groupHtml).join('')
+    : `<div class="empty">No buttons: inventory.yml gives this Pi no known cart (cart: ${esc((state.devices[state.selected] || {}).cart || 'none')})</div>`;
+  if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
+  renderLock();
+}
+
+/**
+ * The buttons a device shows: its Pi's own catalog, else the copy for the cart inventory.yml gives
+ * it, so every button is on screen even before the Pi answers (locked until it does, see controlsLock).
+ */
+function shownCatalog(id) {
+  const d = state.devices[id];
+  return state.catalogs[id] || (d && state.cartCatalogs[d.cart]) || null;
+}
+
+/** Load the catalog copies once (static/catalogs.json). */
+async function loadCartCatalogs() {
+  try {
+    state.cartCatalogs = await (await fetch(document.body.dataset.catalogs)).json();
+  } catch {
+    state.cartCatalogs = {};       // the Pi's own catalog still shows once it answers
   }
-  renderBusy();
+  renderControls();
+  renderPark();
+}
+
+/**
+ * Why a device's controls cannot be used right now, or null when nothing is wrong. Until then
+ * everything that sends to the cart is locked — buttons, inputs, Send, speakers, Home & park — and
+ * the reason shows above them. A command running is not a lock: only its own wait (see renderLock).
+ */
+function controlsLock(id) {
+  const d = state.devices[id];
+  if (!state.serverUp) return 'No connection to the control server.';
+  if (!d) return 'This Pi is not in inventory.yml.';
+  if ((d.same_address_as || []).length) {
+    return `inventory.yml gives this Pi the same address as ${d.same_address_as.join(', ')}: `
+      + 'a command could reach the wrong cart. Fix its ansible_host.';
+  }
+  switch (statusOf(id)) {
+    case 'no-ip': return 'No IP address yet: fill in ansible_host in inventory.yml and run Ansible.';
+    case 'checking': return 'Checking the connection to the Pi…';
+    case 'offline': return `Cannot reach the Pi at ${d.host}:${d.port}: check that it is on and on the network, then press Test.`;
+    case 'no-arduino': return 'The Pi answers, but its Arduino does not: check the Arduino\'s USB cable and power, then press Test.';
+    default: break;
+  }
+  if (d.cart_problem) return d.cart_problem;
+  if (!state.catalogs[id]) {
+    const error = state.catalogErrors[id];
+    return error ? `Cannot load the buttons from the Pi: ${error}` : 'Loading the buttons from the Pi…';
+  }
+  return null;
 }
 
 /** Fetch a device's command catalog once it is reachable. Resolves to the catalog or null. */
 async function loadCatalog(id) {
   if (state.catalogs[id]) return state.catalogs[id];
-  if (state.loading[id]) return null;
+  if (state.loading[id] || ['no-ip', 'offline'].includes(statusOf(id))) return null;   // nobody to ask
   state.loading[id] = true;
   const res = await api('GET', `/api/pi/${encodeURIComponent(id)}/commands`);
   delete state.loading[id];
@@ -147,6 +189,7 @@ function renderDetail() {
       <span class="badge" id="d-badge"></span>
       <button id="d-test" data-action="test">Test</button>
     </div>
+    <div class="lock" id="lock" hidden></div>
     <div class="health" id="health"></div>
     <div class="park" id="park"></div>
     <div class="spkp" id="speakers" hidden></div>
@@ -212,16 +255,29 @@ function linesHtml(lines) {
 }
 
 /** Disable this device's command buttons while it is busy; highlight the running one. */
-function renderBusy() {
+/**
+ * Enable the selected device's controls only when nothing is wrong (controlsLock) and no command
+ * runs; say why they are locked; mark the running command's button.
+ */
+function renderLock() {
   const id = state.selected;
+  const lock = controlsLock(id);
   const cmd = busyCmd(id);
+  const waiting = !!cmd || statusOf(id) === 'busy';     // busy: the Pi runs something, maybe not ours
   const prefix = cmd ? cmd.split(',')[0] : null;
   $$('#detail .cmd').forEach((b) => {
-    b.disabled = !!cmd || b.dataset.out === '1';     // speaker out of reach stays off
+    b.disabled = !!lock || waiting || b.dataset.out === '1';     // speaker out of reach stays off
     b.classList.toggle('running', !!cmd && (b.dataset.cmd === cmd || b.dataset.prefix === prefix));
   });
+  $$('#groups input, #custom').forEach((input) => { input.disabled = !!lock; });
+  const note = $('#lock');
+  if (note) {
+    note.hidden = !lock;
+    note.textContent = lock ? `Controls locked: ${lock}` : '';
+  }
+  // Test stays usable when the Pi or its Arduino is down: it is how you check again.
   const test = $('#d-test');
-  if (test && test.textContent === 'Test') test.disabled = !!cmd;
+  if (test && test.textContent === 'Test') test.disabled = waiting || !state.serverUp || statusOf(id) === 'no-ip';
 }
 
 function tickElapsed() {
@@ -235,6 +291,7 @@ function setServerUp(up) {
   $('#nav-dot').className = 'st ' + (up ? 'ok' : 'dead');
   if (up === state.serverUp) return;
   state.serverUp = up;
+  renderLock();
   toast(up ? 'Connection to the control server restored' : 'Lost connection to the control server', up ? 'info' : 'error');
 }
 
@@ -272,8 +329,13 @@ async function loadLog(id) {
 function logItem(e, offset) {
   const at = new Date(e.at * 1000 + offset);
   if (e.running) return { cmd: e.command, at, lines: e.lines, pending: true, startedAt: at.getTime() };
-  const r = e.result ? resultLabel(e.result, e.lines) : { text: NO_ANSWER[e.error] || e.error || 'No answer', cls: 'fail' };
-  return { cmd: e.command, at, lines: e.lines, ...r };
+  return { cmd: e.command, at, lines: e.lines, ...entryLabel(e) };
+}
+
+/** The result of a finished log entry. */
+function entryLabel(e) {
+  if (e.error) return { text: NO_ANSWER[e.error] || e.error, cls: 'fail' };
+  return resultLabel(e.result, e.lines);
 }
 
 /** What the list shows: the Pi's log, plus a command sent from here a moment ago that is not in it yet. */
@@ -301,7 +363,11 @@ function finishHistory(id, entry, fields) {
 /** The firmware's last line (OK / ERROR) as a label; for ERROR, why, as far as the answer tells. */
 function resultLabel(result, lines) {
   if (result === 'OK') return { text: 'Done', cls: 'ok', ok: true };
-  if (result !== 'ERROR') return { text: result || 'No answer', cls: 'idle', ok: false };
+  if (result == null) {
+    // "?" answered with the rig name but no OK / ERROR line: an answer all the same
+    return lines.length ? { text: 'Answered, no OK', cls: 'warn', ok: true } : { text: 'No answer', cls: 'fail', ok: false };
+  }
+  if (result !== 'ERROR') return { text: result, cls: 'idle', ok: false };
   const text = lines.join(' ');
   if (/max travel\s*=\s*-\d/i.test(text)) return { text: 'Not calibrated', cls: 'warn', ok: false };
   if (/range must be|exceeded max travel/i.test(text)) return { text: 'Out of range', cls: 'warn', ok: false };
@@ -323,7 +389,7 @@ async function runCommand(id, cmd, timeout) {
   state.running[id] = { cmd, startedAt: Date.now() };
   const entry = pushHistory(id, { cmd, at: new Date(), pending: true });
   renderList();
-  if (id === state.selected) renderBusy();
+  if (id === state.selected) renderLock();
   setTimeout(() => loadLog(id), 400);          // the Pi's log shows the answer as it comes in
 
   // Server waits up to timeout + 5 s for the Pi; give it a little more before giving up here.
@@ -345,35 +411,107 @@ async function runCommand(id, cmd, timeout) {
     if (res.data.pi_status && state.devices[id]) state.devices[id].status = res.data.pi_status;
   }
   renderList();
-  if (id === state.selected) { updateHeader(); renderBusy(); }
+  if (id === state.selected) { updateHeader(); renderLock(); }
   loadLog(id);
   return ok;
 }
 
+const MOVE_WARNING = 'The rig moves for real. Make sure nothing and nobody is in its way.';
+
 /**
- * Before an absolute move (SXMA,500 / RM,90 / TO,750) or a fixed position (SXML / SXMR / RT / RB)
- * on an axis that is not homed since its Arduino restarted: ask first. Nothing homes by itself,
- * and before a Home the firmware counts from wherever the axis stood at power-on.
- * Resolves true to go ahead. Only a warning: a Home pressed on the Pi's own page is not seen here,
- * and if the check itself fails the command goes ahead as before.
+ * A command that only asks something (a position, the cart type, "?"): it never moves anything.
+ * The catalog marks its query buttons; anything else, a typed command included, may move.
  */
-async function confirmHomed(id, cmds) {
+function isQuery(catalog, cmd) {
+  const name = cmd.split(',')[0].trim();
+  if (name === '?') return true;                                   // the rig-name query (Test)
+  const actions = ((catalog && catalog.groups) || []).flatMap((g) => g.actions);
+  return actions.some((a) => a.cmd === name && a.query);
+}
+
+/**
+ * A command in the words of the cart's own buttons: "X Axis · Home", "Elevator · Move to 118 cm",
+ * "Rotation · Camera to top". A command no button sends is a "Custom command".
+ */
+function describeCommand(catalog, cmd) {
+  const [name, value] = cmd.split(',').map((part) => part.trim());
+  for (const g of (catalog && catalog.groups) || []) {
+    const action = g.actions.find((a) => a.cmd === name);
+    if (action && value === undefined) return `${g.title} · ${action.label}`;
+    const move = [g.move, g.move_by].find((m) => m && m.prefix === name);
+    if (move && value !== undefined) {
+      return `${g.title} · ${move.label} ${value}${move.unit === '°' ? '°' : ` ${move.unit}`}`;
+    }
+  }
+  return 'Custom command';
+}
+
+/**
+ * The axes that a plan's absolute moves (SXMA,500 / RM,90 / TO,750) or fixed positions
+ * (SXML / SXMR / RT / RB) would move while not homed since their Arduino restarted. Nothing homes
+ * by itself: before a Home the firmware counts from wherever the axis stood at power-on. A move is
+ * fine when the same plan sends that axis's Home before it (Home & park). A Home pressed on the
+ * Pi's own page is not seen here; if the check itself fails, nothing is reported.
+ */
+async function unhomedAxes(id, cmds) {
   const query = cmds.map((c) => `command=${encodeURIComponent(c)}`).join('&');
   const res = await api('GET', `/api/pi/${encodeURIComponent(id)}/home-check?${query}`);
-  const first = res.ok && res.data.unhomed && res.data.unhomed[0];
-  if (!first) return true;
-  return confirmDialog(
-    'Axis not homed',
-    `${first.axis} is not homed since the Arduino last restarted, so ${first.command} would start from `
-    + `an unknown zero and may end up anywhere. Press Home (${first.home_command}) first. Send anyway?`,
-    'Send anyway');
+  const unhomed = (res.ok && res.data.unhomed) || [];
+  return unhomed.filter((u) => !cmds.slice(0, cmds.indexOf(u.command)).includes(u.home_command));
+}
+
+/**
+ * The one confirmation for everything that moves the real rig — a button, a typed command, a
+ * speaker, Home & park, Home all — so a slip of the mouse moves nothing. It lists every step of
+ * every device in the words of its buttons, warns about axes that are not homed, and resolves true
+ * to go ahead. Steps that only ask something are sent without asking.
+ * plan: [{ id, cmds }]; intro: an optional first line saying what the action does.
+ */
+async function confirmMoves(title, plan, intro = null) {
+  // The buttons are locked then anyway; this also stops a click that raced the lock.
+  const locked = plan.find((p) => controlsLock(p.id));
+  if (locked) { toast(`${label(locked.id)}: ${controlsLock(locked.id)}`, 'error'); return false; }
+  const moving = plan.filter((p) => !p.cmds.every((c) => isQuery(state.catalogs[p.id], c)));
+  if (!moving.length) return true;
+  const unhomed = (await Promise.all(moving.map((p) => unhomedAxes(p.id, p.cmds)))).flat();
+  const lines = intro ? [intro, ''] : [];
+  for (const p of moving) {
+    lines.push(`${label(p.id)}:`,
+      ...p.cmds.map((c, i) => `${i + 1}. ${describeCommand(state.catalogs[p.id], c)} (${c})`), '');
+  }
+  lines.push(MOVE_WARNING);
+  for (const u of unhomed) {
+    lines.push('', `⚠ ${u.axis} is not homed since the Arduino last restarted, so ${u.command} `
+      + `would start from an unknown zero and may end up anywhere. Press Home (${u.home_command}) first.`);
+  }
+  return confirmDialog(unhomed.length ? 'Axis not homed' : title, lines.join('\n'),
+    unhomed.length ? 'Send anyway' : 'Move');
 }
 
 async function runOnSelected(cmd, timeout) {
   const id = state.selected;
   if (!id) return;
-  if (!(await confirmHomed(id, [cmd]))) return;
+  if (!(await confirmMoves(`Move ${label(id)}?`, [{ id, cmds: [cmd] }]))) return;
   runCommand(id, cmd, timeout);
+}
+
+/** Explains what Test does before it runs. Resolves true to go ahead. */
+function confirmTest(subject) {
+  return confirmDialog(`Test ${subject}?`, [
+    'Sends "?" to the Arduino (it asks for the rig name) and waits up to 3 seconds. Nothing moves.',
+    '',
+    '• If the Arduino answers: the status becomes Online, and "?" with the Arduino\'s answer '
+    + '(the rig name, then OK) appears in the command list.',
+    '• If not: the status shows why: No Arduino (the Pi answers, the Arduino does not) '
+    + 'or Offline (the Pi itself cannot be reached).',
+    '',
+    `The status is also checked by itself every ${POLL_MS / 1000} seconds; Test checks it right now.`,
+  ].join('\n'), 'Send ?');
+}
+
+async function testSelected() {
+  const id = state.selected;
+  if (id && await confirmTest(label(id))) testDevice(id);
 }
 
 async function testDevice(id, quiet = false) {
@@ -389,13 +527,14 @@ async function testDevice(id, quiet = false) {
 
   if (btn && btn.isConnected) { btn.textContent = 'Test'; btn.disabled = !!busyCmd(id); }
   renderList();
-  if (id === state.selected) updateHeader();
+  if (id === state.selected) { updateHeader(); loadLog(id); }    // the "?" and its answer
   return res.ok;
 }
 
 async function testAll() {
   const ids = deployedIds();                    // a Pi without an IP has nothing to test
   if (!ids.length) { toast('No Pi has an IP address yet', 'error'); return; }
+  if (!(await confirmTest(`all ${ids.length} devices with an IP`))) return;
   const btn = $('#btn-test-all');
   btn.disabled = true;
   btn.textContent = 'Testing…';

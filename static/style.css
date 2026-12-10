@@ -83,6 +83,7 @@ button.ghost:hover:not(:disabled) { color:var(--brand); background:var(--brand-s
 .acts { display:flex; gap:7px; margin-top:16px; }
 .acts button { flex:1; }
 .bx p { margin:4px 0 0; font-size:13px; color:var(--muted); line-height:1.6; }
+#confirm-text { white-space:pre-line; }       /* a line break in a confirm text starts a new line */
 .bx .err { min-height:18px; margin-top:10px; font-size:12px; color:var(--fail); }
 
 /* monitoring setup dialog */
@@ -119,6 +120,10 @@ button.ghost:hover:not(:disabled) { color:var(--brand); background:var(--brand-s
 .invnote { margin:0 0 10px; padding:8px 10px; font-size:11px; line-height:1.5; color:var(--fail);
            border:1px solid var(--fail); border-radius:var(--r-sm); }
 .invnote b { display:block; font-family:Consolas,"Cascadia Mono",monospace; }
+/* a device's controls are locked (not reachable, no Arduino, …): why, above its panel */
+.lock { margin:0 0 12px; padding:8px 12px; font-size:12px; line-height:1.5; color:var(--warn);
+        border:1px solid var(--warn); border-radius:var(--r-sm); background:#fffaf0; }
+#detail input:disabled { background:#f4f4f4; cursor:not-allowed; }
 .top .sp { flex:1; }
 
 .dv { display:flex; align-items:center; gap:10px; padding:10px 10px;

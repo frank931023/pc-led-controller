@@ -54,6 +54,8 @@ const state = {
   logLoading: {},     // id -> true while its log is being fetched
   running: {},        // id -> { cmd, startedAt } for commands started from this tab
   catalogs: {},       // id -> command catalog from that Pi (GET /api/pi/<id>/commands)
+  cartCatalogs: {},   // cart -> the same catalogs, copied from the Pi project (static/catalogs.json):
+                      //   the buttons a Pi that cannot be asked yet will have (shown locked)
   catalogErrors: {},  // id -> why the last catalog fetch failed
   speakers: {},      // id -> speaker plans of the camera lift cart (GET /api/pi/<id>/speakers)
   loading: {},        // id -> true while the catalog is being fetched
