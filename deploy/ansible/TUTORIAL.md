@@ -606,6 +606,7 @@ Pi 專案已經有 GitHub Actions（`.github/workflows/image.yml`），push 後�
 | 狀態 `online` 但控制中心沒有 Controls 按鈕 | 那台 Pi 跑的是舊版程式：確認 Pi 專案已 push，再跑一次 `site.yml` |
 | Pi 頁面標題是 `pi-001` | 那台不是用 Ansible 部署的（`.env` 沒有 `PI_ID`）。加進 inventory 再跑一次 |
 | Health 一直沒資料 | PC 的 Windows 防火牆要允許 8090；PC 換了 IP 就再跑一次 playbook |
+| agent log 每分鐘出現 `bad memory stats`（Containers 沒有記憶體數字） | 那台還沒打開容器記憶體統計：再跑一次 `site.yml --limit pi-0X`，它會改開機參數並重開那台（重開後所有軸要重新 Home） |
 | 每次跑都 `changed` | 回報給維護者；正常重跑應該是 `changed=0` |
 
 需要看更多細節：任何指令後面加 `-v`（或 `-vvv` 看 SSH 細節）。

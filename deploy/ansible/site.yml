@@ -9,7 +9,8 @@
 # 流程：
 #   pre_tasks（只在 PC 上跑一次）：找到控制中心 → 檢查 API token → 取得監控 agent 設定
 #   tasks（每台 Pi 各跑一次）：檢查車種與 IP → 裝套件與 Docker → 下載程式 → 找 Arduino
-#                             → 寫 .env → 啟動容器 → 等它回應 → 註冊到控制中心 → 印出結果
+#                             → 寫 .env → 啟動容器 → 等它回應 → （第一次）打開容器記憶體統計並重開機
+#                             → 確認控制中心看得到 → 印出結果
 - name: Deploy Pi controllers
   # 對 inventory.yml 裡 pis 群組的每一台執行
   hosts: pis
@@ -269,6 +270,51 @@
       register: pi_health
       until: pi_health.status == 200
       retries: 30
+      delay: 2
+
+    # 【打開容器記憶體統計：1/4】Raspberry Pi OS 預設關掉 Linux 的 memory cgroup，
+    # Beszel agent 讀不到每個容器的記憶體（log 每分鐘印 "bad memory stats"，見 Beszel issue #144），
+    # 控制中心 Containers 裡就沒有記憶體數字。要在開機參數 cmdline.txt 加上
+    # cgroup_enable=memory cgroup_memory=1 並重開機。這一步先讀現在的開機參數。
+    - name: Read the kernel command line
+      when: monitoring | bool
+      ansible.builtin.slurp:
+        src: "{{ pi_cmdline_file }}"
+      register: cmdline
+
+    # 【打開容器記憶體統計：2/4】還沒有 cgroup_memory=1 時，等一下要重開機；重開會中斷正在動的機構，
+    # 所以這台 Pi 有指令在跑就先停在這裡、什麼都不改（等它跑完再部署一次）。
+    - name: Check that the Pi runs no command before changing its boot settings
+      when: monitoring | bool and 'cgroup_memory=1' not in (cmdline.content | b64decode)
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ pi_port }}/api/status"
+      register: before_reboot
+      failed_when: before_reboot.status != 200 or before_reboot.json.arduino_status | default('') == 'busy'
+
+    # 【打開容器記憶體統計：3/4】加在行尾（cmdline.txt 必須維持一行），然後重開機。
+    # backup: true = 改之前在同一個資料夾留一份 cmdline.txt.<日期> 備份。已經有了就不動、也不會重開。
+    # 重開後 Arduino 也跟著重開，所有軸要重新 Home。容器設了 restart: unless-stopped，開機後自己起來。
+    - name: Turn on container memory statistics at boot
+      when: monitoring | bool and 'cgroup_memory=1' not in (cmdline.content | b64decode)
+      ansible.builtin.copy:
+        dest: "{{ pi_cmdline_file }}"
+        content: "{{ cmdline.content | b64decode | trim }} cgroup_enable=memory cgroup_memory=1\n"
+        backup: true
+      register: cmdline_set
+
+    - name: Restart the Pi so the setting takes effect (the Arduino restarts too; home every axis afterwards)
+      when: cmdline_set is changed
+      ansible.builtin.reboot:
+        reboot_timeout: 300
+
+    # 【打開容器記憶體統計：4/4】重開後再等 Pi 程式回應（最多約 2 分鐘），下面「確認控制中心看得到」才準。
+    - name: Wait until the Pi service answers again
+      when: cmdline_set is changed
+      ansible.builtin.uri:
+        url: "http://127.0.0.1:{{ pi_port }}/api/health"
+      register: pi_health_after
+      until: pi_health_after.status == 200
+      retries: 60
       delay: 2
 
     # 【確認控制中心看得到】從 PC 問控制中心這台 Pi 的狀態，

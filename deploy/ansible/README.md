@@ -12,7 +12,8 @@
 5. 產生 Pi 的 `.env`（`PI_ID` = inventory 的主機名稱，`CART` = inventory 的 `cart`）
 6. 有設 `pi_image` 就 `docker compose pull`，否則在 Pi 上 build；然後 `docker compose up -d`
 7. 等 Pi 的 `/api/health` 回應
-8. 印出控制中心看到的狀態、版本、序列埠
+8. 開了健康監控時：開機參數（`pi_cmdline_file`）還沒有 `cgroup_enable=memory cgroup_memory=1` 就加上去並**重開那台 Pi**，Beszel 才讀得到每個容器的記憶體（否則 agent log 每分鐘印 `bad memory stats`）。每台只會發生一次；那台有指令在跑就停下來不改。**重開後 Arduino 也重開，所有軸要重新 Home**
+9. 印出控制中心看到的狀態、版本、序列埠
 
 **可以重複執行**：沒有變更時每一步都是 `ok`、`changed=0`，不會重啟容器。
 新增 Pi = 在 inventory 加一行再跑一次；更新程式 = 再跑一次。
@@ -70,7 +71,8 @@ ansible-playbook site.yml -e pc_api_token=xxxx     # 控制中心有設 API_TOKE
 | `pi_repo_url` / `pi_repo_version` | `group_vars/all.yml` | Pi 程式碼來源與版本 |
 | `pi_image` | `group_vars/all.yml` | CI 建好的 image（例如 `ghcr.io/frank931023/pi-arduino-connection-test-0717:main`）；空 = 在 Pi 上 build |
 | `pi_dir` | `group_vars/all.yml` | Pi 上的安裝位置，預設 `/opt/pi-arduino-controller` |
-| `monitoring` | `group_vars/all.yml` | `true` = 啟動 Beszel agent；`false` = 移除 |
+| `monitoring` | `group_vars/all.yml` | `true` = 啟動 Beszel agent（並打開容器記憶體統計，見上方第 8 步）；`false` = 移除 |
+| `pi_cmdline_file` | `group_vars/all.yml` | Pi 的開機參數檔，預設 `/boot/firmware/cmdline.txt`（Raspberry Pi OS bookworm 以後） |
 | `cart` | inventory（每台，**必填**） | 那台 Pi 控制的車：`camera-lift` / `ceiling` / `dixie` / `hat` / `table`，決定控制中心顯示哪些按鈕。沒填或填錯，playbook 會停在那台 |
 | `alias` | inventory（每台） | 用途名稱，控制中心顯示的名字（例如 `HAT cart`）；不填就用主機名稱 |
 | `board` | inventory（每台） | 那台車接的 Arduino：`mega` 或 `uno`，只是記錄（部署結果會印出來），指令由 `cart` 決定；`""` = 還沒確認 |

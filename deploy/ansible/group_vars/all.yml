@@ -41,6 +41,9 @@ pi_carts: [camera-lift, ceiling, dixie, hat, table]
 # Health monitoring: fetch the Beszel agent settings from the control center and
 # start the agent on every Pi. false = stop and remove the agent.
 monitoring: true
+# Raspberry Pi boot settings file. With monitoring on, the playbook adds cgroup_enable=memory
+# cgroup_memory=1 to it once (and restarts that Pi) so Beszel can read each container's memory.
+pi_cmdline_file: /boot/firmware/cmdline.txt
 
 # Rolling updates (how many Pis at a time) are set on the command line only:
 #   ansible-playbook site.yml -e pi_batch_size=1
