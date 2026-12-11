@@ -291,16 +291,31 @@
       register: before_reboot
       failed_when: before_reboot.status != 200 or before_reboot.json.arduino_status | default('') == 'busy'
 
-    # 【打開容器記憶體統計：3/4】加在行尾（cmdline.txt 必須維持一行），然後重開機。
-    # backup: true = 改之前在同一個資料夾留一份 cmdline.txt.<日期> 備份。已經有了就不動、也不會重開。
+    # 【打開容器記憶體統計：3/4】先備份成 cmdline.txt.bak（已經有就不蓋掉），再加在行尾（cmdline.txt 必須維持一行），
+    # 然後重開機。已經有設定就整段跳過、也不會重開。
+    # 用 cp / sed 而不是 copy 模組的 backup: true：/boot/firmware 是 FAT32，檔名不能有冒號，
+    # 而 Ansible 的備份檔名帶時間（例如 cmdline.txt.123.2026-12-11@18:27:31~），會直接失敗。
     # 重開後 Arduino 也跟著重開，所有軸要重新 Home。容器設了 restart: unless-stopped，開機後自己起來。
+    - name: Back up the boot settings (cmdline.txt.bak)
+      when: monitoring | bool and 'cgroup_memory=1' not in (cmdline.content | b64decode)
+      ansible.builtin.command: cp {{ pi_cmdline_file }} {{ pi_cmdline_file }}.bak
+      args:
+        creates: "{{ pi_cmdline_file }}.bak"
+
     - name: Turn on container memory statistics at boot
       when: monitoring | bool and 'cgroup_memory=1' not in (cmdline.content | b64decode)
-      ansible.builtin.copy:
-        dest: "{{ pi_cmdline_file }}"
-        content: "{{ cmdline.content | b64decode | trim }} cgroup_enable=memory cgroup_memory=1\n"
-        backup: true
+      ansible.builtin.command: sed -i '1 s/$/ cgroup_enable=memory cgroup_memory=1/' {{ pi_cmdline_file }}
       register: cmdline_set
+
+    # 重開之前再讀一次：必須仍然是一行、而且加到了。不對就停下來不重開（還原：cp cmdline.txt.bak cmdline.txt）。
+    - name: Check the boot settings before restarting
+      when: cmdline_set is changed
+      ansible.builtin.slurp:
+        src: "{{ pi_cmdline_file }}"
+      register: cmdline_new
+      failed_when: >-
+        (cmdline_new.content | b64decode | trim).splitlines() | length != 1
+        or 'cgroup_memory=1' not in (cmdline_new.content | b64decode)
 
     - name: Restart the Pi so the setting takes effect (the Arduino restarts too; home every axis afterwards)
       when: cmdline_set is changed

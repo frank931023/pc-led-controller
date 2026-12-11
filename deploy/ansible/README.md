@@ -12,7 +12,7 @@
 5. 產生 Pi 的 `.env`（`PI_ID` = inventory 的主機名稱，`CART` = inventory 的 `cart`）
 6. 有設 `pi_image` 就 `docker compose pull`，否則在 Pi 上 build；然後 `docker compose up -d`
 7. 等 Pi 的 `/api/health` 回應
-8. 開了健康監控時：開機參數（`pi_cmdline_file`）還沒有 `cgroup_enable=memory cgroup_memory=1` 就加上去並**重開那台 Pi**，Beszel 才讀得到每個容器的記憶體（否則 agent log 每分鐘印 `bad memory stats`）。每台只會發生一次；那台有指令在跑就停下來不改。**重開後 Arduino 也重開，所有軸要重新 Home**
+8. 開了健康監控時：開機參數（`pi_cmdline_file`）還沒有 `cgroup_enable=memory cgroup_memory=1` 就加上去並**重開那台 Pi**，Beszel 才讀得到每個容器的記憶體（否則 agent log 每分鐘印 `bad memory stats`）。改之前備份成 `cmdline.txt.bak`，改完確認仍是一行才重開；每台只會發生一次；那台有指令在跑就停下來不改。**重開後 Arduino 也重開，所有軸要重新 Home**
 9. 印出控制中心看到的狀態、版本、序列埠
 
 **可以重複執行**：沒有變更時每一步都是 `ok`、`changed=0`，不會重啟容器。
