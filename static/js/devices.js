@@ -488,11 +488,18 @@ async function confirmMoves(title, plan, intro = null) {
     unhomed.length ? 'Send anyway' : 'Move');
 }
 
+/** Confirm and send one command to the selected device. Resolves to true when it was sent. */
 async function runOnSelected(cmd, timeout) {
   const id = state.selected;
-  if (!id) return;
-  if (!(await confirmMoves(`Move ${label(id)}?`, [{ id, cmds: [cmd] }]))) return;
+  if (!id) return false;
+  if (!(await confirmMoves(`Move ${label(id)}?`, [{ id, cmds: [cmd] }]))) return false;
   runCommand(id, cmd, timeout);
+  return true;
+}
+
+/** Send what was typed in an input; empty the input once it was sent (kept when cancelled). */
+async function sendTyped(input, cmd, timeout) {
+  if (await runOnSelected(cmd, timeout)) input.value = '';
 }
 
 /** Explains what Test does before it runs. Resolves true to go ahead. */

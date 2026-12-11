@@ -93,8 +93,9 @@ document.addEventListener('click', (e) => {
       runOnSelected(el.dataset.cmd, Number(el.dataset.timeout));
       break;
     case 'move': {
-      const v = moveValue($(`#mv-${el.dataset.prefix}`));
-      if (v !== null) runOnSelected(`${el.dataset.prefix},${v}`, Number(el.dataset.timeout));
+      const input = $(`#mv-${el.dataset.prefix}`);
+      const v = moveValue(input);
+      if (v !== null) sendTyped(input, `${el.dataset.prefix},${v}`, Number(el.dataset.timeout));
       break;
     }
     case 'custom': {
@@ -103,7 +104,7 @@ document.addEventListener('click', (e) => {
       if (!cmd) { toast('Enter a command first', 'error'); input.focus(); return; }
       const catalog = state.catalogs[state.selected];
       if (!catalog) { toast('Controls not loaded yet', 'error'); return; }
-      runOnSelected(cmd, catalog.default_timeout);
+      sendTyped(input, cmd, catalog.default_timeout);
       break;
     }
     case 'rename': startRename(); break;

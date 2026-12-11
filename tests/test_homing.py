@@ -133,6 +133,13 @@ vm.runInContext(`
     RESULT['home & park, unhomed'] = await step(false, () => parkDevice('ceiling'));
     unhomed = [{ axis: 'Camera slider', command: 'SXML', home_command: 'SXH' }];
     RESULT['not homed'] = await step(true, () => press('camera-lift', 'SXML'));
+    unhomed = [];
+    // a typed value (Move to / Move by / Custom command) is emptied once sent, kept when cancelled
+    state.selected = 'hat';
+    for (const [name, ok] of [['typed, sent', true], ['typed, cancelled', false]]) {
+      const input = { value: '50' };
+      RESULT[name] = { ...(await step(ok, () => sendTyped(input, 'SXMR,50', 10))), left: input.value };
+    }
   })();
 `, ctx);
 ctx.RUN.then(() => console.log(JSON.stringify(vm.runInContext('RESULT', ctx))),
@@ -149,6 +156,12 @@ def confirmations():
                          capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
+
+
+def test_a_typed_value_is_emptied_once_sent_and_kept_when_cancelled(confirmations):
+    sent, cancelled = confirmations['typed, sent'], confirmations['typed, cancelled']
+    assert sent['sent'] == ['SXMR,50'] and sent['left'] == ''
+    assert cancelled['sent'] == [] and cancelled['left'] == '50'
 
 
 def _button_ids():
