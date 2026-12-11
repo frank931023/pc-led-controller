@@ -109,18 +109,27 @@
     <h3>Pi health monitoring</h3>
     <p id="mon-state">Loading…</p>
     <div id="mon-body" hidden>
-      <ol>
-        <li>On each Pi, add these lines to the <code>.env</code> of the Pi project
-            (<code>pi-arduino-connection-test-0717</code>):</li>
-      </ol>
-      <div class="envbox"><pre id="mon-env"></pre><button data-action="copy-env">Copy</button></div>
-      <div class="warnline" id="mon-warn" hidden></div>
-      <ol start="2">
-        <li>Make sure <code>PI_ID</code> in that <code>.env</code> is the same as the Device ID here
-            (e.g. <code>pi-01</code>). That is how the Pi is matched to its health data.</li>
-        <li>Run <code>git pull &amp;&amp; docker compose up -d</code> on the Pi.
-            It shows up here within a few seconds.</li>
-      </ol>
+      <p><b>Nothing to do by hand:</b> deploying installs the agent. Run this from
+         <code>deploy/ansible</code> (one Pi: add <code>--limit pi-08</code>):</p>
+      <div class="envbox"><pre class="cmdline">ansible-playbook site.yml</pre></div>
+      <p>It writes the agent settings into each Pi's <code>.env</code> and starts the agent, named after its
+         host name in <code>inventory.yml</code>. The Pi shows up here within a few seconds.
+         Run it again after the PC changes IP, so the Pis report to the new address.</p>
+      <details>
+        <summary>Pi deployed without Ansible?</summary>
+        <ol>
+          <li>Add these lines to the <code>.env</code> of the Pi project
+              (<code>pi-arduino-connection-test-0717</code>):</li>
+        </ol>
+        <div class="envbox"><pre id="mon-env"></pre><button data-action="copy-env">Copy</button></div>
+        <div class="warnline" id="mon-warn" hidden></div>
+        <ol start="2">
+          <li>Make sure <code>PI_ID</code> in that <code>.env</code> is the same as the Device ID here
+              (e.g. <code>pi-01</code>). That is how the Pi is matched to its health data.</li>
+          <li>Run <code>docker compose up -d</code> on the Pi.</li>
+        </ol>
+        <p>Ansible overwrites this <code>.env</code> the next time it deploys that Pi.</p>
+      </details>
     </div>
     <div class="acts"><button class="ghost" data-action="close-monitoring">Close</button></div>
   </div>

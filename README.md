@@ -146,7 +146,7 @@ python app.py
    網頁直接讀它，見[裝置清單 = inventory.yml](#裝置清單--inventoryyml)
 4. **多台 Pi（推薦）**：用 [Ansible](#用-ansible-部署多台-pi) 一次部署——自動產生每台的 `.env`、啟用健康監控，第 5、6 步都不用做
 5. 手動的話：每台 Pi 照 Pi 專案 README 部署，`.env` 的 `PI_ID` 設成跟 inventory 的主機名稱一樣（例如 `pi-01`）
-6. （手動時選用）網頁左側 **⚙** 取得 agent 設定，貼到每台 Pi 的 `.env` 啟用健康監控
+6. （手動時選用）網頁左側 **⚙** 展開 **Pi deployed without Ansible?** 取得 agent 設定，貼到每台 Pi 的 `.env` 啟用健康監控
 
 ---
 
@@ -173,7 +173,7 @@ python app.py
 
 | 區塊 | 功能 |
 |---|---|
-| 左側欄 | **▦** Devices 頁、**◔** Monitoring 頁（紅色數字 = 目前的告警數）、**⬚** 3D 房間與 setup（見[3D 房間與 setup](#3d-房間與-setup)）、**⚙** 在 Pi 上啟用健康監控的說明、底部圓點 = 與控制中心伺服器的連線 |
+| 左側欄 | **▦** Devices 頁、**◔** Monitoring 頁（紅色數字 = 目前的告警數）、**⬚** 3D 房間與 setup（見[3D 房間與 setup](#3d-房間與-setup)）、**⚙** 健康監控怎麼裝（`site.yml` 自動裝；沒用 Ansible 時的手動四行）、底部圓點 = 與控制中心伺服器的連線 |
 | 裝置清單 | 就是 `deploy/ansible/inventory.yml` 裡的 Pi（見[裝置清單 = inventory.yml](#裝置清單--inventoryyml)），沒填 `ansible_host` 的顯示 **No IP yet**；inventory 有錯（找不到檔案、車種打錯、兩台同 IP）時清單上方顯示紅框；點一台切換右邊面板；顯示狀態徽章、IP、CPU／溫度、⚠ 告警數；正在跑指令時圓點變成轉圈 |
 | Home all devices | 先跳確認視窗列出會動的裝置（全部同時動）。每台先歸位（X → Y → Z → 旋轉），再移動到**那台的停車位置**（有設定的話）；裝置之間並行，某一步失敗就停止那台，結束時顯示幾台完成／失敗。見[歸位與停車位置](#歸位與停車位置) |
 | Test all connections | 先跳確認視窗說明會做什麼（不會動），再測試所有有 IP 的裝置，結束時顯示「幾台 online」 |
@@ -513,15 +513,17 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
    ```powershell
    New-NetFirewallRule -DisplayName "Beszel hub 8090" -Direction Inbound -Protocol TCP -LocalPort 8090 -Action Allow
    ```
-3. **用 PC 的區網 IP 開控制中心**（例如 `http://172.18.177.10:5001`，不要用 localhost），點左側 **⚙**，
-   按 **Copy** 複製那四行。也可以直接開 `http://<PC IP>:5001/#monitoring`。
-   - 用 localhost 開的話，給 Pi 的 `HUB_URL` 會指向 Pi 自己，視窗會顯示警告。
-     或者在 `.env` 設 `BESZEL_PUBLIC_URL` 固定網址。
-4. **每台 Pi**：把四行貼到 Pi 專案的 `.env`，確認 `PI_ID` 等於這裡的 Device ID，然後
-   `git pull && docker compose up -d`。幾秒內就會出現 Health。
+3. **每台 Pi**：`deploy/ansible` 裡跑 `ansible-playbook site.yml`（一台就加 `--limit pi-08`）。
+   部署時就會向控制中心要 hub 位址、KEY、TOKEN 寫進 Pi 的 `.env` 並啟動 agent，名稱 = inventory 的主機名稱，
+   幾秒內就會出現 Health，**不用手動做任何事**（見 [deploy/ansible](deploy/ansible/README.md)）。
+   PC 換 IP 後再跑一次，Pi 才會改連新的位址。
 
-之後新增 Pi 只要重複第 4 步——agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，
-不需要在 Beszel 網頁上手動新增系統。
+agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，不需要在 Beszel 網頁上手動新增系統。
+
+**沒用 Ansible 部署的 Pi**（備用做法）：用 PC 的區網 IP 開控制中心（不要用 localhost，否則給 Pi 的 `HUB_URL`
+會指向 Pi 自己，視窗會警告；或在 `.env` 設 `BESZEL_PUBLIC_URL`），點左側 **⚙**，展開
+**Pi deployed without Ansible?**，按 **Copy** 複製那四行貼到 Pi 專案的 `.env`，確認 `PI_ID` 等於 Device ID，
+再 `docker compose up -d`。也可以直接開 `http://<PC IP>:5001/#monitoring`。之後用 Ansible 部署那台時，`.env` 會被覆蓋。
 
 ### 與裝置清單同步
 
@@ -1138,7 +1140,7 @@ MSYS_NO_PATHCONV=1 docker exec beszel /beszel superuser upsert "$BESZEL_EMAIL" "
 
 **如果還沒有任何 Pi 接上、不在乎歷史資料**，也可以直接重建：`docker compose down`、刪掉 `beszel_data/`、
 `docker compose up -d`。hub 會用 `.env` 的帳密重新建立帳號——但 `KEY` 與 token 會換新，已經設定過的 Pi
-要重新貼一次 **⚙** 給的四行。
+要再跑一次 `ansible-playbook site.yml`（手動設定的 Pi 重新貼一次 **⚙** 給的四行）。
 
 ### 網頁打不開
 
