@@ -18,3 +18,4 @@ tests/
 pytest.ini
 .pytest_cache/
 deploy/
+arduino_script/
