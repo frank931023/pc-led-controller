@@ -362,6 +362,59 @@ def test_home_all_leaves_out_a_device_that_is_not_ready_and_says_why(locks):
     assert 'Left out (not ready):\n• Dixie cart: The Pi answers, but its Arduino does not' in step['asked'][0]
     assert step['sent'] and all(s.startswith('a ') for s in step['sent'])
 
+
+NODE_PI_PAGE = r'''
+const fs = require('fs');
+const vm = require('vm');
+const dir = process.argv[1];
+const els = {};
+const el = (s) => (els[s] = els[s] || { disabled: false, title: '', textContent: '', className: '' });
+const ctx = { console, setTimeout, encodeURIComponent, opened: [],
+              document: { querySelector: el, querySelectorAll: () => [] } };
+ctx.window = { open: (...args) => ctx.opened.push(args) };
+vm.createContext(ctx);
+for (const f of ['core', 'devices']) vm.runInContext(fs.readFileSync(`${dir}/${f}.js`, 'utf8'), ctx);
+vm.runInContext(`
+  var sent = [];
+  api = async (method, url) => { sent.push(method + ' ' + url); return { ok: true, data: {} }; };
+  runCommand = async (id, cmd) => { sent.push(cmd); };
+  var RESULT = {};
+  for (const [status, host] of [['online', '10.0.0.7'], ['offline', '10.0.0.7'], ['no-arduino', '10.0.0.7'],
+                                ['busy', '10.0.0.7'], ['no-ip', '']]) {
+    state.devices = { p: { host, port: 5000, name: 'HAT cart', status, park: {} } };
+    state.selected = 'p';
+    opened.length = 0;
+    updateHeader();
+    openPiPage();
+    RESULT[status] = { disabled: document.querySelector('#d-page').disabled, opened: opened.slice() };
+  }
+  RESULT.sent = sent;
+`, ctx);
+console.log(JSON.stringify(vm.runInContext('RESULT', ctx)));
+'''
+
+
+@pytest.fixture(scope='module')
+def pi_page():
+    """The Devices page's "Pi page ↗" button, run in node with the real front end."""
+    if shutil.which('node') is None:
+        pytest.skip('node not installed')
+    out = subprocess.run(['node', '-e', NODE_PI_PAGE, os.path.join(ROOT, 'static', 'js')],
+                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+@pytest.mark.parametrize('status', ['online', 'offline', 'no-arduino', 'busy'])
+def test_pi_page_opens_the_pis_own_page_in_a_new_tab_whatever_its_state(pi_page, status):
+    """Looking moves nothing, so it is not locked like the controls: offline is when you need it."""
+    assert pi_page[status] == {'disabled': False, 'opened': [['http://10.0.0.7:5000/', '_blank', 'noopener']]}
+
+
+def test_pi_page_needs_an_address_and_sends_nothing(pi_page):
+    assert pi_page['no-ip'] == {'disabled': True, 'opened': []}
+    assert pi_page['sent'] == []
+
 # ═════════════════════════ /preview ═════════════════════════
 
 def test_preview_page_loads_the_fake_api_before_anything_else(rig):

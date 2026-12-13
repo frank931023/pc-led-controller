@@ -89,6 +89,11 @@ const addressOf = (id) => {
   const d = state.devices[id];
   return d && d.host ? `${d.host}:${d.port}` : 'No IP yet';
 };
+/** The Pi's own read-only page (status + recent commands), or null without an address. */
+const piPageUrl = (id) => {
+  const d = state.devices[id];
+  return d && d.host ? `http://${d.host}:${d.port}/` : null;
+};
 /** Pis that can be talked to (have an address). */
 const deployedIds = () => Object.keys(state.devices).filter((id) => state.devices[id].host);
 const statusOf = (id) => {

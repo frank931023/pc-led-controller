@@ -156,7 +156,7 @@ python app.py
 
 ```
 ┌──┬─────────────┬───────────────────────────────────────────────┐
-│▦ │ Devices     │ floor c ✎                       Online  Test   │
+│▦ │ Devices     │ floor c ✎             Online  Pi page ↗  Test  │
 │◔ │ ● floor c   │ pi-01 · 172.18.177.105:5000                    │
 │⚙ │   CPU 12%   │ HEALTH  Agent CPU Memory … Uptime  History ▸   │
 │  │ ● front 1 a │ PARKING  X 200 mm · Y 500 mm   Edit  Home&park │
@@ -178,6 +178,7 @@ python app.py
 | Home all devices | 先跳確認視窗列出會動的裝置（全部同時動）。每台先歸位（X → Y → Z → 旋轉），再移動到**那台的停車位置**（有設定的話）；裝置之間並行，某一步失敗就停止那台，結束時顯示幾台完成／失敗。見[歸位與停車位置](#歸位與停車位置) |
 | Test all connections | 先跳確認視窗說明會做什麼（不會動），再測試所有有 IP 的裝置，結束時顯示「幾台 online」 |
 | Test（面板右上） | 先跳確認視窗說明：送 `?` 給 Arduino（問機台名稱）、最多等 3 秒、不會動。有回應：狀態變 **Online**，`?` 和 Arduino 的回答（名稱、`OK`）出現在指令紀錄；沒回應：狀態顯示原因（**No Arduino** = Pi 有回、Arduino 沒回；**Offline** = 連不到 Pi）。狀態本來每 5 秒自動檢查，Test 是馬上檢查一次 |
+| Pi page ↗（面板右上） | 在新分頁開那台 Pi 自己的**唯讀**網頁 `http://<Pi IP>:5000/`：Arduino 狀態、機台名稱、心跳、序列埠與版本，以及最近 50 個指令和 Arduino 的回應。那個網頁不能送任何指令，所以這顆按鈕不跳確認、Offline / No Arduino / Busy 時照樣可按（正好用來查）；只有還沒有 IP 時停用 |
 | 面板標題 | 點大標題直接改名（Enter 或點旁邊儲存、Esc 取消、清空 = 恢復原名）；下方小字是正式名稱、位址、Pi 程式版本 |
 | Health | 目前的 CPU／記憶體／磁碟／溫度；**History** 開歷史圖表，見 [Pi 健康監控](#pi-健康監控beszel)；**Unlink** 先跳確認視窗，寫清楚之後會怎樣（不再顯示這個 agent 的資料、不會自動再綁、什麼都不刪、控制照常）與怎麼復原 |
 | Parking | 這台的停車位置；**Edit** 設定、**Home & park** 只對這台執行歸位 + 停車（先確認，列出會送的指令） |
@@ -185,7 +186,7 @@ python app.py
 | Controls | 依那台的車種（inventory 的 `cart`）：滑軌 Home／Position、**Move to**（`SXMA,<mm>`）與 **Move by**（`SXMR,<mm>`）、Rotation（`RM`）、Camera lift 的升降（`ESP`，82–182 cm）與左右攝影機（`SXML` / `SXMR`）、Dixie 的上下（`RT` / `RB`）、Table 的打開／收起（`TO`，725–775 mm／`TF`）。輸入欄按 Enter 即送出，超出韌體範圍的值不會送出；確認送出後輸入欄自動清空（按 Cancel 則保留，方便修改）。**按鈕、每個指令的逾時、Home all 的順序都來自那台 Pi 的指令表**（Pi 專案的 `commands.py`），所以永遠跟它的韌體一致。**沒有 Calibrate 按鈕**：校正一次就存在 Arduino 的 EEPROM，真的要重做時從 Custom command 送（`SXC` / `SYC` / `SZC` / `RC` / `TC`）。**還沒 Home 的軸**按絕對移動（Move to / Rotate to / Open to、`SXML` / `SXMR`、`RT` / `RB`、喇叭 1–8）會先跳 **Axis not homed** 警告，按 **Send anyway** 才送，見[歸位與停車位置](#歸位與停車位置) |
 | Custom command | 按鈕清單以外的韌體指令（例如除錯用），Enter 即送出（查詢以外都先確認），送出後清空；逾時用那台 Pi 的 `COMMAND_TIMEOUT` |
 | 鎖定（黃框） | **按鈕永遠全部顯示**（Pi 還沒回應前用 `static/catalogs.json` 依 inventory 的 `cart` 畫出），但**有任何問題就全部鎖住**——Controls 的按鈕與輸入欄、Custom command、喇叭 1–8、Home & park——面板上方黃框寫出原因；問題解決後幾秒內自動解鎖。依序檢查：① 連不到控制中心伺服器 ② inventory 裡兩台同一個位址（指令可能送錯車）③ 沒有 IP（**No IP yet**）④ 剛開始檢查連線（**Checking**）⑤ 連不到 Pi（**Offline**）⑥ Pi 有回應但 Arduino 沒有（**No Arduino**）⑦ inventory 的 `cart` 跟 Pi 實際跑的車種不同（要重跑 Ansible）⑧ 按鈕清單還沒從 Pi 拿到 / 拿不到。正在跑指令（**Busy**，不論誰送的）不算問題，只是按鈕等它跑完。**Test** 在 Offline / No Arduino 時仍可按（用來重新檢查）。Home all devices 用同一套規則：沒準備好的裝置不會動，確認視窗會列出原因 |
-| 指令紀錄 | 讀那台 Pi 自己的紀錄（Pi 的 `GET /api/log`，最近 50 筆）：**不論從哪裡送的**（這頁、別的電腦、Pi 本機網頁、ACQUA）都看得到，重新整理也還在（Pi 容器重啟才清空）。每筆列出 Arduino 回的每一行（最多 20 行，多的顯示 `… N more lines`）；執行中每秒更新，邊跑邊看到已收到的行。結果為 **Done**（`OK`）/ **Out of range**（`Range must be between …` 或 `Exceeded Max travel`，沒有實際移動）/ **Not calibrated**（`Max Travel = -1`）/ **Error**（其他 `ERROR`，原因在上面幾行）/ 連線錯誤原因。Pi 還是舊版（沒有 `/api/log`）時改顯示這個分頁送過的指令，並提示要重新部署 |
+| 指令紀錄 | 讀那台 Pi 自己的紀錄（Pi 的 `GET /api/log`，最近 50 筆）：**不論從哪裡送的**（這頁、別的電腦、ACQUA、腳本）都看得到，重新整理也還在（Pi 容器重啟才清空）。每筆列出 Arduino 回的每一行（最多 20 行，多的顯示 `… N more lines`）；執行中每秒更新，邊跑邊看到已收到的行。結果為 **Done**（`OK`）/ **Out of range**（`Range must be between …` 或 `Exceeded Max travel`，沒有實際移動）/ **Not calibrated**（`Max Travel = -1`）/ **Error**（其他 `ERROR`，原因在上面幾行）/ 連線錯誤原因。Pi 還是舊版（沒有 `/api/log`）時改顯示這個分頁送過的指令，並提示要重新部署 |
 
 **預覽頁 `http://<PC IP>:5001/preview`**：同一個 Devices 頁，但裝置是假的——每種車一台，再加一台
 **Test cart (every button)** 放了所有車的所有按鈕。按鈕都按得下去、指令紀錄會出現，但**什麼都不會送到 Pi**
@@ -212,7 +213,7 @@ Arduino 重開）之後，每一軸都算「未歸位」：韌體從開機時的
 - **Devices 頁**：未歸位的軸按絕對移動（`SXMA` / `SYMA` / `SZMA` / `RM` / `TO`，以及固定位置 `SXML` / `SXMR` / `RT` / `RB`、
   喇叭按鈕）的確認視窗會變成 **Axis not homed**，多一段警告、按鈕變 **Send anyway**；**Move by**（`SXMR,<mm>` 相對移動）、
   Home、校正指令、升降 `ESP` 只有一般的移動確認。
-  只是警告不擋：控制中心只知道經過它送的 Home，從 Pi 本機網頁按的 Home 它看不到
+  只是警告不擋：控制中心只知道經過它送的 Home，直接打 Pi API 的腳本送的 Home 它看不到
 - **3D 房間 Live / ACQUA**：未歸位的軸**直接拒絕**（`409`，說明要先按哪個 Home），Live 的拉桿鎖住並顯示原因；
   按了 Home 之後幾秒內解鎖
 - 「已歸位」= 這次 Arduino 開機後，經過控制中心送過那一軸的 Home 或校正指令（`SXC` 等）而且成功（Home 失敗不算）
@@ -419,7 +420,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 徽章 | 意義 | 該做什麼 |
 |---|---|---|
 | 🟢 **Online** | Pi 正常，且 Arduino 確實有回應 | 正常，可以控制 |
-| 🟢 **Busy** | Pi 正常，正在跑一個指令——可能是別的分頁、Home all，或**直接從 Pi 本機網頁 / 腳本送的** | 等它跑完；按鈕會鎖住，清單上顯示是哪個指令 |
+| 🟢 **Busy** | Pi 正常，正在跑一個指令——可能是別的分頁、Home all，或**直接打 Pi API 的腳本 / ACQUA 送的** | 等它跑完；按鈕會鎖住，清單上顯示是哪個指令 |
 | 🟡 **No Arduino** | Pi 連得到，但 Arduino 不通 | 查那台 Pi 的 USB 線、`SERIAL_PORT`、`BAUD_RATE`、韌體 |
 | 🔴 **Offline** | 連不到 Pi 的 Flask | 查網路、IP、Pi 上的容器是否在跑 |
 | ⚪ **Checking** | 剛新增，第一次檢測還沒完成 | 等幾秒 |
@@ -704,7 +705,7 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 
 - `host` / `port` / `name` / `cart` 來自 inventory.yml，其他設定欄位來自 `data/device_settings.json`
 - `status`：`online` / `busy` / `no-arduino` / `offline` / `checking`（剛加進 inventory、還沒檢測完）/ `no-ip`（還沒有 IP，不會去連）
-- `running`：這台正在跑的指令（例如 `"SXC"`），包含不是從這裡送的（Pi 本機網頁、腳本）；沒有則為 `null`
+- `running`：這台正在跑的指令（例如 `"SXC"`），包含不是從這裡送的（ACQUA、腳本）；沒有則為 `null`
 - `checked_ago`：距離上次檢測幾秒。只要有任何 API 呼叫（網頁、腳本、Ansible），背景每 5 秒檢測一次；
   30 秒沒有任何 API 呼叫就暫停，所以這個數字變大代表狀態可能過時了
 - `app_version`、`rig_name`、`cart`、`command_timeout`、`max_command_timeout`：那台 Pi 上次回報的資訊。
@@ -794,7 +795,7 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
   兩邊的逾時永遠一致
 - 指令必須是**單行**、最多 64 字元（原因見[設計備註](#設計備註)）
 - **同一台同時只能跑一個指令**：前一個還沒結束時再送，立即回 `409`（`"busy": true`）。
-  Pi 本身也會檢查，所以從 Pi 本機網頁或腳本送的指令一樣擋得住
+  Pi 本身也會檢查，所以直接打 Pi API 的腳本送的指令一樣擋得住
 
 成功時 Pi 的回應原樣放在 `pi_response`：
 
@@ -1045,7 +1046,7 @@ python -m pytest
 |---|---|
 | `test_pc.py` | 裝置清單、逾時決定方式、Pi 的 busy / 409 對應、指令表與指令紀錄（`/log`，含舊版 Pi 的 404）轉發、健康歷史、容器、停車位置、告警、API token |
 | `test_room.py` | 軸對應表驗證（含未接線 / 未確認的軸）、移動順序、未歸位就拒絕（不會自動歸位）、Arduino 重開後要重新手動歸位、移動中 / 兩軸之間 Arduino 重開、失敗與停止、送出前的檢查、setup 存取、overlays |
-| `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（校正指令算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致、沒有校正按鈕）、確認視窗（在 node 跑真的前端：5 種車的**每一顆按鈕**都照同一個規則——查詢直接送，其他先問、格式一樣、Cancel 什麼都不送；按鈕名稱寫進視窗；自訂指令、喇叭、Home & park、Home all 用同一種視窗逐步列出；先送 Home 的軸不警告、沒 Home 的警告併在同一個視窗）、鎖定（每種問題各自鎖住全部按鈕與輸入欄、寫出原因、按鈕照樣顯示；Busy 只等不鎖；Test 在 Offline / No Arduino 仍可按；鎖住時就算點到也不送；Home all 排除沒準備好的裝置並寫出原因） |
+| `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（校正指令算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致、沒有校正按鈕）、確認視窗（在 node 跑真的前端：5 種車的**每一顆按鈕**都照同一個規則——查詢直接送，其他先問、格式一樣、Cancel 什麼都不送；按鈕名稱寫進視窗；自訂指令、喇叭、Home & park、Home all 用同一種視窗逐步列出；先送 Home 的軸不警告、沒 Home 的警告併在同一個視窗）、鎖定（每種問題各自鎖住全部按鈕與輸入欄、寫出原因、按鈕照樣顯示；Busy 只等不鎖；Test 在 Offline / No Arduino 仍可按；鎖住時就算點到也不送；Home all 排除沒準備好的裝置並寫出原因）、**Pi page ↗**（有 IP 就能開、任何狀態都能開、新分頁開 `http://<host>:<port>/`、不送任何東西；沒 IP 停用） |
 | `test_live.py` | 今天接好的軸：升降、天車未歸位被拒絕 / 手動 Home 後才動、各種失敗訊息、停止、reverse、確認視窗的指令 = 實際送出的指令（在 node 跑 live.js） |
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
@@ -1077,14 +1078,14 @@ ls -la /dev/tty*                 # Arduino 真的在嗎
 curl http://localhost:5000/api/ping
 ```
 
-也可以直接開那台 Pi 的本機網頁 `http://<Pi IP>:5000/` 看 Arduino 狀態與最近錯誤。詳見 Pi 端 README 的「故障排除」。
+也可以按 Devices 頁的 **Pi page ↗**，開那台 Pi 的唯讀網頁（`http://<Pi IP>:5000/`）看 Arduino 狀態、最近錯誤與指令紀錄。詳見 Pi 端 README 的「故障排除」。
 
 ### 顯示 🟢 Online，但車沒有動
 
 綠燈代表指令有送到 Arduino 並收到 `OK`／`ERROR`，問題多半在韌體狀態或設定（指令紀錄裡看得到 Arduino 回的每一行）：
 
 1. 紀錄顯示 **Error**，Arduino 的回應說看不懂指令：那台 Pi 的車種設錯了，按鈕跟韌體對不起來。
-   檢查 inventory 的 `cart`（標題下小字、Pi 本機網頁的 Cart 欄位），改好重跑 Ansible
+   檢查 inventory 的 `cart`（標題下小字、Pi page ↗ 開的 Pi 網頁的 Cart 欄位），改好重跑 Ansible
 2. 紀錄顯示 **Out of range**（`Exceeded Max travel.`、`Range must be between …`）：目標超出校正行程或韌體範圍；**Not calibrated**：那一軸還沒校正，從 Custom command 送一次那一軸的校正指令（例如 `SXC`；錯誤訊息會寫是哪一個）。這是正常行為
 3. Arduino 重開機（Pi 重開、重新部署、USB 拔插）之後，滑軌 / 旋轉 / 桌面要先 **Home** 才能用絕對位置移動；
    什麼都不會自動歸位：Devices 頁會先跳 **Axis not homed** 提醒，Live / ACQUA 會拒絕，都要自己按 Home
@@ -1092,7 +1093,7 @@ curl http://localhost:5000/api/ping
 
 ### 指令顯示 Busy
 
-那台裝置正在跑另一個指令（可能是別的分頁、Home all，或有人在 Pi 本機網頁上操作）。等它結束即可；
+那台裝置正在跑另一個指令（可能是別的分頁、Home all、ACQUA，或直接打 Pi API 的腳本）。等它結束即可；
 清單上那台的圓點會轉圈，面板上的按鈕也會鎖住。
 
 ### Controls 顯示「Cannot load the controls from this Pi」
@@ -1171,14 +1172,14 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 - **狀態檢測在背景、每台各自獨立**：`/api/pis` 直接回記憶體裡的結果，頁面永遠不用等離線 Pi 的逾時；
   多開幾個分頁也不會多送查詢給 Arduino。每台的檢測互不等待——一台離線、要等滿 8 秒逾時，
   不會拖慢其他台的 5 秒更新。30 秒沒有任何 API 呼叫就暫停輪詢。
-- **Busy 由 Pi 回報**：Pi 有指令在跑時，`/api/status` 不碰序列埠、直接回 `busy` 和指令名稱，所以從 Pi 本機網頁
+- **Busy 由 Pi 回報**：Pi 有指令在跑時，`/api/status` 不碰序列埠、直接回 `busy` 和指令名稱，所以從別處（ACQUA、腳本）
   送的長指令也不會讓這裡誤判成 Offline。這裡送出的指令期間則完全跳過檢測；檢測途中開始指令或收到更新的狀態時，
   那次結果也會被丟棄。
 - **逾時以 Pi 為準，而且一定明確轉發**：以前 PC 沒帶 timeout 時只等 15 秒，Pi 卻預設等 130 秒——PC 先放棄、
   把裝置標成 Offline、放掉指令鎖，下一個指令再卡在 Pi 上。現在 PC 從 `/api/status` 讀 Pi 的
   `COMMAND_TIMEOUT` / `MAX_COMMAND_TIMEOUT`，每次都把確定的數字轉發給 Pi，自己多等 5 秒。
-- **指令表由 Pi 提供**：按鈕、逾時、Home all 順序來自每台 Pi 的 `/api/commands`，PC 與 Pi 本機網頁不再各自
-  維護一份；不同 Pi 燒了不同韌體也能各自顯示正確的按鈕。
+- **指令表由 Pi 提供**：按鈕、逾時、Home all 順序來自每台 Pi 的 `/api/commands`，只在 Pi 維護
+  一份；不同 Pi 燒了不同韌體也能各自顯示正確的按鈕。
 - **指令限制單行**：Pi 會在指令後面補換行字元、原樣寫進 Serial。指令裡夾著換行的話會一次送出兩個指令，
   Pi 卻只等一個 `OK` / `ERROR`，之後的回應就全部錯位。
 - **`timeout + 5` 秒緩衝**：PC 等 Pi 的時間比轉發給 Pi 的 `timeout` 多 5 秒，讓 Pi 有機會先回報明確的錯誤
@@ -1222,7 +1223,7 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 ## 相關文件
 
 - **Raspberry Pi 端**：`../pi-arduino-connection-test-0717/`——Pi 的部署、韌體指令表、Pi API、
-  beszel-agent 啟用方式，以及單台 Pi 的本機網頁（`http://<Pi IP>:5000/`）
+  beszel-agent 啟用方式，以及單台 Pi 的唯讀本機網頁（`http://<Pi IP>:5000/`，Devices 頁的 Pi page ↗）
 - **Beszel**：https://github.com/henrygd/beszel ・ 文件 https://beszel.dev
 
 ## 許可證

@@ -413,6 +413,9 @@ pc_urls:
 所以 PC 換到另一個 IP 之後，要再跑一次 playbook，監控才會跟著換過去。
 臨時指定一個位址：`ansible-playbook site.yml -e pc_url=http://192.168.1.206:5001`。
 
+⚠ 只列**同一台 PC** 的 IP。另一台電腦（例如筆電）也開著控制中心、又排在前面的話，Pi 的監控會全部連到那台，
+正式那台的 Monitoring 頁就只會顯示 "No monitoring agent yet"。
+
 ⚠ 不能寫 `localhost` 或 `127.0.0.1`：Pi 的監控 agent 要靠這個位址連回 PC。
 
 其他設定通常不用改：

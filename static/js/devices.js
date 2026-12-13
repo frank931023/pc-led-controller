@@ -187,6 +187,7 @@ function renderDetail() {
         <small id="d-sub"></small>
       </div>
       <span class="badge" id="d-badge"></span>
+      <button id="d-page" data-action="pi-page">Pi page ↗</button>
       <button id="d-test" data-action="test">Test</button>
     </div>
     <div class="lock" id="lock" hidden></div>
@@ -221,6 +222,17 @@ function updateHeader() {
   const s = statusOf(id);
   $('#d-badge').className = `badge ${s}`;
   $('#d-badge').textContent = STATUS_TEXT[s];
+  // Usable whenever there is an address, even offline: looking moves nothing.
+  const page = piPageUrl(id);
+  $('#d-page').disabled = !page;
+  $('#d-page').title = page ? `Open ${page} in a new tab: this Pi's status and recent commands (read only)`
+                            : 'No IP address yet';
+}
+
+/** Open the selected Pi's own page in a new tab. It only shows; nothing is sent. */
+function openPiPage() {
+  const page = piPageUrl(state.selected);
+  if (page) window.open(page, '_blank', 'noopener');
 }
 
 function renderHistory() {
@@ -254,7 +266,6 @@ function linesHtml(lines) {
   return `<pre>${esc(shown.join('\n'))}${more > 0 ? `\n… ${more} more lines` : ''}</pre>`;
 }
 
-/** Disable this device's command buttons while it is busy; highlight the running one. */
 /**
  * Enable the selected device's controls only when nothing is wrong (controlsLock) and no command
  * runs; say why they are locked; mark the running command's button.

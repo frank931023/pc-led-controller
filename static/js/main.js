@@ -109,6 +109,7 @@ document.addEventListener('click', (e) => {
     }
     case 'rename': startRename(); break;
     case 'test': testSelected(); break;
+    case 'pi-page': openPiPage(); break;
     case 'home-all': homeAll(); break;
     case 'test-all': testAll(); break;
     case 'open-monitoring': openMonitoring(); break;
