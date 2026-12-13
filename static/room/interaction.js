@@ -1,16 +1,15 @@
 /**
- * Interaction: mouse dragging + sidebar sliders, kept in sync both ways.
+ * Dragging carts in the 3D view (setup mode only).
  *
- * Supports one-axis and two-axis dragging:
- *   axes: { x: {min,max} }              -> left/right only
- *   axes: { z: {min,max} }              -> front/back only
- *   axes: { x: {...}, z: {...} }        -> free on both axes, each clamped to its range
+ * A target (carts.js) is one cart:
+ *   { key, group, planeY, axes: { x: {min, max}, z: {min, max} }, get(axis), set(axis, v) }
+ *   in scene metres; only the scene axes it moves along are listed. get / set go through the
+ *   cart, so a slider and a drag always agree on where it is.
  *
  * How dragging works:
- *   1. mousedown uses a raycaster to find which draggable group was hit
- *   2. build a **horizontal** plane (through the object, normal pointing up)
- *      -- most intuitive for things on the floor; vertical-only objects use a camera-facing plane
- *   3. mousemove intersects the ray with the plane, keeps only the allowed axes and clamps them
+ *   1. pointerdown uses a raycaster to find which draggable group was hit
+ *   2. build a **horizontal** plane through the object (normal pointing up)
+ *   3. pointermove intersects the ray with the plane, keeps only the allowed axes and clamps them
  *
  * Why a plane instead of mouse deltas: under perspective projection deltas convert inaccurately,
  * while a plane intersection follows the cursor exactly however the camera is turned.
@@ -18,7 +17,7 @@
 import * as THREE from 'three';
 import { clamp, CONFIG as C } from './config.js';
 
-export function createInteraction({ renderer, camera, controls, targets, onChange }) {
+export function createInteraction({ renderer, camera, controls, targets }) {
   const raycaster = new THREE.Raycaster();
   const pointer = new THREE.Vector2();
   const plane = new THREE.Plane();
@@ -32,20 +31,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
   let enabled = true;
 
   const byKey = Object.fromEntries(targets.map((t) => [t.key, t]));
-
-  /** Current logical position of each target (not always group.position, e.g. the HATS X is a child level) */
-  const values = {};
-  for (const t of targets) {
-    values[t.key] = {};
-    for (const ax of Object.keys(t.axes)) values[t.key][ax] = t.axes[ax].default ?? 0;
-  }
-
-  function applyValue(t, axis, v) {
-    values[t.key][axis] = v;
-    // For some targets one axis applies to a child object (e.g. the HATS cross travel is the upper slider)
-    if (t.apply?.[axis]) t.apply[axis](t.group, v);
-    else t.group.position[axis] = v;
-  }
+  const value = (t, axis) => (t.axes[axis] ? t.get(axis) : t.group.position[axis]);
 
   function updatePointer(ev) {
     const r = renderer.domElement.getBoundingClientRect();
@@ -75,16 +61,6 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
     });
   }
 
-  /** Build the drag plane: horizontal for floor objects, camera-facing for Y-only objects */
-  function makePlane(t) {
-    const anchor = new THREE.Vector3(
-      values[t.key].x ?? t.group.position.x,
-      t.planeY ?? t.group.position.y,
-      values[t.key].z ?? t.group.position.z
-    );
-    plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), anchor);
-  }
-
   function onDown(ev) {
     if (!enabled || ev.button !== 0) return;
     updatePointer(ev);
@@ -95,17 +71,11 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
     controls.enabled = false;                 // don't orbit the camera while dragging an object
     renderer.domElement.style.cursor = 'grabbing';
 
-    makePlane(t);
+    const anchor = new THREE.Vector3(value(t, 'x'), t.planeY, value(t, 'z'));
+    plane.setFromNormalAndCoplanarPoint(new THREE.Vector3(0, 1, 0), anchor);
     raycaster.setFromCamera(pointer, camera);
-    if (raycaster.ray.intersectPlane(plane, hit)) {
-      offset.set(
-        (values[t.key].x ?? 0) - hit.x,
-        0,
-        (values[t.key].z ?? 0) - hit.z
-      );
-    } else {
-      offset.set(0, 0, 0);
-    }
+    if (raycaster.ray.intersectPlane(plane, hit)) offset.set(anchor.x - hit.x, 0, anchor.z - hit.z);
+    else offset.set(0, 0, 0);
     ev.preventDefault();
   }
 
@@ -126,14 +96,8 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
 
     raycaster.setFromCamera(pointer, camera);
     if (!raycaster.ray.intersectPlane(plane, hit)) return;
-
-    for (const axis of Object.keys(dragging.axes)) {
-      if (axis !== 'x' && axis !== 'z') continue;      // Y is not dragged, the slider sets it
-      const range = dragging.axes[axis];
-      const raw = hit[axis] + offset[axis];
-      const v = clamp(raw, range.min, range.max);
-      applyValue(dragging, axis, v);
-      onChange?.(dragging.key, axis, v, 'drag');
+    for (const [axis, range] of Object.entries(dragging.axes)) {
+      dragging.set(axis, clamp(hit[axis] + offset[axis], range.min, range.max));
     }
   }
 
@@ -150,21 +114,7 @@ export function createInteraction({ renderer, camera, controls, targets, onChang
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', onUp);
 
-  // Start at the defaults
-  for (const t of targets) {
-    for (const ax of Object.keys(t.axes)) applyValue(t, ax, values[t.key][ax]);
-  }
-
   return {
-    /** Set from a slider */
-    set(key, axis, value) {
-      const t = byKey[key];
-      if (!t || !t.axes[axis]) return;
-      const v = clamp(value, t.axes[axis].min, t.axes[axis].max);
-      applyValue(t, axis, v);
-      onChange?.(key, axis, v, 'slider');
-    },
-    get(key, axis) { return values[key]?.[axis]; },
     /** Turn dragging on/off. Turning it off also clears the hover highlight and cursor. */
     setEnabled(v) {
       enabled = !!v;

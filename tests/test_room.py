@@ -11,83 +11,86 @@ import pytest
 
 from helpers import apply, finished, motion, simulate
 from mcc import pi_client, services
-from mcc.room import Axis, RoomConfig, RoomConfigError, RoomState, firmware_failure, parse_axes
+from mcc.room import Axis, RoomConfig, RoomState, SurveyError, firmware_failure, load_survey, parse_survey
 from mcc.room.jobs import check_targets
-from conftest import AXES
+from conftest import SURVEY
 from mcc.setups import SetupStore, clean_overlays
 
 
-# ----- axis table -----
+# ----- axis table (built from the survey) -----
 
 def test_axis_conversion():
-    lift = Axis('a', 'pi-01', 'SY', 0.75, 1.5, 'm', 'Lift', 0.07, 1.0)
-    assert lift.move_command(1.2) == 'SYMA,450'          # mm from the home end
-    assert lift.to_room(450) == pytest.approx(1.2)
-    rot = Axis('r', 'pi-01', 'R', -180, 180, 'deg', 'Rot', 12, 0)
+    lift = Axis('a', 'a', 'pi-01', 'SY', 'Lift', 'cm', 75, 150, scale=10, origin=75, home_fw=0)
+    assert lift.move_command(120) == 'SYMA,450'          # mm from the home end
+    assert lift.to_room(450) == pytest.approx(120)
+    rot = Axis('r', 'r', 'pi-01', 'R', 'Rot', 'deg', -180, 180, home_fw=0)
     assert rot.move_command(-90) == 'RM,-90' and rot.home_command == 'RH'
 
 
-@pytest.mark.parametrize('row, message', [
-    ({'id': 'x', 'device': 'pi-01', 'ch': 'Q', 'min': 0, 'max': 1, 'unit': 'm'}, 'ch must be'),
-    ({'id': 'x', 'device': 'pi-01', 'ch': 'SX', 'min': 1, 'max': 0, 'unit': 'm'}, 'min must be below max'),
-    ({'id': 'x', 'device': 'pi 01', 'ch': 'SX', 'min': 0, 'max': 1, 'unit': 'm'}, 'bad device id'),
-    ({'id': 'x', 'device': 'pi-01', 'ch': 'SX', 'min': 'a', 'max': 1, 'unit': 'm'}, 'must be numbers'),
-    ({'id': 'x', 'device': None, 'ch': 'SX', 'min': 0, 'max': 1, 'unit': 'm'}, 'device is null'),
-    ({'id': 'x', 'device': None, 'ch': None, 'min': 0, 'max': 1, 'unit': 'm', 'verified': True}, 'verified needs'),
-    ({'id': 'x', 'device': 'pi-01', 'ch': 'SX', 'min': 0, 'max': 1, 'unit': 'm', 'verified': 'yes'}, 'true or false'),
-])
-def test_bad_axis_table_is_rejected(row, message):
-    with pytest.raises(RoomConfigError, match=message):
-        parse_axes({'axes': [row]})
+def test_one_firmware_axis_twice_on_a_cart_is_rejected():
+    raw = {**SURVEY, 'carts': {'a': {'device': 'pi-01', 'axes': {
+        'x': {'ch': 'SX', 'points': [{'fw': 0, 'from': 'left', 'cm': 10}]},
+        'y': {'ch': 'SX', 'points': [{'fw': 0, 'from': 'dixie', 'cm': 10}]}}}}}
+    with pytest.raises(SurveyError, match='SX is used by x and y'):
+        parse_survey(raw)
 
 
-def test_same_firmware_axis_twice_is_rejected():
-    row = {'device': 'pi-01', 'ch': 'SX', 'min': 0, 'max': 1, 'unit': 'm'}
-    with pytest.raises(RoomConfigError, match='already used'):
-        parse_axes({'axes': [{**row, 'id': 'a'}, {**row, 'id': 'b'}]})
+def test_one_pi_for_two_carts_is_rejected():
+    raw = {**SURVEY, 'carts': {**SURVEY['carts'], 'c': {**SURVEY['carts']['b'], 'device': 'pi-01'}}}
+    with pytest.raises(SurveyError, match='pi-01'):
+        parse_survey(raw)
 
 
-def test_bundled_axis_table_is_valid():
-    axes = parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8')))
-    assert len(axes) == 19
-    assert {a.device for a in axes if a.wired} <= {f'pi-0{i}' for i in range(1, 8)}
-    assert not any(a.verified for a in axes)                 # only a plan until checked on the rig
+@pytest.fixture(scope='module')
+def bundled():
+    return {a.id: a for a in load_survey().axes()}
 
 
-# Which firmware axes each cart has (the Pi project's commands.py), by the Pi it is on.
+def test_bundled_axis_table(bundled):
+    assert len(bundled) == 21
+    assert {a.device for a in bundled.values()} == {f'pi-0{i}' for i in range(1, 8)}
+    # only what is measured moves for real; every choice can (its commands need no measurement)
+    assert {aid for aid, a in bundled.items() if not a.verified} == {
+        'rearCeiling.y', 'frontTable.y', 'rearTable.y'}
+
+
+# Which firmware axes and fixed-position commands each cart has (the Pi project's commands.py).
 CART_CHANNELS = {'pi-01': {'E'}, 'pi-02': {'SX', 'SY', 'SZ', 'R'}, 'pi-03': {'SX', 'SY', 'SZ', 'R'},
-                 'pi-04': {'SY'}, 'pi-05': {'SX', 'SY', 'SZ', 'R'}, 'pi-06': {'SY', 'T'}, 'pi-07': {'SY', 'T'}}
+                 'pi-04': set(), 'pi-05': {'SX', 'SY', 'SZ', 'R'}, 'pi-06': {'SY', 'T'}, 'pi-07': {'SY', 'T'}}
+CART_POSITIONS = {'pi-01': {'SXML', 'SXMR'}, 'pi-04': {'RT', 'RB'}, 'pi-06': {'TF'}, 'pi-07': {'TF'}}
 
 
-def test_bundled_axis_table_only_uses_axes_the_carts_have():
-    for ax in parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8'))):
-        if ax.wired:
+def test_bundled_axis_table_only_uses_what_the_carts_have(bundled):
+    for ax in bundled.values():
+        if ax.is_choice:
+            commands = {c for c in ax.options.values() if c}
+            assert commands <= CART_POSITIONS.get(ax.device, set()), f'{ax.id}: {ax.device} has no {commands}'
+        else:
             assert ax.ch in CART_CHANNELS[ax.device], f'{ax.id}: {ax.device} has no {ax.ch}'
 
 
-def test_camera_lift_elevator_moves_the_speaker_array():
-    axes = {a.id: a for a in parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8')))}
-    assert (axes['speakers.lift'].device, axes['speakers.lift'].ch) == ('pi-01', 'E')
-    assert not axes['screen.lift'].wired
-    assert axes['speakers.lift'].move_command(1.3) == 'ESP,130'      # every library setup uses 1.3 m
+def test_camera_lift_elevator_moves_the_speaker_array(bundled):
+    ax = bundled['cameraLift.z']
+    assert (ax.device, ax.ch) == ('pi-01', 'E')
+    assert ax.move_command(26) == 'ESP,82' and ax.move_command(125) == 'ESP,182'     # as measured
 
 
-def test_bundled_travel_stays_inside_firmware_limits():
-    # Otherwise the 3D slider can reach values the firmware refuses, and the whole job is rejected.
-    for ax in parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8'))):
-        if ax.wired:
+def test_bundled_travel_stays_inside_firmware_limits(bundled):
+    # Otherwise a slider can reach values the firmware refuses, and the whole job is rejected.
+    for ax in bundled.values():
+        if not ax.is_choice:
             for end in (ax.min, ax.max):
                 assert ax.firmware_limits_problem(ax.to_device(end)) is None, (ax.id, end)
 
 
 def test_broken_edit_keeps_the_last_good_table(tmp_path):
-    path = tmp_path / 'room.json'
-    path.write_text(json.dumps(AXES), encoding='utf-8')
+    path = tmp_path / 'rig_survey.json'
+    path.write_text(json.dumps(SURVEY), encoding='utf-8')
     config = RoomConfig([str(path)])
-    assert len(config.axes()) == 6
+    assert len(config.axes()) == 5
     path.write_text('{ broken', encoding='utf-8')
     os.utime(path, (time.time() + 5, time.time() + 5))
-    assert len(config.axes()) == 6 and config.info()['error']
+    assert len(config.axes()) == 5 and config.info()['error']
 
 
 # ----- running a setup -----
@@ -106,7 +109,7 @@ def test_setup_moves_in_table_order_once_homed(rig):
     assert job['state'] == 'done'
     # table order: a.lift, a.x, a.cam, b.z; nothing is homed by the job
     assert rig.commands() == ['SYMA,500', 'SXMA,1000', 'ESP,150', 'SZMA,1000']
-    assert [s['homed_first'] for s in job['steps']] == [False] * 4
+    assert [s['kind'] for s in job['steps']] == ['move'] * 4
 
 
 def test_axes_not_homed_refuse_the_setup_and_nothing_moves(rig):
@@ -322,62 +325,67 @@ def test_examples_are_listed_applicable_and_read_only(rig):
 
 
 def test_overlays_are_saved_cleaned():
-    raw = {'points': [{'id': 'dut', 'on': 'tableFront', 'offset': [0, 0.04, 99], 'style': 'dut', 'label': 'DUT'},
+    raw = {'points': [{'id': 'dut', 'on': 'rearTable', 'offset': [0, 4, 1500], 'style': 'dut', 'label': 'DUT'},
                       {'id': 'bad id!', 'on': 'x'}],
-           'circles': [{'id': 'c', 'at': 'dut', 'radii': [1, 1.5, -2, 'x'], 'span': 'half', 'level': 'mouth'},
+           'circles': [{'id': 'c', 'at': 'dut', 'radii': [100, 150, -2, 'x', 1], 'span': 'half', 'level': 'mouth'},
                        {'id': 'empty', 'at': 'dut', 'radii': []}],
-           'distances': [{'from': 'hats', 'to': 'dut'}, {'from': 'hats', 'to': 'hats'}]}
+           'distances': [{'from': 'hat', 'to': 'dut'}, {'from': 'hat', 'to': 'hat'}]}
     out = clean_overlays(raw)
-    assert out['points'] == [{'id': 'dut', 'label': 'DUT', 'on': 'tableFront', 'offset': [0, 0.04, 10], 'style': 'dut'}]
-    assert out['circles'][0]['radii'] == [1, 1.5] and out['circles'][0]['span'] == 'half'
+    assert out['points'] == [{'id': 'dut', 'label': 'DUT', 'on': 'rearTable', 'offset': [0, 4, 1000], 'style': 'dut'}]
+    assert out['circles'][0]['radii'] == [100, 150, 5] and out['circles'][0]['span'] == 'half'   # cm, at least 5
     assert len(out['circles']) == 1
-    assert out['distances'] == [{'from': 'hats', 'to': 'dut'}]
+    assert out['distances'] == [{'from': 'hat', 'to': 'dut'}]
     assert clean_overlays('nonsense') == {'points': [], 'circles': [], 'distances': []}
 
 
 def test_saved_setup_keeps_its_overlays(rig):
-    overlays = {'circles': [{'id': 'c', 'at': 'hats', 'radii': [0.6]}]}
+    overlays = {'circles': [{'id': 'c', 'at': 'hat', 'radii': [60]}]}
     setup = rig.client.post('/api/room/setups', json={'name': 'With circle', 'axes': {'a.lift': 1.0},
                                                       'overlays': overlays}).get_json()['setup']
     again = rig.client.get(f'/api/room/setups/{setup["id"]}').get_json()['setup']
-    assert again['overlays']['circles'][0]['radii'] == [0.6]
+    assert again['overlays']['circles'][0]['radii'] == [60]
 
 
-def test_bundled_teams_examples_are_valid():
+def test_bundled_teams_examples_are_valid(bundled):
     store = SetupStore('/nonexistent', services.SETUP_LIBRARY)
     examples = [s for s in store.list() if s.get('group') == 'MS Teams V5']
     assert len(examples) == 14
-    axes = parse_axes(json.load(open(services.BUNDLED_ROOM, encoding='utf-8')))
-    by_id = {a.id: a for a in axes}
+    survey = load_survey()
+    centre = survey.carts['cameraLift'].offsets['array_centre_above'][0]
+    mouth = survey.carts['hat'].tracked_point.above[0]
+    objects = set(survey.carts)
     for s in examples:
-        assert set(s['axes']) == set(by_id), s['id']                 # every axis written
-        assert all(by_id[k].min <= v <= by_id[k].max for k, v in s['axes'].items()), s['id']
-        check_targets(by_id, s['axes'])         # within the firmware's limits too (e.g. ESP 82 … 182 cm)
+        positions = {aid for aid, a in bundled.items() if a.unit == 'cm' or a.by}
+        assert positions <= set(s['axes']) <= set(bundled), s['id']        # every position and table written
+        check_targets(bundled, s['axes'])       # inside the travel and the firmware's limits (ESP 82 … 182 cm)
         assert clean_overlays(s['overlays']) == s['overlays'], s['id']        # stored already clean
+        refs = objects | {p['id'] for p in s['overlays']['points']}
+        assert all(p['on'] in objects for p in s['overlays']['points']), s['id']
+        assert all(d['from'] in refs and d['to'] in refs for d in s['overlays']['distances']), s['id']
+        assert s['axes']['cameraLift.z'] + centre == pytest.approx(130), s['id']   # speaker array centre at 1.3 m
+        assert 'hats.head' not in s['axes'] and not any(k.startswith(('hats.', 'speakers.')) for k in s['axes'])
+        assert s['axes']['hat.z'] + mouth in (110, 120, 125), s['id']       # mouth heights of the spec
 
 
-# ----- wiring not filled in / not verified yet -----
+# ----- numbers not measured yet -----
 
-def test_unverified_or_unwired_axes_never_move_for_real(rig):
-    resp = apply(rig, {'a.lift': 1.0, 'b.lift': 0.5, 'c.x': 0.5})
+def test_estimated_axes_never_move_for_real(rig):
+    resp = apply(rig, {'a.lift': 1.0, 'b.lift': 0.5})
     assert resp.status_code == 503
     problems = resp.get_json()['problems']
-    assert len(problems) == 2
-    assert any('b.lift' in p and '"verified": false' in p for p in problems)
-    assert any('c.x' in p and '"device": null' in p for p in problems)
+    assert problems == ['Estimated in rig_survey.json, measure them first: b.lift']
     assert rig.sent == []
     live = rig.client.get('/api/room/live').get_json()
     assert live['axes']['a.lift']['ready'] and not live['axes']['b.lift']['ready']
     axes = {a['id']: a for a in rig.client.get('/api/room/axes').get_json()['axes']}
-    assert axes['c.x']['wired'] is False and axes['b.lift']['verified'] is False
+    assert axes['b.lift']['verified'] is False and axes['a.lift']['verified'] is True
 
 
-def test_unverified_and_unwired_axes_work_in_simulation(rig):
+def test_estimated_axes_work_in_simulation(rig):
     simulate(rig, mode='manual')
-    job = apply(rig, {'b.lift': 0.5, 'c.x': 0.5}).get_json()['job']
-    assert [s['command'] for s in job['steps']] == ['SYMA,500', '(not wired: 500)']
+    job = apply(rig, {'b.lift': 0.5}).get_json()['job']
+    assert [s['command'] for s in job['steps']] == ['SYMA,500']
     assert job['devices'] == ['pi-02']
-    # ACQUA can reach a planned (unverified) axis by Pi + command, not an unwired one
     assert motion(rig, {'pi-02': {'SYMA': 100}}).status_code == 409        # a job is waiting
     rig.client.post(f'/api/room/jobs/{job["id"]}/finish', json={'result': 'done'})
     assert motion(rig, {'pi-02': {'SYMA': 100}}).status_code == 202

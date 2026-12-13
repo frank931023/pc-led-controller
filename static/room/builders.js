@@ -1,7 +1,8 @@
 /**
- * Scene builders: each build* returns a THREE.Group; every dimension comes from CONFIG.
+ * Scene builders: each build* returns a THREE.Group; the model's own sizes come from CONFIG
+ * (spec.js), the room and where things stand from the survey (carts.js places every cart).
  *
- * Draggable groups carry userData.draggable = '<key>'; interaction.js uses it to find them.
+ * Draggable groups carry userData.draggable = '<cart id>'; interaction.js uses it to find them.
  * Moving parts are always child groups: adjusting changes position/rotation only, no geometry rebuild.
  */
 import * as THREE from 'three';
@@ -24,9 +25,10 @@ function bar(len, size, color, axis = 'x') {
 // ════════════════════════════════════════════════
 // Room
 // ════════════════════════════════════════════════
-export function buildRoom() {
+/** The room, {x, y, z} in cm from the survey: x the width, y the length, z the height. */
+export function buildRoom(room) {
   const g = new THREE.Group();
-  const { width: W, depth: D, height: H } = C.room;
+  const [W, D, H] = [room.x / 100, room.y / 100, room.z / 100];
 
   const floor = new THREE.Mesh(
     new THREE.PlaneGeometry(W, D),
@@ -74,7 +76,8 @@ export function buildRoom() {
 // Floor: speaker array traverse rail (static)
 //
 // The speaker array stands on the floor, it does not hang from the ceiling: two parallel
-// rails lie on the floor and the cart rides on them left/right along X.
+// rails lie on the floor (the array has no motor along them). Built around z = 0: carts.js
+// places it with the array.
 // ════════════════════════════════════════════════
 export function buildSpeakerRail() {
   const g = new THREE.Group();
@@ -83,7 +86,7 @@ export function buildSpeakerRail() {
   // Two parallel rails
   for (const sz of [-1, 1]) {
     const rail = bar(R.length, R.barSize, R.color, 'x');
-    rail.position.set(0, R.y, R.z + sz * R.gauge / 2);
+    rail.position.set(0, R.y, sz * R.gauge / 2);
     g.add(rail);
   }
 
@@ -92,7 +95,7 @@ export function buildSpeakerRail() {
   for (let i = 0; i < ties; i++) {
     const t = bar(R.gauge + R.barSize, R.barSize * 0.7, R.color, 'z');
     t.position.set(-R.length / 2 + (i + 0.5) * (R.length / ties),
-                   R.y - R.barSize * 0.35, R.z);
+                   R.y - R.barSize * 0.35, 0);
     g.add(t);
   }
 
@@ -101,24 +104,22 @@ export function buildSpeakerRail() {
     const end = new THREE.Mesh(
       new THREE.BoxGeometry(R.barSize * 1.4, R.barSize * 1.6, R.gauge + R.barSize * 2),
       metal(R.endColor));
-    end.position.set(sx * R.length / 2, R.y, R.z);
+    end.position.set(sx * R.length / 2, R.y, 0);
     g.add(end);
   }
   return g;
 }
 
 // ════════════════════════════════════════════════
-// Speaker array 2 x 4 (floor standing, draggable: X)
+// Speaker array 2 x 4 (floor standing, the camera lift cart)
 //
-// Base rides on the floor rail -> column -> array. The whole set moves along X;
-// the array height is set by the telescoping column.
+// Base on the floor rail -> column -> array; the array height is set by the telescoping column.
 //
 // Each driver is a bar that is wider than it is tall: the cylinder axis is turned to point along X,
 // then Z is scaled so depth is independent of height, so from the front it looks like a lying capsule.
 // ════════════════════════════════════════════════
 export function buildSpeakerArray() {
   const g = new THREE.Group();
-  g.userData.draggable = 'speakers';
 
   const S = C.speakerArray;
   const T = C.speakerStand;
@@ -185,8 +186,6 @@ export function buildSpeakerArray() {
     }
   }
 
-  g.position.z = R.z;
-  setArrayLift(g, T.lift.default);
   return g;
 }
 
@@ -232,9 +231,9 @@ export function buildFloorRails() {
 // ════════════════════════════════════════════════
 // HATS (draggable: X + Z)
 // ════════════════════════════════════════════════
-export function buildHats() {
+export function buildHats(key) {
   const g = new THREE.Group();
-  g.userData.draggable = 'hats';
+  g.userData.draggable = key;
 
   const H = C.hats;
   const X = C.floorRailX;
@@ -246,14 +245,16 @@ export function buildHats() {
   bogie.position.y = C.floorRailZ.y + H.bogie.height - 0.01;
   g.add(bogie);
 
-  // Cross rail (upper level): travels front/back with the bogie
-  const xr = bar(X.length, X.barSize, X.color, 'x');
+  // Cross rail (upper level): travels front/back with the bogie; its length is set by setHatsRail()
+  const xr = bar(1, X.barSize, X.color, 'x');
+  xr.name = 'crossRail';
   xr.position.y = X.y;
   g.add(xr);
   for (const sx of [-1, 1]) {
     const cap = new THREE.Mesh(
       new THREE.BoxGeometry(X.barSize * 1.4, X.barSize * 1.8, X.barSize * 1.8), metal(X.capColor));
-    cap.position.set(sx * X.length / 2, X.y, 0);
+    cap.name = `crossCap${sx}`;
+    cap.position.y = X.y;
     g.add(cap);
   }
 
@@ -408,16 +409,30 @@ export function setHeadAngle(group, deg) {
   if (p) p.rotation.x = THREE.MathUtils.degToRad(deg);
 }
 
-/** Cross travel (upper rail), driven by the X axis in interaction */
+/** Cross travel (upper rail): the carriage's x in the HATS group */
 export function setHatsCross(group, x) {
   const c = group.getObjectByName('xCarriage');
   if (c) c.position.x = x;
 }
 
+/** The cross rail from x = a to x = b (in the HATS group): as long as the travel it carries */
+export function setHatsRail(group, a, b) {
+  const rail = group.getObjectByName('crossRail');
+  if (!rail) return;
+  rail.scale.x = Math.max(0.1, b - a);
+  rail.position.x = (a + b) / 2;
+  group.getObjectByName('crossCap-1').position.x = a;
+  group.getObjectByName('crossCap1').position.x = b;
+}
+
 // ════════════════════════════════════════════════
-// Front and back tables (lift tables)
+// Table carts (lift tables that fold)
+//
+// The top is cut in two halves across the middle (the cut runs from the left wall side to the right
+// wall side), hinged on the column. Folded, both halves hang down, one towards each end of the
+// room (an upside-down V seen from the side); open, they lie flat as one top.
 // ════════════════════════════════════════════════
-export function buildTable(spec) {
+export function buildTable(key) {
   const g = new THREE.Group();
   const T = C.tables;
 
@@ -433,47 +448,75 @@ export function buildTable(spec) {
   base.position.y = T.base.thickness / 2;
   g.add(base);
 
-  const top = new THREE.Mesh(
-    new THREE.BoxGeometry(T.size, T.thickness, T.size), matte(T.color, 0.7));
+  const top = new THREE.Group();
   top.name = 'top';
-  top.castShadow = true;
-  top.receiveShadow = true;
+  const halfGeo = new THREE.BoxGeometry(T.size, T.thickness, T.size / 2);
+  const halfMat = matte(T.color, 0.7);
+  for (const side of [-1, 1]) {
+    const hinge = new THREE.Group();          // on the middle line, at the top's underside
+    hinge.name = `topHinge${side}`;
+    hinge.userData.side = side;
+    const half = new THREE.Mesh(halfGeo, halfMat);
+    half.position.set(0, T.thickness / 2, side * T.size / 4);
+    half.castShadow = true;
+    half.receiveShadow = true;
+    hinge.add(half);
+    top.add(hinge);
+  }
   g.add(top);
 
-  g.userData.draggable = spec.key;
-  g.position.z = spec.travelZ.default;
-  setTableHeight(g, spec.lift.test);
+  g.userData.draggable = key;
+  g.userData.table = { h: 0.7, folded: false };
+  placeTable(g);
   return g;
 }
 
-/** Set the table top height */
-export function setTableHeight(group, h) {
+/** Column and top from userData.table: folded, each half hangs down from the middle hinge */
+function placeTable(group) {
   const col = group.getObjectByName('column');
   const top = group.getObjectByName('top');
   if (!col || !top) return;
+  const { h, folded } = group.userData.table;
   col.scale.y = h;
   col.position.y = h / 2;
-  top.position.y = h + C.tables.thickness / 2;
+  top.position.y = h;
+  const angle = folded ? THREE.MathUtils.degToRad(C.tables.foldDeg) : 0;
+  for (const hinge of top.children) hinge.rotation.x = hinge.userData.side * angle;
+}
+
+/** Height of the column top (the table top's underside), m */
+export function setTableHeight(group, h) {
+  group.userData.table.h = h;
+  placeTable(group);
+}
+
+export function setTableFolded(group, folded) {
+  group.userData.table.folded = !!folded;
+  placeTable(group);
 }
 
 // ════════════════════════════════════════════════
-// Ceiling microphone gantries (draggable: X + Z, height via slider)
+// Ceiling carts: a bridge across the room, a trolley on it, a fixed vertical rod hanging from the
+// trolley, and the microphone ring (with its microphone) sliding up and down the rod
+// (draggable: X + Z, height and rotation via slider)
 // ════════════════════════════════════════════════
-export function buildMicRig(item) {
+export function buildMicRig(key) {
   const g = new THREE.Group();
-  g.userData.draggable = item.key;
+  g.userData.draggable = key;
 
   const R = C.micRig;
 
-  // -- Bridge: beam along X (the whole set moves along Z) --
-  const beam = bar(R.bridge.length, R.bridge.barSize, R.bridge.color, 'x');
+  // -- Bridge: beam along X (the whole set moves along Z); its length is set by setMicBridge() --
+  const beam = bar(1, R.bridge.barSize, R.bridge.color, 'x');
+  beam.name = 'beam';
   beam.position.y = R.bridge.y;
   g.add(beam);
   for (const sx of [-1, 1]) {
     const cap = new THREE.Mesh(
       new THREE.BoxGeometry(R.bridge.barSize * 1.5, R.bridge.barSize * 2, R.bridge.barSize * 2),
       metal(R.bridge.capColor));
-    cap.position.set(sx * R.bridge.length / 2, R.bridge.y, 0);
+    cap.name = `beamCap${sx}`;
+    cap.position.y = R.bridge.y;
     g.add(cap);
   }
 
@@ -488,7 +531,7 @@ export function buildMicRig(item) {
   tBody.position.y = R.bridge.y - R.trolley.drop;
   trolley.add(tBody);
 
-  // Telescoping drop rod: scale.y set by setMicHeight()
+  // The vertical rod: its length never changes (setMicRod); the ring slides along it
   const rod = new THREE.Mesh(
     new THREE.CylinderGeometry(R.rod.radius, R.rod.radius, 1, 12), metal(R.rod.color));
   rod.name = 'rod';
@@ -518,30 +561,65 @@ export function buildMicRig(item) {
   cap.position.y = -R.mic.preampLength - R.mic.bodyLength - 0.004;
   mic.add(cap);
 
-  g.position.z = item.travelZ.default;
-  setMicCross(g, item.travelX.default);
-  setMicHeight(g, item.heightDefault);
+  // Microphone ring around the diaphragm: turns with the rotation axis; the dot marks 0°
+  const ring = new THREE.Group();
+  ring.name = 'micRing';
+  trolley.add(ring);
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(1, R.ring.tube, 8, 48), metal(R.ring.color));
+  hoop.name = 'hoop';
+  hoop.rotation.x = Math.PI / 2;
+  ring.add(hoop);
+  const zero = new THREE.Mesh(new THREE.SphereGeometry(R.ring.tube * 2.5, 12, 8), matte(R.ring.zeroColor, 0.5));
+  zero.name = 'zero';
+  ring.add(zero);
+
   return g;
 }
 
-/**
- * Set the microphone height (diaphragm height above floor, spec 0.70 to 1.50 m)
- * Drop rod length = bridge height - target height
- */
+/** The bridge from x = a to x = b, m */
+export function setMicBridge(group, a, b) {
+  const beam = group.getObjectByName('beam');
+  if (!beam) return;
+  beam.scale.x = Math.max(0.1, b - a);
+  beam.position.x = (a + b) / 2;
+  group.getObjectByName('beamCap-1').position.x = a;
+  group.getObjectByName('beamCap1').position.x = b;
+}
+
+/** The fixed rod: from the trolley down to `bottom` (m above the floor; set once, from the survey) */
+export function setMicRod(group, bottom) {
+  const rod = group.getObjectByName('rod');
+  if (!rod) return;
+  const top = C.micRig.bridge.y - C.micRig.rod.topOffset;
+  const len = Math.max(0.05, top - bottom);
+  rod.scale.y = len;
+  rod.position.y = top - len / 2;
+}
+
+/** Radius of the microphone ring, m (set once, from the survey) */
+export function setMicRing(group, r) {
+  const hoop = group.getObjectByName('hoop');
+  const zero = group.getObjectByName('zero');
+  if (!hoop || !zero) return;
+  hoop.geometry.dispose();
+  hoop.geometry = new THREE.TorusGeometry(r, C.micRig.ring.tube, 8, 48);
+  zero.position.set(0, 0, r);
+}
+
+/** Rotation of the microphone ring, degrees */
+export function setMicAngle(group, deg) {
+  const ring = group.getObjectByName('micRing');
+  if (ring) ring.rotation.y = THREE.MathUtils.degToRad(deg);
+}
+
+/** Height of the ring's centre above the floor, m: the ring and its microphone slide on the rod */
 export function setMicHeight(group, h) {
   const R = C.micRig;
-  const trolley = group.getObjectByName('trolley');
-  const rod = group.getObjectByName('rod');
   const mic = group.getObjectByName('mic');
-  if (!trolley || !rod || !mic) return;
-
-  const micLen = R.mic.preampLength + R.mic.bodyLength + 0.008;
-  const rodTop = R.bridge.y - R.rod.topOffset;
-  const rodLen = Math.max(0.05, rodTop - h - micLen);
-
-  rod.scale.y = rodLen;
-  rod.position.y = rodTop - rodLen / 2;
-  mic.position.y = rodTop - rodLen;
+  const ring = group.getObjectByName('micRing');
+  if (!mic || !ring) return;
+  ring.position.y = h;
+  mic.position.y = h + R.mic.preampLength + R.mic.bodyLength + 0.008;    // diaphragm at the ring
 }
 
 /** Trolley cross travel */
@@ -551,13 +629,15 @@ export function setMicCross(group, x) {
 }
 
 // ════════════════════════════════════════════════
-// Large display (draggable: Z; height via slider)
+// Large display (the Dixie cart)
 //
 // Sits opposite the speaker array: the device under test faces it, the speakers are behind.
+// The display turns on its turntable (the back plate) about the axis through its face: a camera
+// with a lit lens on one edge is on top at 0° and at the bottom at 180° (setScreenTurn).
 // ════════════════════════════════════════════════
-export function buildScreen() {
+export function buildScreen(key) {
   const g = new THREE.Group();
-  g.userData.draggable = 'screen';
+  g.userData.draggable = key;
 
   const S = C.screen;
 
@@ -581,10 +661,13 @@ export function buildScreen() {
   col.name = 'screenColumn';
   g.add(col);
 
-  // Display body (moves up/down with the column)
+  // Display body (moves up/down with the column); the turntable turns it about its face's normal
+  const lift = new THREE.Group();
+  lift.name = 'screenPanel';
+  g.add(lift);
   const panelGroup = new THREE.Group();
-  panelGroup.name = 'screenPanel';
-  g.add(panelGroup);
+  panelGroup.name = 'screenTurn';
+  lift.add(panelGroup);
 
   // Bezel
   const frame = new THREE.Mesh(
@@ -609,11 +692,35 @@ export function buildScreen() {
     new THREE.BoxGeometry(S.mount.size, S.mount.size, S.mount.thickness),
     metal(S.mountColor, 0.6, 0.4));
   mount.position.z = S.thickness / 2 + S.mount.offset;
-  panelGroup.add(mount);
+  lift.add(mount);                           // the back plate stays; the display turns on it
 
-  g.position.z = S.travelZ.default;
-  setScreenLift(g, S.lift.default);
+  // Camera on the top edge (at 0°), looking into the room, with a lit lens
+  const K = S.camera;
+  const cam = new THREE.Group();
+  cam.position.set(0, S.height / 2 + S.bezel + K.height / 2, -S.thickness / 2 + K.depth / 2 - K.forward);
+  const camBody = new THREE.Mesh(new THREE.BoxGeometry(K.width, K.height, K.depth), matte(S.cameraColor, 0.5));
+  cam.add(camBody);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(K.lens, K.lens, 0.006, 20), metal(S.lensColor, 0.2, 0.6));
+  lens.rotation.x = Math.PI / 2;
+  lens.position.z = -K.depth / 2 - 0.003;
+  cam.add(lens);
+  const light = new THREE.Mesh(new THREE.SphereGeometry(K.light, 12, 8),
+    new THREE.MeshBasicMaterial({ color: S.lightColor }));
+  light.name = 'cameraLight';
+  light.position.set(K.width / 2 - K.light * 3, 0, -K.depth / 2 - K.light);
+  cam.add(light);
+  const glow = new THREE.PointLight(S.lightColor, 0.4, 0.6);
+  glow.position.copy(light.position);
+  cam.add(glow);
+  panelGroup.add(cam);
+
   return g;
+}
+
+/** Turntable angle, degrees: 0 = camera on top, 180 = camera at the bottom */
+export function setScreenTurn(group, deg) {
+  const t = group.getObjectByName('screenTurn');
+  if (t) t.rotation.z = THREE.MathUtils.degToRad(deg);
 }
 
 /** Display centre height above floor */

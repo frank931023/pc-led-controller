@@ -7,58 +7,56 @@
   "updated": "2026-11-21T16:40:51.574",
   "source": "library",
   "axes": {
-    "speakers.x": 0.0,
-    "speakers.lift": 1.3,
-    "screen.z": 1.85,
-    "screen.lift": 1.1,
-    "hats.z": 0.7,
-    "hats.x": 0.0,
-    "hats.mrp": 1.1,
-    "hats.rot": 0.0,
-    "hats.head": 0.0,
-    "tableFront.z": 1.3,
-    "tableFront.lift": 0.4,
-    "tableBack.z": -0.95,
-    "tableBack.lift": 1.2,
-    "micRig1.x": 0.0,
-    "micRig1.z": 1.7,
-    "micRig1.h": 1.48,
-    "micRig2.x": 1.1,
-    "micRig2.z": -0.35,
-    "micRig2.h": 1.5
+    "cameraLift.z": 87.5,
+    "hat.y": 190.0,
+    "hat.x": 170.5,
+    "hat.z": 53.0,
+    "hat.rot": 0.0,
+    "rearTable.y": 130.0,
+    "rearTable.top": 72.0,
+    "frontTable.y": 355.0,
+    "frontTable.top": 75.0,
+    "rearCeiling.x": 170.5,
+    "rearCeiling.y": 90.0,
+    "rearCeiling.z": 148.0,
+    "frontCeiling.x": 280.5,
+    "frontCeiling.y": 295.0,
+    "frontCeiling.z": 150.0,
+    "frontTable.table": "open",
+    "rearTable.table": "open"
   },
   "overlays": {
     "points": [
       {
         "id": "dut",
         "label": "DUT (top edge of the display)",
-        "on": "screen",
+        "on": "dixie",
         "offset": [
           0.0,
-          0.407,
-          0.0
+          -0.0,
+          40.7
         ],
         "style": "dut"
       },
       {
         "id": "t2p1",
         "label": "Talker 2 Pos1 (manual, approximate)",
-        "on": "screen",
+        "on": "dixie",
         "offset": [
-          -0.513,
-          0.0,
-          -1.4095
+          -51.3,
+          140.9,
+          0.0
         ],
         "style": "ghost"
       },
       {
         "id": "t2p2",
         "label": "Talker 2 Pos2 (manual, approximate)",
-        "on": "screen",
+        "on": "dixie",
         "offset": [
-          1.0607,
-          0.0,
-          -1.0607
+          106.1,
+          106.1,
+          0.0
         ],
         "style": "ghost"
       }
@@ -69,12 +67,12 @@
         "at": "dut",
         "offset": [
           0.0,
-          0.0,
+          -0.0,
           0.0
         ],
         "radii": [
-          1.0,
-          1.5
+          100.0,
+          150.0
         ],
         "span": "half",
         "level": "mouth",
@@ -83,9 +81,13 @@
     ],
     "distances": [
       {
-        "from": "hats",
+        "from": "hat",
         "to": "dut"
       }
     ]
-  }
+  },
+  "warnings": [
+    "Rear table cart — Table height: out of reach, set to 72 cm (it reaches 72 – 77 cm)",
+    "Front table cart — Table height: out of reach, set to 75 cm (it reaches 72 – 75 cm)"
+  ]
 }

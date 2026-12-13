@@ -33,6 +33,9 @@ export const LOOK = {
     mountColor: 0x6f767e,
     emissive: 0x0a1622,          // a little emissive glow so it looks switched on
     emissiveIntensity: 0.55,
+    cameraColor: 0x1d2126,
+    lensColor: 0x0b0d10,
+    lightColor: 0x3fb950,        // the camera's lit dot: where the camera is, top or bottom
   },
 
   floorRailZ: { color: 0xd8dde3, tieColor: 0xc8ced5 },
@@ -58,6 +61,7 @@ export const LOOK = {
     trolley: { color: 0x8f979f },
     rod: { color: 0xbfc6cd },
     mic: { color: 0xd8dde0, capsuleColor: 0x2f343b },
+    ring: { color: 0xbfc6cd, zeroColor: 0xf2cc60 },
   },
 
 

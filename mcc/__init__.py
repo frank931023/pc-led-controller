@@ -16,7 +16,7 @@ Package layout:
   room/          axis table, homed state / positions, setup jobs (one axis at a time),
                  simulation (no Pis needed)
   scripts/       test scripts that play ACQUA against this control center (Scripts page)
-  room.json      the bundled axis table (data/room.json overrides it)
+  rig_survey.json  the rig as measured; the axis table is built from it (data/rig_survey.json overrides it)
   setups.py      saved setups (data/setups/) and bundled examples (setup_library/)
   storage.py     atomic JSON writes for the files in data/
   web.py         response / request / validation helpers for the routes
@@ -47,6 +47,8 @@ def create_app(settings=None):
     app = Flask(__name__,
                 template_folder=os.path.join(PROJECT_DIR, 'templates'),
                 static_folder=os.path.join(PROJECT_DIR, 'static'))
+    # keep the order things are written in (rig_survey.json: carts, axes, a choice's options)
+    app.json.sort_keys = False
     for bp in BLUEPRINTS:
         app.register_blueprint(bp)
     _install_hooks(app)

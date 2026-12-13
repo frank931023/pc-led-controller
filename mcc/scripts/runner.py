@@ -1,7 +1,8 @@
 """
 Runs one test script at a time in the background and keeps its log for the web page.
 
-While a script runs, simulation is switched on in the mode the script needs; when it ends
+While a script runs, simulation is switched on in the mode the script needs and every axis is
+homed (simulated: as on the rig, nothing moves before it is homed); when it ends
 (passed, failed, stopped or crashed) any job it left running is stopped and the
 simulation settings are put back exactly as they were.
 """
@@ -186,6 +187,8 @@ class ScriptRunner:
         try:
             room.set_simulation(on=True, mode=script.mode, speed=run['speed'])
             ctx.log(f'Simulation on ({script.mode}, {run["speed"]:g}× speed): no Pi is moved')
+            room.home_all_simulated()
+            ctx.log('Every axis homed (simulated), as Home all devices does on the rig before ACQUA runs')
             script.run(ctx)
             state = 'failed' if run['checks']['failed'] else 'passed'
         except ScriptStopped:

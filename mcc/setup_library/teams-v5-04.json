@@ -7,41 +7,43 @@
   "updated": "2026-11-21T16:40:51.574",
   "source": "library",
   "axes": {
-    "speakers.x": 0.0,
-    "speakers.lift": 1.3,
-    "screen.z": 2.35,
-    "screen.lift": 1.25,
-    "hats.z": 0.0,
-    "hats.x": 0.0,
-    "hats.mrp": 1.2,
-    "hats.rot": 0.0,
-    "hats.head": 0.0,
-    "tableFront.z": 1.8,
-    "tableFront.lift": 0.4,
-    "tableBack.z": -0.95,
-    "tableBack.lift": 1.2,
-    "micRig1.x": 0.06,
-    "micRig1.z": 0.17,
-    "micRig1.h": 1.2,
-    "micRig2.x": 1.1,
-    "micRig2.z": -0.35,
-    "micRig2.h": 1.5
+    "cameraLift.z": 87.5,
+    "hat.y": 260.0,
+    "hat.x": 170.5,
+    "hat.z": 63.0,
+    "hat.rot": 0.0,
+    "rearTable.y": 80.0,
+    "rearTable.top": 72.0,
+    "frontTable.y": 355.0,
+    "frontTable.top": 75.0,
+    "rearCeiling.x": 176.5,
+    "rearCeiling.y": 243.0,
+    "rearCeiling.z": 120.0,
+    "frontCeiling.x": 280.5,
+    "frontCeiling.y": 295.0,
+    "frontCeiling.z": 150.0,
+    "frontTable.table": "open",
+    "rearTable.table": "open"
   },
   "overlays": {
     "points": [
       {
         "id": "dut",
         "label": "Headset worn on HATS",
-        "on": "hats",
+        "on": "hat",
         "offset": [
           0.0,
-          0.12,
-          0.0
+          -0.0,
+          12.0
         ],
         "style": "dut"
       }
     ],
     "circles": [],
     "distances": []
-  }
+  },
+  "warnings": [
+    "Rear table cart — Table height: out of reach, set to 72 cm (it reaches 72 – 77 cm)",
+    "Front table cart — Table height: out of reach, set to 75 cm (it reaches 72 – 75 cm)"
+  ]
 }

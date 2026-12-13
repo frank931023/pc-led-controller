@@ -5,28 +5,33 @@ sent by hand, and what each one tells us about where an axis is.
 """
 import pytest
 
-from mcc.room import Axis, RoomConfigError, RoomState, parse_axes
+from mcc.room import Axis, RoomState, SurveyError, parse_survey
 from mcc.room.axes import CHANNELS, MOVE_KEYS, parse_command
 
 
-def axis(ch, low, high, unit='m', device='pi-01'):
-    return Axis(f'test.{ch}', device, ch, low, high, unit, ch, 1.0, low)
+def axis(ch, low, high, scale=10.0, origin=None, unit='cm'):
+    """An axis in room cm (or degrees) with `scale` firmware units per cm, firmware 0 at `origin`
+    (default: low, as a rail that homes at its minimum)."""
+    origin = low if origin is None else origin
+    home = 0 if CHANNELS[ch].home else None
+    return Axis(f'test.{ch}', 'test', 'pi-01', ch, ch, 'deg' if ch == 'R' else unit, low, high,
+                scale=scale, origin=origin, home_fw=home)
 
 
 # ════════════════════════════════════════════════════════════════════════════
 #  Commands sent for each channel
 # ════════════════════════════════════════════════════════════════════════════
 
-@pytest.mark.parametrize('ch, low, high, unit, target, command, home', [
-    ('SX', -1.0, 1.0, 'm', 0.25, 'SXMA,1250', 'SXH'),       # mm from the home switch (= min)
-    ('SY', 0.5, 1.5, 'm', 0.5, 'SYMA,0', 'SYH'),            # min itself is 0 mm
-    ('SZ', 0.0, 2.0, 'm', 2.0, 'SZMA,2000', 'SZH'),
-    ('R', -180, 180, 'deg', -90, 'RM,-90', 'RH'),           # degrees as they are
-    ('E', 0.8, 1.9, 'm', 1.2, 'ESP,120', None),             # absolute centimetres, nothing to home
-    ('T', 0.7, 0.8, 'm', 0.75, 'TO,750', 'TH'),             # absolute millimetres
+@pytest.mark.parametrize('ch, low, high, scale, origin, target, command, home', [
+    ('SX', 30, 311, 10, 30, 55, 'SXMA,250', 'SXH'),          # mm from the home switch
+    ('SY', 105, 397, 10, 105, 105, 'SYMA,0', 'SYH'),         # the home end itself is 0 mm
+    ('SZ', 47, 135, 10, 47, 135, 'SZMA,880', 'SZH'),
+    ('R', -180, 180, 1, 0, -90, 'RM,-90', 'RH'),             # degrees as they are
+    ('E', 26, 125, 1, -56, 64, 'ESP,120', None),             # centimetres of the elevator, nothing to home
+    ('T', 72, 77, 10, 0, 75, 'TO,750', 'TH'),                # millimetres of the lift
 ])
-def test_every_channel_sends_the_firmwares_own_command(ch, low, high, unit, target, command, home):
-    ax = axis(ch, low, high, unit)
+def test_every_channel_sends_the_firmwares_own_command(ch, low, high, scale, origin, target, command, home):
+    ax = axis(ch, low, high, scale, origin)
     assert ax.move_command(target) == command
     assert ax.to_room(int(command.split(',')[1])) == pytest.approx(target)
     assert ax.needs_home == (home is not None)
@@ -39,69 +44,82 @@ def test_acqua_keys_are_the_absolute_move_commands():
 
 
 def test_rounding_to_the_firmwares_whole_units():
-    assert axis('E', 0.8, 1.9).move_command(1.234) == 'ESP,123'      # 1 cm steps
-    assert axis('SX', 0.0, 1.0).move_command(0.0004) == 'SXMA,0'
-    assert axis('R', -180, 180, 'deg').move_command(10.6) == 'RM,11'
+    assert axis('E', 80, 190, 1, 0).move_command(123.4) == 'ESP,123'      # 1 cm steps
+    assert axis('SX', 0, 100).move_command(0.04) == 'SXMA,0'
+    assert axis('R', -180, 180, 1, 0).move_command(10.6) == 'RM,11'
 
 
-def test_unwired_axis_says_so_instead_of_a_command():
-    ax = Axis('c.x', None, None, 0.0, 1.0, 'm', 'C', 1.0, 0.0)
-    assert ax.move_command(0.5) == '(not wired: 500)' and not ax.needs_home
+def test_a_rail_that_homes_at_its_far_end_counts_the_other_way():
+    ax = axis('SY', 55, 452, scale=-10, origin=452)                 # firmware 0 at 452 cm
+    assert ax.move_command(452) == 'SYMA,0' and ax.move_command(400) == 'SYMA,520'
+
+
+def test_a_choice_sends_its_options_own_command():
+    table = Axis('t.table', 't', 'pi-01', 'T', 'Table', 'choice',
+                 options={'folded': 'TF', 'open': None}, by={'open': 't.top'})
+    assert table.move_command('folded') == 'TF' and table.move_command('open') is None
+    assert (table.option_after('TF'), table.option_after('TO'), table.option_after('TH')) == ('folded', 'open', None)
+    assert not table.needs_home and table.move_key is None             # folding needs no homing
+    camera = Axis('d.camera', 'd', 'pi-01', 'R', 'Camera', 'choice', options={'top': 'RT', 'bottom': 'RB'})
+    assert camera.needs_home and camera.option_after('RB') == 'bottom'  # fixed positions of the rotation
 
 
 # ════════════════════════════════════════════════════════════════════════════
 #  Travel and the firmware's own limits
 # ════════════════════════════════════════════════════════════════════════════
 
-@pytest.mark.parametrize('ch, low, high, unit, travel', [
-    ('SY', 0.5, 1.5, 'm', (0, 1000)),
-    ('E', 0.8, 1.9, 'm', (82, 182)),          # the firmware's limits cut a wider 3D range
-    ('E', 0.9, 1.0, 'm', (90, 100)),          # a narrower range stays as it is
-    ('E', 0.825, 1.0, 'm', (83, 100)),        # 82.5 cm is not a whole cm: the first one inside
-    ('T', 0.7, 0.8, 'm', (725, 775)),
-    ('R', -180, 180, 'deg', (-180, 180)),
-    ('R', -90.5, 90.5, 'deg', (-90, 90)),
+@pytest.mark.parametrize('ch, low, high, scale, origin, travel', [
+    ('SY', 50, 150, 10, 50, (0, 1000)),
+    ('E', 80, 190, 1, 0, (82, 182)),          # the firmware's limits cut a wider range
+    ('E', 90, 100, 1, 0, (90, 100)),          # a narrower range stays as it is
+    ('E', 82.5, 100, 1, 0, (83, 100)),        # 82.5 cm is not a whole cm: the first one inside
+    ('T', 70, 80, 10, 0, (725, 775)),
+    ('R', -180, 180, 1, 0, (-180, 180)),
+    ('R', -90.5, 90.5, 1, 0, (-90, 90)),
 ])
-def test_device_travel(ch, low, high, unit, travel):
-    assert axis(ch, low, high, unit).device_travel() == travel
+def test_device_travel(ch, low, high, scale, origin, travel):
+    assert axis(ch, low, high, scale, origin).device_travel() == travel
 
 
 @pytest.mark.parametrize('ch, value, refused', [
     ('E', 82, False), ('E', 182, False), ('E', 81, True), ('E', 183, True),
     ('T', 725, False), ('T', 775, False), ('T', 724, True), ('T', 776, True),
     ('R', -180, False), ('R', 180, False), ('R', -181, True), ('R', 181, True),
-    ('SX', 99999, False),                     # rails: only the calibrated travel limits them
+    ('SX', 99999, False),                     # rails: only the measured travel limits them
 ])
 def test_firmware_limits_at_and_just_past_the_edges(ch, value, refused):
-    ax = axis(ch, -200, 200, 'deg') if ch == 'R' else axis(ch, 0.0, 2.0)
-    assert bool(ax.firmware_limits_problem(value)) == refused
+    assert bool(axis(ch, 0, 200).firmware_limits_problem(value)) == refused
 
 
 def test_firmware_limit_message_names_the_command_and_unit():
-    assert axis('E', 0.8, 1.9).firmware_limits_problem(81) == 'ESP accepts 82 … 182 cm, not 81'
+    assert axis('E', 80, 190, 1, 0).firmware_limits_problem(81) == 'ESP accepts 82 … 182 cm, not 81'
 
 
-@pytest.mark.parametrize('row, message', [
-    ({'ch': 'E', 'unit': 'deg', 'min': 0, 'max': 1}, 'ch E (Camera elevator) needs unit m'),
-    ({'ch': 'R', 'unit': 'm', 'min': 0, 'max': 1}, 'ch R (Rotation) needs unit deg'),
-    ({'ch': 'T', 'unit': 'm', 'min': 0.1, 'max': 0.5}, 'outside what TO accepts (725 … 775 mm)'),
-    ({'ch': 'E', 'unit': 'm', 'min': 2.0, 'max': 3.0}, 'outside what ESP accepts (82 … 182 cm)'),
-    ({'ch': 'TM', 'unit': 'deg', 'min': -15, 'max': 35}, 'ch must be one of SX, SY, SZ, R, E, T'),   # old tilt
+def _survey(ch, points):
+    return {'room': {'x': 300, 'y': 500, 'z': 230},
+            'motion': {'speed': {ch: 1}, 'choice_seconds': 1},
+            'carts': {'c': {'device': 'pi-01', 'axes': {'z': {'ch': ch, 'points': points}}}}}
+
+
+@pytest.mark.parametrize('ch, fw, message', [
+    ('T', (100, 500), 'outside what TO accepts (725 … 775 mm)'),
+    ('E', (200, 300), 'outside what ESP accepts (82 … 182 cm)'),
 ])
-def test_rows_the_firmware_could_never_follow_are_rejected(row, message):
-    with pytest.raises(RoomConfigError, match=message.replace('(', r'\(').replace(')', r'\)')):
-        parse_axes({'axes': [{'id': 'x', 'device': 'pi-01', **row}]})
+def test_a_measured_travel_the_firmware_could_never_follow_is_rejected(ch, fw, message):
+    points = [{'fw': fw[0], 'from': 'floor', 'cm': 50}, {'fw': fw[1], 'from': 'floor', 'cm': 90}]
+    with pytest.raises(SurveyError, match=message.replace('(', r'\(').replace(')', r'\)')):
+        parse_survey(_survey(ch, points))
 
 
-def test_a_range_overlapping_the_firmware_limits_is_fine():
-    (ax,) = parse_axes({'axes': [{'id': 'x', 'device': 'pi-01', 'ch': 'E', 'unit': 'm', 'min': 0.7, 'max': 1.9}]})
+def test_a_travel_overlapping_the_firmware_limits_is_fine():
+    survey = parse_survey(_survey('E', [{'fw': 70, 'from': 'floor', 'cm': 14}, {'fw': 190, 'from': 'floor', 'cm': 134}]))
+    (ax,) = survey.axes()
     assert ax.device_travel() == (82, 182)
 
 
 def test_home_position_stays_inside_the_travel():
-    assert axis('SY', 0.5, 1.5).home_position == 0.5              # rails: home switch = min
-    assert axis('R', -180, 180, 'deg').home_position == 0
-    assert axis('T', 0.725, 0.775).home_position == 0.725         # firmware 0 is below the travel
+    assert axis('SY', 50, 150).home_position == 50                # rails: home switch at the measured end
+    assert axis('R', -180, 180, 1, 0).home_position == 0
 
 
 # ════════════════════════════════════════════════════════════════════════════

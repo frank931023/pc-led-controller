@@ -1,15 +1,17 @@
 /**
- * ⭐ Acoustic test room: dimensions
+ * ⭐ Acoustic test room: the model's own sizes
  * ══════════════════════════════════════════════════════════
  *
- *   **To change a size, change only this file.** There are no colours, materials, lights or logic here,
- *   just "the numbers you would get with a tape measure".
+ *   What each object looks like: sizes of rails, carts, the HATS, tables, microphones. There are no
+ *   colours, materials, lights or logic here.
+ *
+ *   Where things are and how far they move is NOT here: the room size, every axis's travel and the
+ *   reference points come from mcc/rig_survey.json (GET /api/room/survey; carts.js places the model).
  *
  *   All lengths in metres, all angles in degrees.
  *
  *   Coordinates (three.js convention, Y up), origin on the floor at the room centre:
- *      X = width 3.41  ·  Y = height 2.35  ·  Z = depth 5.20
- *      speaker array at the -Z end, large display at the +Z end (facing each other)
+ *      speaker array (camera lift cart) at the -Z end (camera elevator), the Dixie cart at the +Z end
  *
  *   Tag after each number:
  *      [spec]   stated in the vendor datasheet / test specification
@@ -32,30 +34,19 @@
 
 export const SPEC = {
 
-  // ══ Room ═════════════════════════════════════════════════
-  room: {
-    width: 3.41,          // [spec]
-    depth: 5.20,          // [spec]
-    height: 2.35,         // [spec]
-  },
-
-  // ══ Floor: speaker array traverse rail ═════════════════════════════════
-  // The speaker array is **floor standing**, not hung from the ceiling: the cart rides left/right on these rails.
+  // ══ Floor: speaker array rail ═════════════════════════════════
+  // The speaker array is **floor standing**, not hung from the ceiling.
   speakerRail: {
     length: 2.00,         // [drawing]
-    z: -2.30,             // [guess] against the -Z wall, 0.30 m from it
     y: 0.04,              // [model] rail top above floor
     barSize: 0.05,        // [model]
     gauge: 0.40,          // [model] centre distance of the two rails
-    travel: { min: -0.75, max: 0.75, default: 0.0 },   // from (rail length 2.00 - cart width 0.50) / 2
   },
 
   // Floor cart + column
   speakerStand: {
     base: { width: 0.50, height: 0.06, depth: 0.46 },  // [model] cart base
     post: { size: 0.09 },                              // [model] column tube size
-    /** Array centre height above floor (telescoping column) */
-    lift: { min: 0.82, max: 1.80, default: 1.30 },     // [guess] min 0.82 = ESP firmware minimum 82 cm
   },
 
   // ══ Speaker array 2 x 4 ═══════════════════════════════════════
@@ -87,14 +78,13 @@ export const SPEC = {
     thickness: 0.055,     // [guess]
     bezel: 0.022,         // [guess] bezel width
 
-    lift: { min: 0.70, max: 1.90, default: 1.25 },      // [guess] display centre above floor
-    travelZ: { min: 1.20, max: 2.35, default: 2.05 },   // [guess] front/back travel
-
     base: { width: 0.62, height: 0.04, depth: 0.42 },   // [model] base
     foot: { width: 0.07, height: 0.05, depth: 0.40,
             spacing: 0.24 },                            // [model] two feet, spacing = from centre
     column: { size: 0.10 },                             // [model] column tube size
-    mount: { size: 0.22, thickness: 0.05, offset: 0.024 },  // [model] rear mount
+    mount: { size: 0.22, thickness: 0.05, offset: 0.024 },  // [model] rear mount (the turntable)
+    camera: { width: 0.12, height: 0.035, depth: 0.04,  // [model] camera on the display's edge
+              forward: 0.01, lens: 0.011, light: 0.006 },
   },
 
   // ══ Floor: HATS two-level rails ══════════════════════════════════
@@ -104,13 +94,10 @@ export const SPEC = {
     barSize: 0.05,        // [model]
     y: 0.05,              // [model] rail top above floor
     ties: 9,              // [model] number of sleepers
-    travel: { min: -1.85, max: 1.85, default: -0.30 },
   },
-  floorRailX: {           // upper level, crosswise (rides on the lower bogie)
-    length: 1.60,         // [guess] ⚠️ not on the drawing
+  floorRailX: {           // upper level, crosswise (rides on the lower bogie); as long as the X travel
     barSize: 0.045,       // [model]
     y: 0.115,             // [model]
-    travel: { min: -0.55, max: 0.55, default: 0.0 },
   },
 
   // ══ HATS: B&K 4128 + HMS II.3 stand ═══════════════════════
@@ -141,13 +128,7 @@ export const SPEC = {
     },
     mrpMarker: { radius: 0.012 },   // MRP red dot, marker only
 
-    /** Head forward tilt: the spec says "vertical or 17°"; here it is continuous */
-    headAngle: { min: -15, max: 35, default: 0, presets: [0, 17] },
-
-    stand: {              // HMS II.3 stand
-      test: 1.20,         // [spec] nominal test height
-      min: 0.75,          // [spec]
-      max: 1.50,          // [spec]
+    stand: {              // HMS II.3 stand (the HAT cart's Z lifts it: carts.js puts the MRP where the survey says)
       columnRadius: 0.055,    // [model]
       baseSize: 0.42,         // [model] base plate size
       baseThickness: 0.03,    // [model]
@@ -174,36 +155,21 @@ export const SPEC = {
     },
   },
 
-  // ══ Tables (lift + front/back travel) ═════════════════════════════
+  // ══ Table carts (lift + fold) ═════════════════════════════
   tables: {
     size: 0.80,           // [spec] table top 0.80 x 0.80
     thickness: 0.05,      // [model]
+    foldDeg: 65,          // [photo] folded: each half hangs this far down from flat (towards the room's ends)
     column: { topRadius: 0.075, bottomRadius: 0.095 },  // [model] lift column
     base: { size: 0.46, thickness: 0.035 },             // [model] base
-
-    items: [
-      {
-        key: 'tableFront', label: 'Front DUT table',
-        lift: { test: 0.90, min: 0.40, max: 2.30 },     // [spec] test 0.9, max 2.3
-        travelZ: { min: 0.55, max: 2.00, default: 1.35 },   // [guess]
-      },
-      {
-        key: 'tableBack', label: 'Back Dixie table',
-        lift: { test: 1.20, min: 0.40, max: 2.30 },     // [spec] test 1.2, max 2.3
-        travelZ: { min: -2.00, max: -0.55, default: -0.95 },  // [guess]
-      },
-    ],
   },
 
-  // ══ Ceiling microphone gantries x 2 ══════════════════════════════
+  // ══ Ceiling carts x 2 (the bridge spans the room, wall to wall) ══════════════════════════════
   micRig: {
     bridge: {
-      length: 2.60,       // [guess] beam length
       barSize: 0.05,      // [model]
       y: 2.28,            // [guess] beam height
     },
-    /** Diaphragm height above floor. [spec] test 0.95 / 1.25 m, range 0.70 to 1.50 m */
-    height: { min: 0.70, max: 1.50, presets: [0.95, 1.25] },
 
     trolley: {            // [model] trolley running along the beam
       width: 0.16, height: 0.08, depth: 0.13,
@@ -219,21 +185,7 @@ export const SPEC = {
       preampRadius: 0.0125,   // [guess]
       preampLength: 0.12,     // [guess]
     },
-
-    items: [
-      {
-        key: 'micRig1', label: 'Mic boom 1',
-        travelX: { min: -1.10, max: 1.10, default: -0.35 },   // [guess]
-        travelZ: { min: -1.30, max: 1.70, default: 0.55 },    // [guess]
-        heightDefault: 0.95,      // [spec]
-      },
-      {
-        key: 'micRig2', label: 'Mic boom 2',
-        travelX: { min: -1.10, max: 1.10, default: 0.40 },    // [guess]
-        travelZ: { min: -1.30, max: 1.70, default: -0.35 },   // [guess]
-        heightDefault: 1.25,      // [spec]
-      },
-    ],
+    ring: { tube: 0.006 },    // [model] microphone ring tube (its radius: rotation_radius in the survey)
   },
 
 };

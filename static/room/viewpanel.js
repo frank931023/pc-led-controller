@@ -10,16 +10,19 @@
  *
  * Only changes what this viewer sees (kept in the browser), never the setup itself.
  */
-import { OBJECTS, itemKey } from './overlays.js';
+import { itemKey, QUICK_RADIUS } from './overlays.js';
 import { esc } from './ui.js';
+import { getUnits, onUnits, toCm, fromCm, length } from './units.js';
 
 const check = (attrs, checked, text, swatch = '') => `<label class="vp-ck">
   <input type="checkbox" ${attrs}${checked ? ' checked' : ''}>${swatch ? `<i class="sw ${swatch}"></i>` : ''}<span>${text}</span></label>`;
 
-const parseRadii = (text) => text.split(/[,\s/]+/).map(parseFloat)
-  .filter((r) => Number.isFinite(r) && r > 0 && r <= 10).slice(0, 6);
+/** Radii typed in the page's units -> cm (5 cm to 10 m, at most 6) */
+export const parseRadii = (text) => text.split(/[,\s/]+/).map(parseFloat).filter(Number.isFinite).map(toCm)
+  .filter((r) => r >= 5 && r <= 1000).slice(0, 6);
 
 export function createViewPanel(host, overlays) {
+  const OBJECTS = overlays.objects;
   function render() {
     const v = overlays.getView();
     const cfg = overlays.getConfig();
@@ -31,12 +34,13 @@ export function createViewPanel(host, overlays) {
       .map((r) => check(`data-to="${esc(r.ref)}"`, v.to.includes(r.ref), esc(r.label))).join('');
 
     const quickRows = Object.entries(OBJECTS).map(([key, o]) => {
-      const q = v.quick[key] || { on: false, radii: [1] };
+      const q = v.quick[key] || { on: false, radii: [QUICK_RADIUS] };
       return `<div class="vp-q">${check(`data-q="${key}"`, q.on, esc(o.label))}
-        <input class="vp-r" data-qr="${key}" value="${esc(q.radii.join(', '))}" title="Radii in metres, comma separated"><em>m</em></div>`;
+        <input class="vp-r" data-qr="${key}" value="${esc(q.radii.map(fromCm).join(', '))}"
+          title="Radii in ${getUnits()}, comma separated"><em>${getUnits()}</em></div>`;
     }).join('');
     const setupCircles = cfg.circles.map((c) => check(`data-hide="${esc(itemKey.circle(c))}"`, !v.hidden[itemKey.circle(c)],
-      `${esc(overlays.refLabel(c.at))} · ${c.radii.join(' / ')} m${c.label ? ` · ${esc(c.label)}` : ''}`)).join('');
+      `${esc(overlays.refLabel(c.at))} · ${c.radii.map(length).join(' / ')}${c.label ? ` · ${esc(c.label)}` : ''}`)).join('');
 
     const marks = [
       ...cfg.distances.map((d) => check(`data-hide="${esc(itemKey.distance(d))}"`, !v.hidden[itemKey.distance(d)],
@@ -91,7 +95,7 @@ export function createViewPanel(host, overlays) {
       const key = el.dataset.q || el.dataset.qr;
       const row = host.querySelector(`[data-qr="${key}"]`);
       const radii = parseRadii(row.value);
-      const prev = v.quick[key] || { on: false, radii: [1] };
+      const prev = v.quick[key] || { on: false, radii: [QUICK_RADIUS] };
       const on = el.dataset.q ? el.checked : (prev.on || radii.length > 0);
       overlays.setView({ quick: { ...v.quick, [key]: { on: on && radii.length > 0, radii: radii.length ? radii : prev.radii } } });
     }
@@ -101,6 +105,7 @@ export function createViewPanel(host, overlays) {
   for (const type of ['pointerdown', 'wheel']) host.addEventListener(type, (e) => e.stopPropagation());
 
   overlays.onChange(render);
+  onUnits(render);
   render();
   return { render };
 }

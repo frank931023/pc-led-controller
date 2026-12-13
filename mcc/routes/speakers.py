@@ -26,6 +26,10 @@ def speaker_plans(pi_id):
         return fail('Pi not found', 404)
     if cart_of(pi_id, device) != CART:
         return fail('Only the camera lift cart carries the speaker array', 400)
+    try:
+        lift = speakers.lift_of(services.room.config.survey())
+    except speakers.SpeakerError as e:
+        return fail(f'The speaker elevator is not known: {e}', 503)
     cfg = speakers.settings(device.get('speakers'))
     height = cfg['target_cm']
     if request.args.get('height_cm') not in (None, ''):
@@ -33,7 +37,7 @@ def speaker_plans(pi_id):
             height = speakers.validate({'target_cm': request.args['height_cm']})['target_cm']
         except speakers.SpeakerError as e:
             return fail(f'height_cm: {e}', 400)
-    plans, common = speakers.plans(height, cfg)
+    plans, common = speakers.plans(height, cfg, lift)
     return ok(pi_id=pi_id, height_cm=height, settings=cfg, saved=speakers.clean(device.get('speakers')),
-              plans=plans, common_reach_cm=common, esp_limits=[speakers.ESP_MIN, speakers.ESP_MAX],
+              plans=plans, common_reach_cm=common, lift=lift.view(),
               layout=[[r * speakers.COLUMNS + c + 1 for c in range(speakers.COLUMNS)] for r in range(speakers.ROWS)])

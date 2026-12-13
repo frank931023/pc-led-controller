@@ -35,7 +35,7 @@ def gate(rig, monkeypatch):
     """services.room with simulated moves held at the gate."""
     gate = Gate()
     tmp = rig.tmp
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp / 'room.json')]),
+    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp / 'rig_survey.json')]),
                                                RoomState(str(tmp / 'room_state.json')),
                                                Simulation(str(tmp / 'simulation.json')), sleep=gate.sleep))
     yield gate
@@ -123,26 +123,27 @@ def test_a_fault_needs_a_step_number(step):
 
 def test_auto_job_plays_out_by_itself_and_sends_nothing(rig):
     simulate(rig, mode='auto', speed=100)
-    job = finished(rig, apply(rig, {'a.lift': 1.0, 'b.z': 1.5, 'c.x': 0.5}).get_json()['job']['id'])
+    job = finished(rig, apply(rig, {'a.lift': 1.0, 'b.z': 1.5, 'b.lift': 0.5}).get_json()['job']['id'])
     assert job['state'] == 'done' and job['mode'] == 'auto' and job['simulated']
     assert [s['state'] for s in job['steps']] == ['done', 'done', 'done']
     assert rig.sent == []
     sim = services.room.sim
-    assert (sim.position('a.lift'), sim.position('b.z'), sim.position('c.x')) == (1.0, 1.5, 0.5)
+    assert (sim.position('a.lift'), sim.position('b.z'), sim.position('b.lift')) == (1.0, 1.5, 0.5)
 
 
-def test_auto_job_homes_an_unknown_axis_first_only_once(rig):
-    simulate(rig, mode='auto', speed=100)
-    first = finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
-    second = finished(rig, apply(rig, {'a.lift': 0.7}).get_json()['job']['id'])
-    assert first['steps'][0]['homed_first'] and not second['steps'][0]['homed_first']
-    assert [e['command'] for e in first['steps'][0]['log']] == ['homing (simulated)', 'moving (simulated)']
+def test_simulation_moves_nothing_before_it_is_homed_as_the_rig(rig):
+    simulate(rig, homed=False, mode='auto', speed=100)
+    resp = apply(rig, {'a.lift': 1.0})
+    assert resp.status_code == 409 and 'a.lift (pi-01 SYH)' in str(resp.get_json()['problems'])
+    services.room.home_all_simulated()
+    job = finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
+    assert job['state'] == 'done' and [e['command'] for e in job['steps'][0]['log']] == ['moving (simulated)']
 
 
 def test_camera_elevator_has_nothing_to_home(rig):
-    simulate(rig, mode='auto', speed=100)
+    simulate(rig, homed=False, mode='auto', speed=100)
     job = finished(rig, apply(rig, {'a.cam': 1.2}).get_json()['job']['id'])
-    assert not job['steps'][0]['homed_first']
+    assert job['state'] == 'done'
 
 
 def test_simulation_refuses_what_the_firmware_would_refuse(rig):
@@ -157,7 +158,7 @@ def test_auto_job_time_is_scaled_by_the_speed(rig, gate):
     job = apply(rig, {'a.lift': 1.0}).get_json()['job']
     gate.open()
     finished(rig, job['id'])
-    # 0.5 m at 10 m/s = 0.05 s on the rig; 5× faster = 0.01 s
+    # 0.5 at 10 per second = 0.05 s on the rig; 5× faster = 0.01 s
     assert gate.calls == [pytest.approx(0.01)] and job['speed'] == 5.0
 
 
@@ -186,7 +187,7 @@ def test_stopping_an_auto_job_lets_the_moving_axis_finish(rig, gate):
     job = finished(rig, job_id)
     assert job['state'] == 'aborted'
     assert [s['state'] for s in job['steps']] == ['done', 'skipped', 'skipped']
-    assert services.room.sim.position('a.lift') == 1.0 and services.room.sim.position('a.x') is None
+    assert services.room.sim.position('a.lift') == 1.0 and services.room.sim.position('a.x') == -1.0   # still at Home
 
 
 @pytest.mark.parametrize('fault_step, states', [

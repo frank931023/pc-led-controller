@@ -21,17 +21,31 @@ from mcc.room import Room, RoomConfig, RoomState, Simulation            # noqa: 
 from mcc.scripts import SCRIPTS, ScriptRunner                           # noqa: E402
 from mcc.setups import SetupStore                                       # noqa: E402
 
-# A small room: two Pis, every kind of axis, plus one axis planned but not verified on the
-# rig and one not wired at all. Speeds are high so every move takes milliseconds.
-AXES = {'axes': [
-    {'id': 'a.lift', 'device': 'pi-01', 'ch': 'SY', 'min': 0.5, 'max': 1.5, 'unit': 'm', 'speed': 10, 'verified': True},
-    {'id': 'a.x', 'device': 'pi-01', 'ch': 'SX', 'min': -1.0, 'max': 1.0, 'unit': 'm', 'speed': 10, 'verified': True},
-    # camera elevator: absolute cm, nothing to home; wider than the firmware's 82 … 182 cm on purpose
-    {'id': 'a.cam', 'device': 'pi-01', 'ch': 'E', 'min': 0.8, 'max': 1.9, 'unit': 'm', 'speed': 10, 'verified': True},
-    {'id': 'b.z', 'device': 'pi-02', 'ch': 'SZ', 'min': 0.0, 'max': 2.0, 'unit': 'm', 'speed': 10, 'verified': True},
-    {'id': 'b.lift', 'device': 'pi-02', 'ch': 'SY', 'min': 0.0, 'max': 1.0, 'unit': 'm', 'speed': 10},
-    {'id': 'c.x', 'device': None, 'ch': None, 'min': 0.0, 'max': 1.0, 'unit': 'm', 'speed': 10},
-]}
+# A small room in the survey format (mcc/rig_survey.json): two carts on two Pis, every kind of
+# axis, plus one axis whose far end is only estimated (it never moves for real). The points are
+# chosen so a room value is the firmware value / 1000 (SX starts at -1, the elevator E is / 100):
+# a.lift 0.8 -> SYMA,300. Speeds are high so every move takes milliseconds.
+def line(fw0, at0, fw1, at1, wall='floor', estimated=False):
+    return [{'fw': fw0, 'from': wall, 'cm': at0}, {'fw': fw1, 'from': wall, 'cm': at1, 'estimated': estimated}]
+
+
+SURVEY = {
+    'room': {'x': 5, 'y': 5, 'z': 5},
+    'motion': {'speed': {ch: 10 for ch in ('SX', 'SY', 'SZ', 'E', 'T', 'R')}, 'choice_seconds': 0.05},
+    'carts': {
+        'a': {'device': 'pi-01', 'label': 'Cart A', 'axes': {
+            'lift': {'ch': 'SY', 'home': 'min', 'points': line(0, 0.5, 1000, 1.5)},
+            'x': {'ch': 'SX', 'home': 'min', 'points': line(0, -1.0, 2000, 1.0, wall='left')},
+            # camera elevator: absolute cm, nothing to home; wider than the firmware's 82 … 182 cm on purpose
+            'cam': {'ch': 'E', 'points': line(80, 0.8, 190, 1.9)},
+        }},
+        'b': {'device': 'pi-02', 'label': 'Cart B', 'axes': {
+            'z': {'ch': 'SZ', 'home': 'min', 'points': line(0, 0.0, 2000, 2.0)},
+            'lift': {'ch': 'SY', 'home': 'min', 'points': line(0, 0.0, 1000, 1.0, wall='dixie', estimated=True)},
+        }},
+    },
+    'rules': [],
+}
 
 LIBRARY = [
     {'id': 'ex-01', 'name': 'Example', 'group': 'Demo', 'axes': {'a.lift': 0.8}},
@@ -79,9 +93,9 @@ class FakePis:
 
 @pytest.fixture
 def rig(monkeypatch, tmp_path):
-    """The control center with two fake Pis online, a small axis table, two example
+    """The control center with two fake Pis online, a small rig survey, two example
     setups and a test client (rig.client). rig.sent lists every command sent."""
-    (tmp_path / 'room.json').write_text(json.dumps(AXES), encoding='utf-8')
+    (tmp_path / 'rig_survey.json').write_text(json.dumps(SURVEY), encoding='utf-8')
     store = DeviceStore(str(tmp_path / 'device_settings.json'), FixedInventory('pi-01', 'pi-02'))
     monitor = StatusMonitor(store)
     monkeypatch.setattr(monitor, 'start', lambda: None)
@@ -93,7 +107,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(pi_client, 'send_command', fake.send)
     monkeypatch.setattr(services, 'store', store)
     monkeypatch.setattr(services, 'monitor', monitor)
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp_path / 'room.json')]),
+    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp_path / 'rig_survey.json')]),
                                                RoomState(str(tmp_path / 'room_state.json')),
                                                Simulation(str(tmp_path / 'simulation.json')),
                                                sleep=short_sleep))

@@ -14,6 +14,7 @@ import sys
 import pytest
 
 from mcc import speakers
+from mcc.room import load_survey
 from mcc.room.axes import home_needed
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -447,7 +448,7 @@ const fetched = [];
 const ctx = {
   console, URL, setTimeout, Set, JSON, Math, Number, String, Object, Array, Promise,
   location: { origin: 'http://preview.test' },
-  document: { body: { dataset: { catalogs: '/static/catalogs.json?v=1' } } },
+  document: { body: { dataset: { catalogs: '/static/catalogs.json?v=1', speakerLift: process.argv[3] } } },
   fetch: async (url) => { fetched.push(String(url));
     return { json: async () => JSON.parse(fs.readFileSync(process.argv[2], 'utf8')) }; },
 };
@@ -478,7 +479,8 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     preview_js = os.path.join(ROOT, 'static', 'js', 'preview.js')
-    out = subprocess.run(['node', '-e', NODE_PREVIEW, preview_js, CATALOGS],
+    lift = speakers.lift_of(load_survey())
+    out = subprocess.run(['node', '-e', NODE_PREVIEW, preview_js, CATALOGS, json.dumps(lift.view())],
                          capture_output=True, text=True, encoding='utf-8', check=True, timeout=60)
     r = json.loads(out.stdout)
     assert 'crash' not in r, r
@@ -505,8 +507,8 @@ def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     assert r['afterHome']['data']['unhomed'] == []
     assert r['otherPi']['data']['unhomed'][0]['home_command'] == 'SXH'
 
-    # speaker plans are the server's plans
-    plans, common = speakers.plans(140, speakers.settings({}))
+    # speaker plans are the server's plans (the same rig_survey.json numbers, sent with the page)
+    plans, common = speakers.plans(140, speakers.settings({}), lift)
     assert r['speakers']['data']['plans'] == plans and r['speakers']['data']['common_reach_cm'] == common
     assert not r['badHeight']['ok']
 

@@ -54,7 +54,7 @@ def update_pi(pi_id):
     Change what the UI edits in place:
       {"alternative_name": "Left rail"}       "" clears it (the UI falls back to name)
       {"park": {"SXMA": 200, "RM": 90}}       parking position; {} clears it
-      {"speakers": {"row_offsets_cm": [...]}} speaker button settings (mcc/speakers.py); {} = defaults
+      {"speakers": {"target_cm": 130}}    speaker button settings (mcc/speakers.py); {} = defaults
     """
     data = json_object()
     if data is None:

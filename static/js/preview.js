@@ -5,7 +5,9 @@
 // the control center's API and no command reaches a Pi. Loaded right after core.js: it replaces api().
 //
 // The command catalogs are static/catalogs.json, a copy of the Pi project's commands.py
-// (tests/test_homing.py checks the copy when the Pi project is next to this one).
+// (tests/test_homing.py checks the copy when the Pi project is next to this one). The speaker
+// elevator's numbers (rig_survey.json) come with the page (body data-speaker-lift); the plans
+// are worked out as mcc/speakers.py does (tests/test_homing.py compares them).
 
 const PREVIEW_DEVICES = [
   // id, label, cart, address
@@ -17,8 +19,7 @@ const PREVIEW_DEVICES = [
   ['pi-06', 'Front table cart', 'table', '192.168.1.102'],
 ];
 
-const PREVIEW_SPEAKERS = { target_cm: 130, row_offsets_cm: [36, 12, -12, -36], column_commands: ['SXML', 'SXMR'] };
-const PREVIEW_ESP = [82, 182];
+const PREVIEW_SPEAKERS = { target_cm: 130, column_commands: ['SXML', 'SXMR'] };
 // The same rules as mcc/room/axes.py home_needed (absolute moves and fixed positions)
 const PREVIEW_CHANNELS = {
   SX: ['X rail', 'SXH'], SY: ['Y rail', 'SYH'], SZ: ['Z rail', 'SZH'], R: ['Rotation', 'RH'], T: ['Table height', 'TH'],
@@ -73,21 +74,28 @@ async function previewSetup() {
   }
 }
 
+/** Python's round(): halves go to the even neighbour (mcc/speakers.py rounds with it). */
+const previewRound = (x) => { const r = Math.round(x); return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r; };
+
 function previewSpeakers(id, query) {
+  const lift = JSON.parse(document.body.dataset.speakerLift || 'null');
+  if (!lift) return { error: 'The speaker elevator is not known: rig_survey.json could not be read' };
   const cfg = { ...PREVIEW_SPEAKERS, ...(preview.devices[id].speakers || {}) };
   const raw = query.get('height_cm');
   const height = raw === null || raw === '' ? cfg.target_cm : Number(raw);
   if (!Number.isFinite(height) || height < 0 || height > 400) return { error: 'height_cm: must be a number 0 – 400' };
+  const toCm = (esp) => lift.offset + lift.slope * esp;
   const plans = [];
   for (let n = 1; n <= 8; n++) {
     const row = Math.floor((n - 1) / 2), col = (n - 1) % 2;
-    const offset = cfg.row_offsets_cm[row];
-    const esp = Math.round(height - offset);
-    const reach = [PREVIEW_ESP[0] + offset, PREVIEW_ESP[1] + offset];
+    const above = lift.rows_above_cm[row];
+    const esp = previewRound((height - above - lift.offset) / lift.slope);
+    const reach = lift.esp.map((e) => Math.round((toCm(e) + above) * 10) / 10);
     plans.push({
-      speaker: n, name: `Speaker ${n}`, row: row + 1, column: col ? 'right' : 'left', esp, reach_cm: reach,
+      speaker: n, name: `Speaker ${n}`, row: row + 1, column: col ? 'right' : 'left', esp,
+      reference_cm: Math.round(toCm(esp) * 100) / 100, column_command: cfg.column_commands[col], reach_cm: reach,
       commands: [cfg.column_commands[col], `ESP,${esp}`].filter(Boolean),
-      problem: esp >= PREVIEW_ESP[0] && esp <= PREVIEW_ESP[1] ? null
+      problem: esp >= lift.esp[0] && esp <= lift.esp[1] ? null
         : `Speaker ${n} reaches ${reach[0]} … ${reach[1]} cm, not ${height} cm`,
     });
   }
@@ -95,7 +103,7 @@ function previewSpeakers(id, query) {
   const high = Math.min(...plans.map((p) => p.reach_cm[1]));
   return {
     pi_id: id, height_cm: height, settings: cfg, saved: preview.devices[id].speakers, plans,
-    common_reach_cm: low <= high ? [low, high] : null, esp_limits: PREVIEW_ESP,
+    common_reach_cm: low <= high ? [low, high] : null, lift,
     layout: [[1, 2], [3, 4], [5, 6], [7, 8]],
   };
 }

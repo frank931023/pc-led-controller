@@ -1,6 +1,6 @@
 """
-The axis table: every movable axis of the room, which Pi and firmware axis drives it,
-its travel, and how to read the firmware's answers.
+The firmware's axes and commands, and Axis: one movable axis of the room as the control center
+moves it (built from the rig survey, mcc/rig_survey.json: see survey.py).
 
 The firmware axes (CHANNELS) follow the carts' real command list:
 
@@ -9,43 +9,32 @@ The firmware axes (CHANNELS) follow the carts' real command list:
   E         camera elevator          move to ESP,<cm>                (82 … 182 cm, no homing)
   T         table height (open)      home TH, open to TO,<mm>        (725 … 775 mm), TF folds it
 
-Two-position mechanisms (the camera slider SXML / SXMR, the Dixie rotation RT / RB) are not
-axes: there is no position in between, so they are buttons on the Devices page only.
+Two-position mechanisms have no position in between: the camera slider (SXML / SXMR), the Dixie
+camera (RT / RB) and folding a table (TF). They are "choice" axes: the target is one of the
+options, and the option's command is sent as it is.
 """
 
-import json
-import logging
 import math
-import os
 import re
-import threading
-from dataclasses import dataclass
-
-from ..web import ID_RE
-
-log = logging.getLogger('mcc.room')
-
-UNITS = ('m', 'deg')
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
 class Channel:
-    """One kind of firmware axis: its commands, and how firmware values map to room units."""
+    """One kind of firmware axis: its commands and units."""
     title: str
-    unit: str                       # room unit of an axis on this channel: m or deg
     move: str                       # absolute move, sent as "<move>,<value>"; also what ACQUA sends
     home: str | None = None         # drives to the home switch; None = absolute by itself
     calibrate: str | None = None
     move_by: str | None = None      # relative move, "<move_by>,<delta>"
     forget: tuple = ()              # commands after which the position is unknown (TF folds the table)
-    scale: float = 1000.0           # firmware units per room unit (1000: mm per metre)
-    from_min: bool = True           # firmware 0 = the axis's min (a rail's home switch)
     limits: tuple | None = None     # what the firmware itself accepts, in firmware units
     firmware_unit: str = 'mm'
+    cm: float | None = 0.1          # cm per firmware unit (None: an angle, in degrees)
 
 
 def _rail(name):
-    return Channel(f'{name} rail', 'm', f'S{name}MA', home=f'S{name}H', calibrate=f'S{name}C',
+    return Channel(f'{name} rail', f'S{name}MA', home=f'S{name}H', calibrate=f'S{name}C',
                    move_by=f'S{name}MR')
 
 
@@ -53,12 +42,9 @@ CHANNELS = {
     'SX': _rail('X'),
     'SY': _rail('Y'),
     'SZ': _rail('Z'),
-    'R': Channel('Rotation', 'deg', 'RM', home='RH', calibrate='RC', scale=1, from_min=False,
-                 limits=(-180, 180), firmware_unit='°'),
-    'E': Channel('Camera elevator', 'm', 'ESP', scale=100, from_min=False, limits=(82, 182),
-                 firmware_unit='cm'),
-    'T': Channel('Table height', 'm', 'TO', home='TH', calibrate='TC', forget=('TF',),
-                 from_min=False, limits=(725, 775)),
+    'R': Channel('Rotation', 'RM', home='RH', calibrate='RC', limits=(-180, 180), firmware_unit='°', cm=None),
+    'E': Channel('Camera elevator', 'ESP', limits=(82, 182), firmware_unit='cm', cm=1.0),
+    'T': Channel('Table height', 'TO', home='TH', calibrate='TC', forget=('TF',), limits=(725, 775)),
 }
 
 MOVE_KEYS = {c.move: ch for ch, c in CHANNELS.items()}      # "SZMA" -> "SZ" (what ACQUA sends)
@@ -103,6 +89,13 @@ def parse_command(command):
 # Fixed positions the firmware drives to from its home zero (no value): the camera slider's
 # left / right cameras to the centre, the Dixie camera to the top / bottom.
 FIXED_POSITIONS = {'SXML': 'SX', 'SXMR': 'SX', 'RT': 'R', 'RB': 'R'}
+# Commands a choice option may send, by channel: the fixed positions, and folding a table.
+CHOICE_COMMANDS = {**FIXED_POSITIONS, 'TF': 'T'}
+
+
+def command_name(command):
+    """ "SXMA,500" -> "SXMA" """
+    return str(command).strip().split(',')[0].strip()
 
 
 def home_needed(command):
@@ -120,46 +113,48 @@ def home_needed(command):
     return FIXED_POSITIONS.get(str(command).strip())
 
 
-class RoomConfigError(ValueError):
-    pass
-
-
 @dataclass(frozen=True)
 class Axis:
-    id: str
-    device: str | None      # None: not wired to a Pi yet (3D room / simulation only)
-    ch: str | None
-    min: float
-    max: float
-    unit: str
-    label: str
-    speed: float
-    default: float
-    # True once someone checked on the real rig that device + ch drive this axis and that
-    # min / max match the calibrated travel. Until then the axis never moves for real.
+    """
+    One axis of the room. Positions are room coordinates: cm from the wall the axis is measured
+    from (or degrees), never firmware units; the firmware value is (value - origin) * scale.
+    A choice axis has options instead (option -> command; None when another axis of the cart does
+    it, e.g. a table is opened by setting its height).
+    """
+    id: str                 # "<cart>.<axis>", e.g. "frontCeiling.y"
+    cart: str
+    device: str
+    ch: str
+    label: str              # "Front ceiling cart — X"
+    unit: str               # cm | deg | choice
+    min: float = 0.0
+    max: float = 0.0
+    scale: float = 1.0      # firmware units per room unit (negative: the firmware counts the other way)
+    origin: float = 0.0     # room value at firmware 0
+    home_fw: float | None = None    # firmware value Home leaves it at (None: no homing)
+    speed: float = 1.0      # room units per second (time estimates, simulation); choice: seconds per move
+    default: float | str = 0.0
+    # May move on the real rig: every number it needs was measured (none is estimated).
     verified: bool = False
     note: str = ''
-    # Rails only: the home switch (firmware 0) is at max instead of min, so firmware values
-    # grow towards min (e.g. a Z rail that homes at the top). Lets room.json match a rail
-    # whose switch is on the other end without swapping min and max.
-    reverse: bool = False
+    options: dict = field(default_factory=dict)     # choice only: option -> command or None
+    by: dict = field(default_factory=dict)          # choice only: option -> the axis id that does it
+    short: str = ''                                 # the label within its cart: "X"
+    home_option: str | None = None                  # choice only: the option its channel's Home leaves it in
 
     @property
     def channel(self):
-        return CHANNELS.get(self.ch)
+        return CHANNELS[self.ch]
 
     @property
-    def wired(self):
-        return self.device is not None
-
-    @property
-    def ready(self):
-        """May move on the real rig: wired to a Pi and verified there (room.json)."""
-        return self.wired and self.verified
+    def is_choice(self):
+        return self.unit == 'choice'
 
     @property
     def needs_home(self):
-        return bool(self.channel and self.channel.home)
+        if self.is_choice:
+            return any(home_needed(c) for c in self.options.values() if c)
+        return bool(self.channel.home)
 
     @property
     def home_command(self):
@@ -167,41 +162,28 @@ class Axis:
 
     @property
     def move_key(self):
-        """The firmware's absolute-move command, e.g. "SZMA" (what ACQUA sends)."""
-        return self.channel.move
+        """The firmware's absolute-move command, e.g. "SZMA" (what ACQUA sends); None for a choice."""
+        return None if self.is_choice else self.channel.move
 
     @property
     def firmware_unit(self):
-        if self.channel:
-            return self.channel.firmware_unit
-        return 'mm' if self.unit == 'm' else '°'
-
-    def _scale_and_origin(self):
-        """firmware value = (room value - origin) * scale."""
-        c = self.channel
-        if c and c.from_min and self.reverse:
-            return -c.scale, self.max
-        if c:
-            return c.scale, (self.min if c.from_min else 0.0)
-        return (1000.0, self.min) if self.unit == 'm' else (1.0, 0.0)     # not wired: as a rail
+        return self.channel.firmware_unit
 
     def to_device(self, value):
-        """Room units -> firmware value (mm from the home end, cm, mm or degrees)."""
-        scale, origin = self._scale_and_origin()
-        return int(round((value - origin) * scale))
+        """Room units -> firmware value."""
+        return int(round((value - self.origin) * self.scale))
 
     def to_room(self, device_value):
-        scale, origin = self._scale_and_origin()
-        return origin + device_value / scale
+        return self.origin + device_value / self.scale
 
     @property
     def home_position(self):
-        """Where homing leaves the axis, in room units (firmware 0, kept inside the travel)."""
-        return min(self.max, max(self.min, self.to_room(0)))
+        """Where homing leaves the axis, in room units."""
+        return self.to_room(self.home_fw) if self.home_fw is not None else self.default
 
     def firmware_limits_problem(self, device_value):
         """Why the firmware would refuse this value, or None."""
-        limits = self.channel and self.channel.limits
+        limits = self.channel.limits
         if limits and not limits[0] <= device_value <= limits[1]:
             return (f'{self.move_key} accepts {limits[0]} … {limits[1]} {self.firmware_unit}, '
                     f'not {device_value}')
@@ -210,170 +192,47 @@ class Axis:
     def device_travel(self):
         """(low, high): the whole firmware values that land inside min … max and that the
         firmware accepts. low > high when the two do not overlap at all."""
-        scale, origin = self._scale_and_origin()
-        ends = sorted(round((v - origin) * scale, 6) for v in (self.min, self.max))   # reverse: scale < 0
+        ends = sorted(round((v - self.origin) * self.scale, 6) for v in (self.min, self.max))
         low, high = math.ceil(ends[0]), math.floor(ends[1])
-        limits = self.channel and self.channel.limits
-        if limits:
-            low, high = max(low, limits[0]), min(high, limits[1])
+        if self.channel.limits:
+            low, high = max(low, self.channel.limits[0]), min(high, self.channel.limits[1])
         return low, high
 
     def move_command(self, value):
-        if not self.wired:
-            return f'(not wired: {self.to_device(value)})'
+        """The command that takes the axis to value (a choice: the option's own command, or None)."""
+        if self.is_choice:
+            return self.options.get(value)
         return f'{self.move_key},{self.to_device(value)}'
 
+    def option_after(self, command_name):
+        """The option a choice is at after this command: its own command, a move of the axis that
+        does it (a table is open after TO), or its channel's Home when the survey says where Home
+        leaves it (the camera slider: right after SXH). None: none of its options."""
+        for option, command in self.options.items():
+            if command_name == (command or self.channel.move):
+                return option
+        if self.home_option and command_name == self.channel.home:
+            return self.home_option
+        return None
+
     def seconds(self, a, b):
-        """Nominal time to move from a to b (room units) on the real rig."""
+        """Nominal time to move from a to b on the real rig."""
+        if self.is_choice:
+            return 0.0 if a == b else self.speed
         return abs(b - a) / self.speed
 
     def view(self):
-        scale, origin = self._scale_and_origin()
-        return {'id': self.id, 'device': self.device, 'ch': self.ch, 'label': self.label,
-                'unit': self.unit, 'min': self.min, 'max': self.max,
-                'speed': self.speed, 'default': self.default,
-                'wired': self.wired, 'verified': self.verified, 'note': self.note,
-                'reverse': self.reverse,
+        return {'id': self.id, 'cart': self.cart, 'device': self.device, 'ch': self.ch, 'label': self.label,
+                'short': self.short or self.label,
+                'unit': self.unit, 'min': self.min, 'max': self.max, 'speed': self.speed,
+                'default': self.default, 'verified': self.verified, 'note': self.note,
+                'options': self.options, 'by': self.by, 'home_option': self.home_option,
+                'home_position': None if self.home_fw is None else round(self.home_position, 2),
                 # what the 3D room needs to show the exact command before sending it:
                 # firmware value = round((target - origin) * scale), sent as "<move_key>,<value>"
-                'move_key': self.move_key if self.wired else None,
+                'move_key': self.move_key,
                 'home_command': self.home_command if self.needs_home else None,
-                'scale': scale, 'origin': origin, 'firmware_unit': self.firmware_unit}
-
-
-def _row_problems(row, aid, ids, wiring, low, high, speed):
-    """Everything wrong with one row of the table (empty list = fine)."""
-    problems = []
-    device, ch, unit = row.get('device'), row.get('ch'), row.get('unit')
-    if not aid or aid in ids:
-        problems.append('id missing or repeated')
-    if device is None:
-        if ch is not None:
-            problems.append('ch is set but device is null')
-        if row.get('verified'):
-            problems.append('verified needs a device and ch')
-    else:
-        if not ID_RE.match(str(device)):
-            problems.append('bad device id')
-        if ch not in CHANNELS:
-            problems.append(f'ch must be one of {", ".join(CHANNELS)}')
-        elif unit in UNITS and unit != CHANNELS[ch].unit:
-            problems.append(f'ch {ch} ({CHANNELS[ch].title}) needs unit {CHANNELS[ch].unit}')
-        if (device, ch) in wiring:
-            problems.append(f'{device} {ch} is already used by {wiring[(device, ch)]}')
-    if not isinstance(row.get('verified', False), bool):
-        problems.append('verified must be true or false')
-    reverse = row.get('reverse', False)
-    if not isinstance(reverse, bool):
-        problems.append('reverse must be true or false')
-    elif reverse and not (ch in CHANNELS and CHANNELS[ch].from_min):
-        problems.append('reverse is only for rails (ch SX, SY or SZ)')
-    if unit not in UNITS:
-        problems.append('unit must be m or deg')
-    if not low < high:
-        problems.append('min must be below max')
-    if speed <= 0:
-        problems.append('speed must be above 0')
-    return problems
-
-
-def _travel_problem(ax):
-    """An axis whose whole min … max lies outside what its firmware accepts can never move."""
-    if not ax.wired:
-        return None
-    low, high = ax.device_travel()
-    if low > high:
-        limits = ax.channel.limits
-        return (f'min … max ({ax.to_device(ax.min)} … {ax.to_device(ax.max)} {ax.firmware_unit}) is '
-                f'outside what {ax.move_key} accepts ({limits[0]} … {limits[1]} {ax.firmware_unit})')
-    return None
-
-
-def parse_axes(data):
-    """The axes of a room.json document, validated. Raises RoomConfigError."""
-    rows = data.get('axes') if isinstance(data, dict) else None
-    if not isinstance(rows, list) or not rows:
-        raise RoomConfigError('needs a non-empty "axes" list')
-    axes, errors, ids, wiring = [], [], set(), {}
-    for i, row in enumerate(rows):
-        where = f'axes[{i}]'
-        if not isinstance(row, dict):
-            errors.append(f'{where}: not an object')
-            continue
-        aid = str(row.get('id') or '')
-        where = f'{where} ({aid or "no id"})'
-        try:
-            low, high = float(row['min']), float(row['max'])
-            speed = float(row.get('speed', 0.07))
-            default = float(row.get('default', low))
-        except (KeyError, TypeError, ValueError):
-            errors.append(f'{where}: min / max / speed / default must be numbers')
-            continue
-        problems = _row_problems(row, aid, ids, wiring, low, high, speed)
-        if problems:
-            errors.append(f'{where}: {"; ".join(problems)}')
-            continue
-        ax = Axis(aid, row.get('device'), row.get('ch'), low, high, row['unit'],
-                  str(row.get('label') or aid), speed, min(high, max(low, default)),
-                  verified=bool(row.get('verified', False)), note=str(row.get('note') or ''),
-                  reverse=bool(row.get('reverse', False)))
-        problem = _travel_problem(ax)
-        if problem:
-            errors.append(f'{where}: {problem}')
-            continue
-        ids.add(aid)
-        if ax.wired:
-            wiring[(ax.device, ax.ch)] = aid
-        axes.append(ax)
-    if errors:
-        raise RoomConfigError('; '.join(errors))
-    return axes
-
-
-class RoomConfig:
-    """
-    The axis table, reloaded when its file changes. The first existing path wins
-    (data/room.json overrides the bundled mcc/room.json). A broken edit keeps the last
-    good table and reports the error instead of taking the room down.
-    """
-
-    def __init__(self, paths):
-        self._paths = list(paths)
-        self._lock = threading.Lock()
-        self._axes = []
-        self._error = None
-        self._signature = None
-        self._path = None
-
-    def _reload(self):
-        path = next((p for p in self._paths if os.path.isfile(p)), None)
-        if path is None:
-            self._error, self._signature = f'No axis table at {" or ".join(self._paths)}', None
-            return
-        try:
-            signature = (path, os.path.getmtime(path))
-        except OSError:
-            return
-        if signature == self._signature:
-            return
-        self._signature, self._path = signature, path
-        try:
-            with open(path, encoding='utf-8') as f:
-                self._axes = parse_axes(json.load(f))
-            self._error = None
-        except (OSError, ValueError) as e:
-            self._error = f'{path}: {e}'
-            log.error('Axis table not loaded (%s); keeping the previous one', self._error)
-
-    def axes(self):
-        with self._lock:
-            self._reload()
-            return list(self._axes)
-
-    def info(self):
-        with self._lock:
-            self._reload()
-            return {'path': self._path, 'error': self._error}
+                'scale': self.scale, 'origin': self.origin, 'firmware_unit': self.firmware_unit}
 
 
 def _calibrate_hint(command):
@@ -403,7 +262,7 @@ def firmware_failure(command, body):
                     f'(Max Travel = {travel}): {_calibrate_hint(command)}')
         if travel is not None:
             return (f'{command}: beyond the calibrated travel (Max Travel = {travel} mm): '
-                    'check the target, or the axis\'s min / max in room.json')
+                    'check the target, or the axis\'s measurements in rig_survey.json')
         return f'{command}: beyond the calibrated travel (calibrate this axis first, or check the target)'
     reason = next((text for text in reversed(lines) if text not in RESULT_LINES), None)
     return f'{command}: {reason or "the firmware answered ERROR"}'

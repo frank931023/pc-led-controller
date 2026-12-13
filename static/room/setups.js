@@ -1,8 +1,9 @@
 /**
  * Saved setups: "where every object in the room stands for one measurement".
  *
- * Only numbers are stored, never 3D objects: a setup is {axis id: value}. The ids are the
- * axis table's (mcc/room.json), so a saved setup can be sent to the rig unchanged.
+ * Only values are stored, never 3D objects: a setup is {axis id: value} in room coordinates (cm,
+ * degrees, a choice's option). The ids are the axis table's (built from mcc/rig_survey.json), so a
+ * saved setup can be sent to the rig unchanged.
  * Renaming an id breaks the setups saved with it. A setup also carries the overlays drawn with
  * it (circles, points, distances; see overlays.js). Examples (readonly) cannot be overwritten.
  */
@@ -29,7 +30,7 @@ export async function saveCurrent(axes, { existing = null, overlays = undefined 
       + (existing ? '' : ' You can load it again later, or apply it to the rig.'),
     fields: [
       { key: 'name', label: 'Name', required: true, value: existing?.name || '',
-        placeholder: 'e.g. Near field 0.5 m · HATS head 17°' },
+        placeholder: 'e.g. Near field 50 cm · HAT turned 90°' },
       { key: 'description', label: 'Description', textarea: true,
         value: existing?.description || '',
         placeholder: 'Which test it is for, and why it is set up this way' },

@@ -58,7 +58,9 @@
   const isActive = (job) => !!job && ACTIVE.includes(job.state);
   const isWaiting = (job) => !!job && job.mode === 'manual' && job.state === 'running';
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
-  const fmt = (v, unit) => (unit === 'deg' ? `${Math.round(v)}°` : `${Number(v).toFixed(3)} m`);
+  // a room value: cm, degrees or a choice's option (null: not known)
+  const fmt = (v, unit) => (v === null || v === undefined ? '?' : unit === 'deg' ? `${Math.round(v)}°`
+    : unit === 'choice' ? String(v) : `${Math.round(v * 10) / 10} cm`);
   const sourceText = (s) => SOURCE_TEXT[s] || s;
 
   function readCollapsed() {
@@ -120,9 +122,10 @@
   function stepRows(job) {
     const rows = job.steps.map((s) => `<tr class="st-${s.state}">
         <td class="ic">${STEP_ICON[s.state] || '·'}</td>
-        <td class="l">${esc(s.label)}${s.homed_first ? ' <em>homed first</em>' : ''}</td>
+        <td class="l">${esc(s.label)}</td>
         <td>${esc(s.device || '—')}</td><td><code>${esc(s.command)}</code></td>
-        <td>${s.known_from ? fmt(s.from, s.unit) : '?'} → <b>${fmt(s.to, s.unit)}</b></td></tr>`).join('');
+        <td>${s.kind === 'home' ? `Home${s.to === null ? '' : ` → <b>${esc(fmt(s.to, s.unit))}</b>`}`
+          : `${s.known_from ? esc(fmt(s.from, s.unit)) : '?'} → <b>${esc(fmt(s.to, s.unit))}</b>`}</td></tr>`).join('');
     const unchanged = job.unchanged.length
       ? `<p class="note">${job.unchanged.length} axis(es) already in place: ${esc(job.unchanged.join(', '))}</p>` : '';
     return job.steps.length

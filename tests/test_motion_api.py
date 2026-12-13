@@ -124,7 +124,7 @@ def test_values_just_outside_the_travel_are_refused(rig, key, value):
     ({'pi-01': {'XYZ': 1}}, 'unknown command XYZ'),
     ({'pi-01': {'sym': 1}}, 'unknown command sym'),               # case matters, like the firmware
     ({'pi-01': {'SYH': 1}}, 'unknown command SYH'),               # only absolute moves
-    ({'pi-01': {'SZMA': 1}}, 'nothing is wired to pi-01 SZ'),
+    ({'pi-01': {'SZMA': 1}}, 'pi-01 has no SZ axis in rig_survey.json'),
     ({'pi-01': {'SYMA': 'high'}}, 'not a number'),
     ({'pi-01': {'SYMA': '450'}}, 'not a number'),                  # no numbers as text
     ({'pi-01': {'SYMA': True}}, 'not a number'),                   # bool is not a number

@@ -3,9 +3,13 @@ The 3D room and setups.
 
   GET  /room                       the 3D room page
   GET  /api/room/axes              the axis table (order = move order)
+  GET  /api/room/survey            the rig as measured (rig_survey.json), in room cm: the axis table's source
+  PATCH /api/room/survey/carts/<id>  change a cart's tracked point / rotation radius (writes data/rig_survey.json)
   GET  /api/room/live              every axis's position, the current job, the devices
   POST /api/room/apply             move to a setup: {"name", "axes": {id: target}} or {"setup_id"}
   POST /api/room/move              move one axis: {"axis", "target"}
+  GET  /api/room/carts/<id>/home   what Home of one cart sends (the confirmation shows it)
+  POST /api/room/carts/<id>/home   Home one cart: its device's Home sequence, as a job
   GET  /api/room/jobs[/<id>]       setup jobs (poll one until state is done / error / aborted)
   POST /api/room/stop              stop the running job after the axis moving now
   GET  /api/room/current           the newest job (running or finished) + simulation settings
@@ -14,25 +18,26 @@ The 3D room and setups.
   POST /api/room/jobs/<id>/finish  simulation only: {"result": "done"} or {"result": "error", "error"}
   /api/room/setups[/<id>]          saved setups: list / create, read / update / delete
 
-apply and move answer 202 right away with the job; the job runs in the background.
+apply, move and home answer 202 right away with the job; the job runs in the background.
 """
 
 from flask import Blueprint, render_template, request
 
 from .. import services
-from ..room import RoomError
+from ..room import RoomError, SurveyError
 from ..setups import SetupError
 from ..web import BAD_JSON, fail, json_object, ok
 
 bp = Blueprint('room', __name__)
 
 
-def _start(targets, name, source):
+def _start(targets, name, source, check=False):
+    """Start a job; check: only check and plan it (200, nothing moves)."""
     try:
-        job = services.room.submit(targets, name=name, source=source)
+        job = services.room.submit(targets, name=name, source=source, check=check)
     except RoomError as e:
         return fail(str(e), e.http_status, problems=e.problems)
-    return ok(job=job), 202
+    return (ok(job=job, check=True), 200) if check else (ok(job=job), 202)
 
 
 @bp.get('/room')
@@ -45,6 +50,34 @@ def room_axes():
     return ok(axes=[a.view() for a in services.room.axes()], config=services.room.config.info())
 
 
+@bp.get('/api/room/survey')
+def room_survey():
+    """The same survey the axis table is built from (an edited file shows up on the next request;
+    a broken edit keeps the last good one and says why in config.error)."""
+    survey = services.room.config.survey()
+    if survey is None:
+        return fail(f'rig_survey.json: {services.room.config.info()["error"]}', 500)
+    return ok(survey=survey.view(), config=services.room.config.info())
+
+
+@bp.patch('/api/room/survey/carts/<cart_id>')
+def room_survey_cart(cart_id):
+    """
+    {"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30} (any of them): the side
+    panel's Edit. Written to data/rig_survey.json (see RoomConfig.edit_cart); answers the new survey.
+    """
+    data = json_object()
+    if data is None:
+        return fail(*BAD_JSON)
+    try:
+        survey = services.room.config.edit_cart(cart_id, data)
+    except SurveyError as e:
+        return fail(str(e), 404 if str(e).startswith('No cart') else 400)
+    except OSError as e:
+        return fail(f'Could not write the survey: {e}', 500)
+    return ok(survey=survey.view(), config=services.room.config.info())
+
+
 @bp.get('/api/room/live')
 def room_live():
     return ok(**services.room.snapshot())
@@ -55,18 +88,20 @@ def room_apply():
     """
     Move the rig to a setup, one axis at a time in axis-table order.
     Either {"name": "...", "axes": {...}} (e.g. from ACQUA) or {"setup_id": "..."} (saved here).
-    Optional "source" labels who asked (shown in the job).
+    Optional "source" labels who asked (shown in the job); "check": true only checks and plans it
+    (the same refusals, nothing moves).
     """
     data = json_object()
     if data is None:
         return fail(*BAD_JSON)
     source = str(data.get('source') or 'api')[:32]
+    check = data.get('check') is True
     if data.get('setup_id'):
         setup = services.setups.get(str(data['setup_id']))
         if setup is None:
             return fail('Setup not found', 404)
-        return _start(setup.get('axes') or {}, setup.get('name'), source)
-    return _start(data.get('axes'), str(data.get('name') or '')[:120], source)
+        return _start(setup.get('axes') or {}, setup.get('name'), source, check)
+    return _start(data.get('axes'), str(data.get('name') or '')[:120], source, check)
 
 
 @bp.post('/api/room/move')
@@ -75,7 +110,31 @@ def room_move():
     if data is None:
         return fail(*BAD_JSON)
     axis = str(data.get('axis') or '')
-    return _start({axis: data.get('target')}, f'Move {axis}', str(data.get('source') or 'ui')[:32])
+    return _start({axis: data.get('target')}, f'Move {axis}', str(data.get('source') or 'ui')[:32],
+                  data.get('check') is True)
+
+
+@bp.get('/api/room/carts/<cart_id>/home')
+def room_home_plan(cart_id):
+    """What Home of this cart sends, in order (on the rig the Pi is asked for its Home sequence)."""
+    simulated = services.room.sim.on
+    try:
+        cart, steps = services.room.home_steps(cart_id, simulated)
+    except RoomError as e:
+        return fail(str(e), e.http_status, problems=e.problems)
+    return ok(cart=cart_id, device=cart.device, simulated=simulated,
+              steps=[{'command': s['command'], 'label': s['label'], 'axis': s['axis'], 'seconds': s['seconds']}
+                     for s in steps])
+
+
+@bp.post('/api/room/carts/<cart_id>/home')
+def room_home(cart_id):
+    data = json_object() or {}
+    try:
+        job = services.room.home(cart_id, source=str(data.get('source') or 'ui')[:32])
+    except RoomError as e:
+        return fail(str(e), e.http_status, problems=e.problems)
+    return ok(job=job), 202
 
 
 @bp.get('/api/room/jobs')

@@ -17,9 +17,9 @@ class Settings:
     legacy_config_file: str
     # Alert rules (same data/ directory, same Docker mount).
     alerts_file: str
-    # The 3D room / setups: data/room.json (optional local axis table, overrides the bundled
-    # mcc/room.json), data/room_state.json (homed axes, positions), data/setups/ (saved setups).
-    room_file: str
+    # The 3D room / setups: data/rig_survey.json (optional local rig survey, overrides the bundled
+    # mcc/rig_survey.json), data/room_state.json (homed axes, positions), data/setups/ (saved setups).
+    survey_file: str
     room_state_file: str
     setups_dir: str
     # Simulation switch + pretend positions (data/simulation.json), see mcc/room/state.py.
@@ -52,7 +52,7 @@ def load_settings():
         settings_file=os.path.join(data_dir, 'device_settings.json'),
         legacy_config_file=os.path.join(data_dir, 'pi_config.json'),
         alerts_file=os.getenv('ALERTS_FILE', os.path.join(data_dir, 'alerts.json')),
-        room_file=os.getenv('ROOM_FILE', os.path.join(data_dir, 'room.json')),
+        survey_file=os.getenv('SURVEY_FILE', os.path.join(data_dir, 'rig_survey.json')),
         room_state_file=os.path.join(data_dir, 'room_state.json'),
         setups_dir=os.path.join(data_dir, 'setups'),
         simulation_file=os.path.join(data_dir, 'simulation.json'),

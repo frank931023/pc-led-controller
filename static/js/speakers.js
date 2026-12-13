@@ -1,8 +1,9 @@
 'use strict';
 
-// Camera lift cart: the 8-speaker array. One button per speaker brings it to the middle of the
-// room at the height typed in: its column to the middle (SXML / SXMR), then the elevator (ESP).
-// The plans come from GET /api/pi/<id>/speakers (logic and numbering: mcc/speakers.py).
+// Camera lift cart: the 8-speaker array. One button per speaker brings its centre to the middle of
+// the room at the height typed in: its column to the middle (SXML / SXMR), then the elevator (ESP).
+// The plans come from GET /api/pi/<id>/speakers (logic and numbering: mcc/speakers.py; the
+// elevator's numbers: rig_survey.json, the same as the 3D room).
 
 const SPEAKER_CART = 'camera-lift';
 const hasSpeakers = (id) => !!state.devices[id] && state.devices[id].cart === SPEAKER_CART;
@@ -68,13 +69,15 @@ function speakerGridHtml(data) {
   const common = data.common_reach_cm
     ? `All 8 reach ${data.common_reach_cm[0]} … ${data.common_reach_cm[1]} cm`
     : 'No height all 8 speakers reach';
+  const lift = data.lift;
   return `
     <div class="sgrid">${cells}</div>
     <div class="snote">
-      <div>Seen from the front: 1 = top left … 8 = bottom right.</div>
-      <div>${esc(common)} (elevator ${data.esp_limits[0]} … ${data.esp_limits[1]} cm).</div>
-      <div class="faint">Row offsets ${data.settings.row_offsets_cm.map((v) => (v > 0 ? `+${v}` : v)).join(' / ')} cm
-        ${Object.keys(data.saved).length ? '' : '(defaults from the 3D model: measure them and save in Settings)'}</div>
+      <div>Seen from the front: 1 = top left … 8 = bottom right. Heights are of the speaker's centre.</div>
+      <div>${esc(common)} (ESP ${lift.esp[0]} … ${lift.esp[1]} puts the bottom of speakers 7 and 8
+        ${lift.reference_cm[0]} … ${lift.reference_cm[1]} cm above the floor).</div>
+      <div class="faint">Rows' centres above the bottom of speakers 7 and 8: ${lift.rows_above_cm.join(' / ')} cm
+        (rig_survey.json${lift.estimated ? ', estimated from the 3D model' : ''})</div>
     </div>`;
 }
 
@@ -118,12 +121,8 @@ function openSpeakers() {
   $('#spk-title').textContent = `${label(id)} · Speaker settings`;
   $('#spk-err').textContent = '';
   $('#spk-rows').innerHTML = `
-    <label for="spk-target">Default height <span class="faint">cm above the floor ("the middle")</span></label>
+    <label for="spk-target">Default height <span class="faint">cm above the floor of the speaker's centre ("the middle")</span></label>
     <input type="number" step="any" id="spk-target" value="${s.target_cm}">
-    ${s.row_offsets_cm.map((v, i) => `
-      <label for="spk-row-${i}">Row ${i + 1} (speakers ${i * 2 + 1} &amp; ${i * 2 + 2})
-        <span class="faint">cm above the height ESP reports; below = negative</span></label>
-      <input type="number" step="any" id="spk-row-${i}" value="${v}">`).join('')}
     <label for="spk-col-0">Left column (1 3 5 7) to the middle</label>${columnSelect(0)}
     <label for="spk-col-1">Right column (2 4 6 8) to the middle</label>${columnSelect(1)}`;
   $('#spk-ov').classList.add('on');
@@ -136,11 +135,10 @@ async function saveSpeakers(e, reset = false) {
   const id = state.selected;
   let body = {};
   if (!reset) {
-    const numbers = ['spk-target', 'spk-row-0', 'spk-row-1', 'spk-row-2', 'spk-row-3'].map((k) => $(`#${k}`).value.trim());
-    if (numbers.some((v) => v === '' || !Number.isFinite(Number(v)))) { $('#spk-err').textContent = 'Every field needs a number'; return; }
+    const target = $('#spk-target').value.trim();
+    if (target === '' || !Number.isFinite(Number(target))) { $('#spk-err').textContent = 'The height needs a number'; return; }
     body = {
-      target_cm: Number(numbers[0]),
-      row_offsets_cm: numbers.slice(1).map(Number),
+      target_cm: Number(target),
       column_commands: [$('#spk-col-0').value, $('#spk-col-1').value],
     };
   }

@@ -1,10 +1,11 @@
 """
 What the 3D room's Live mode relies on, end to end, without hardware:
 
-  - today's real wiring: the bundled room.json with pi-01 (camera elevator, E) and pi-02
-    (front ceiling cart, SX / SY / SZ) marked verified, moved through POST /api/room/move
-    exactly as the Live sliders do
-  - `reverse` rails (home switch at the max end)
+  - the real rig survey (mcc/rig_survey.json) with pi-01 (camera lift, E) and pi-02 (front
+    ceiling cart, SX / SY / SZ / R) online, moved through POST /api/room/move exactly as the
+    Live controls do; an axis with estimated numbers never moves for real
+  - rails whose home switch is at the far end (Home leaves them at their maximum)
+  - choices: a table folds with TF and opens by setting its height (TO)
   - the firmware answers that must stop a job, and what they tell the user
   - the command the confirmation dialog shows is the command that is sent (live.js is run in node)
   - the 3D page loads three.js from the image, not from the internet
@@ -19,35 +20,36 @@ import pytest
 
 from helpers import finished
 from mcc import pi_client, services
-from mcc.room import Axis, Room, RoomConfig, RoomConfigError, RoomState, Simulation, firmware_failure, parse_axes
+from mcc.room import Room, RoomConfig, RoomState, Simulation, firmware_failure, load_survey
+from mcc.room.survey import SURVEY_FILE
 
 from conftest import short_sleep
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TODAY = ('speakers.lift', 'micRig1.x', 'micRig1.z', 'micRig1.h')      # pi-01 E, pi-02 SX / SY / SZ
-
-
-def bundled_rows():
-    return json.load(open(services.BUNDLED_ROOM, encoding='utf-8'))
+ESTIMATED = {'rearCeiling.y', 'frontTable.y', 'rearTable.y'}
 
 
 @pytest.fixture
 def today(rig, tmp_path, monkeypatch):
-    """The rig fixture, but with the bundled axis table where only today's axes are verified
-    (what data/room.json will look like after checking pi-01 and pi-02 on the rig)."""
-    data = bundled_rows()
-    for row in data['axes']:
-        row['verified'] = row['id'] in TODAY
-    path = tmp_path / 'today_room.json'
-    path.write_text(json.dumps(data), encoding='utf-8')
+    """The rig fixture, but with the real rig survey (a copy: tests may edit it)."""
+    path = tmp_path / 'today_survey.json'
+    path.write_text(open(SURVEY_FILE, encoding='utf-8').read(), encoding='utf-8')
     monkeypatch.setattr(services, 'room', Room(RoomConfig([str(path)]), RoomState(str(tmp_path / 'today_state.json')),
                                                Simulation(str(tmp_path / 'today_sim.json')), sleep=short_sleep))
     rig.path = path
     return rig
 
 
+def known_y(rig, *carts):
+    """Home the Y rail of these carts (their Pis are not online in this fixture) so the Y order
+    of the carts can be checked when the front ceiling cart moves along Y."""
+    for cid in carts:
+        ax = next(a for a in services.room.axes() if a.id == f'{cid}.y')
+        services.room.state.observe(ax.device, 'SYH', {'arduino_session': 's1'}, failed=False, home_fw=ax.home_fw)
+
+
 def move(rig, axis, target):
-    """What a Live slider sends after OK in the confirmation."""
+    """What a Live control sends after OK in the confirmation."""
     return rig.client.post('/api/room/move', json={'axis': axis, 'target': target, 'source': '3d'})
 
 
@@ -55,111 +57,104 @@ def live(rig):
     return rig.client.get('/api/room/live').get_json()
 
 
-# ═════════════════════════ today's wiring ═════════════════════════
+# ═════════════════════════ the real rig ═════════════════════════
 
-def test_today_only_the_checked_axes_are_ready(today):
+def test_only_measured_axes_are_ready(today):
     snap = live(today)
-    ready = sorted(aid for aid, a in snap['axes'].items() if a['ready'])
-    assert ready == sorted(TODAY)
-    assert set(snap['devices']) >= {'pi-01', 'pi-02'}
+    assert {aid for aid, a in snap['axes'].items() if not a['ready']} == ESTIMATED
+    assert set(snap['devices']) == {f'pi-0{i}' for i in range(1, 8)}
     assert snap['devices']['pi-01']['status'] == 'online'
 
 
 def test_camera_elevator_moves_straight_there_without_homing(today):
-    resp = move(today, 'speakers.lift', 1.2)
+    resp = move(today, 'cameraLift.z', 63.6)
     assert resp.status_code == 202, resp.get_json()
     job = finished(today, resp.get_json()['job']['id'])
     assert job['state'] == 'done'
     assert today.commands() == ['ESP,120']
-    assert job['steps'][0]['homed_first'] is False
-    a = live(today)['axes']['speakers.lift']
-    assert a['known'] and a['value'] == pytest.approx(1.2) and not a['estimated']
+    a = live(today)['axes']['cameraLift.z']
+    assert a['known'] and a['value'] == pytest.approx(63.6, abs=0.1) and not a['estimated']
 
 
-@pytest.mark.parametrize('target, command', [(0.82, 'ESP,82'), (1.8, 'ESP,180'), (1.305, 'ESP,130')])
+@pytest.mark.parametrize('target, command', [(26, 'ESP,82'), (125, 'ESP,182'), (80, 'ESP,137')])
 def test_camera_elevator_ends_of_its_travel(today, target, command):
-    job = finished(today, move(today, 'speakers.lift', target).get_json()['job']['id'])
+    """26 cm and 125 cm are where the bottom of the lowest speakers was measured at ESP 82 / 182."""
+    job = finished(today, move(today, 'cameraLift.z', target).get_json()['job']['id'])
     assert job['state'] == 'done' and today.commands() == [command]
 
 
 def test_below_the_elevator_travel_is_refused_before_anything_moves(today):
-    resp = move(today, 'speakers.lift', 0.81)
-    assert resp.status_code == 400 and 'outside 0.82' in json.dumps(resp.get_json())
+    resp = move(today, 'cameraLift.z', 25.9)
+    assert resp.status_code == 400 and 'outside 26' in json.dumps(resp.get_json())
     assert today.sent == []
 
 
 def test_ceiling_rail_not_homed_is_refused_and_nothing_is_sent(today):
-    resp = move(today, 'micRig1.x', 0.0)
+    resp = move(today, 'frontCeiling.x', 32)
     assert resp.status_code == 409
-    assert resp.get_json()['problems'] == ['Not homed: micRig1.x (pi-02 SXH)']
+    assert resp.get_json()['problems'] == ['Not homed: frontCeiling.x (pi-02 SXH)']
     assert today.sent == []                                           # no SXH behind anyone's back
-    snap = live(today)['axes']['micRig1.x']
-    assert snap['ready'] and not snap['homed']                        # the Live slider is locked
+    snap = live(today)['axes']['frontCeiling.x']
+    assert snap['ready'] and not snap['homed']                        # the Live control is locked
 
 
 def test_ceiling_rail_moves_once_homed_by_hand(today):
     today.home('pi-02', 'SXH')                                        # Home on the Devices page
-    assert live(today)['axes']['micRig1.x']['homed']
-    job = finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
+    assert live(today)['axes']['frontCeiling.x']['homed']
+    job = finished(today, move(today, 'frontCeiling.x', 42).get_json()['job']['id'])
     assert job['state'] == 'done'
-    assert today.commands('pi-02') == ['SXMA,1100']                   # min -1.1 m = home switch
+    assert today.commands('pi-02') == ['SXMA,101']                    # 10 cm from the home end (32 cm)
     today.sent.clear()
-    finished(today, move(today, 'micRig1.x', -1.0).get_json()['job']['id'])
-    assert today.commands('pi-02') == ['SXMA,100']
+    finished(today, move(today, 'frontCeiling.x', 32).get_json()['job']['id'])
+    assert today.commands('pi-02') == ['SXMA,0']
 
 
 def test_each_ceiling_axis_needs_its_own_home(today):
     today.home('pi-02', 'SXH')
-    finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
-    assert move(today, 'micRig1.h', 1.0).status_code == 409           # Z is not homed by X's Home
+    finished(today, move(today, 'frontCeiling.x', 32).get_json()['job']['id'])
+    assert move(today, 'frontCeiling.z', 100).status_code == 409      # Z is not homed by X's Home
     today.home('pi-02', 'SZH')
     today.sent.clear()
-    finished(today, move(today, 'micRig1.h', 1.0).get_json()['job']['id'])
-    assert today.commands('pi-02') == ['SZMA,300']
+    finished(today, move(today, 'frontCeiling.z', 100).get_json()['job']['id'])
+    assert today.commands('pi-02') == ['SZMA,325']
 
 
 def test_calibrate_counts_as_homed(today):
     today.home('pi-02', 'SXC')                                        # Calibrate finds the home switch too
-    assert move(today, 'micRig1.x', 0.0).status_code == 202
+    assert move(today, 'frontCeiling.x', 32).status_code == 202
 
 
-def test_unverified_axis_is_refused_with_the_reason(today):
-    resp = move(today, 'hats.z', 0.0)                                 # pi-05: no SD card yet
+def test_estimated_axis_is_refused_with_the_reason(today):
+    resp = move(today, 'rearCeiling.y', 100)                          # its far end is only estimated
     assert resp.status_code == 503
-    assert any('hats.z' in p and 'verified' in p for p in resp.get_json()['problems'])
+    assert resp.get_json()['problems'] == ['Estimated in rig_survey.json, measure them first: rearCeiling.y']
     assert today.sent == []
 
 
 def test_pi_without_an_ip_yet_is_refused(today):
-    data = json.loads(today.path.read_text(encoding='utf-8'))
-    for row in data['axes']:
-        if row['id'] == 'micRig2.x':
-            row['verified'] = True                                    # pretend: but pi-03 has no IP
-    today.path.write_text(json.dumps(data), encoding='utf-8')
-    os.utime(today.path, None)
-    services.store.inventory.set('pi-03')
-    resp = move(today, 'micRig2.x', 0.0)
+    services.store.inventory.set('pi-03')                             # in the inventory, no IP yet
+    resp = move(today, 'rearCeiling.x', 30)
     assert resp.status_code == 503
     assert any('no IP address' in p for p in resp.get_json()['problems'])
 
 
 def test_offline_pi_is_refused(today):
     services.monitor.set('pi-02', pi_client.OFFLINE)
-    resp = move(today, 'micRig1.x', 0.0)
+    resp = move(today, 'frontCeiling.x', 32)
     assert resp.status_code == 503 and any('offline' in p for p in resp.get_json()['problems'])
     assert today.sent == []
 
 
 def test_no_arduino_is_refused(today):
     services.monitor.set('pi-01', pi_client.NO_ARDUINO)
-    resp = move(today, 'speakers.lift', 1.2)
+    resp = move(today, 'cameraLift.z', 63.6)
     assert resp.status_code == 503 and any('no-arduino' in p for p in resp.get_json()['problems'])
 
 
 def test_a_button_command_running_on_the_pi_is_busy(today):
     services.monitor.try_begin('pi-02', 'SYH')                        # e.g. Home pressed on the Devices page
     try:
-        resp = move(today, 'micRig1.x', 0.0)
+        resp = move(today, 'frontCeiling.x', 32)
         assert resp.status_code == 409 and 'SYH' in json.dumps(resp.get_json())
     finally:
         services.monitor.end('pi-02')
@@ -176,9 +171,9 @@ def test_second_move_while_one_runs_is_refused(today, monkeypatch):
 
     today.home('pi-02', 'SXH')
     monkeypatch.setattr(pi_client, 'send_command', slow)
-    first = move(today, 'micRig1.x', 0.0)
+    first = move(today, 'frontCeiling.x', 42)                        # Home left it at 32 cm
     assert first.status_code == 202
-    second = move(today, 'speakers.lift', 1.2)
+    second = move(today, 'cameraLift.z', 63.6)
     assert second.status_code == 409 and 'still moving' in second.get_json()['error']
     gate.set()
     assert finished(today, first.get_json()['job']['id'])['state'] == 'done'
@@ -196,60 +191,61 @@ def test_snapshot_shows_the_axis_moving_while_it_moves(today, monkeypatch):
 
     today.home('pi-02', 'SXH')
     monkeypatch.setattr(pi_client, 'send_command', slow)
-    job_id = move(today, 'micRig1.x', 0.5).get_json()['job']['id']
+    job_id = move(today, 'frontCeiling.x', 57).get_json()['job']['id']
     from helpers import wait_until
     snap = wait_until(lambda: (lambda s: s if s['job']['steps'][0]['state'] == 'moving' else None)(live(today)),
                       what='step moving')
     assert snap['job']['state'] == 'running'
-    assert snap['axes']['micRig1.x']['estimated'] is True
+    assert snap['axes']['frontCeiling.x']['estimated'] is True
     gate.set()
     assert finished(today, job_id)['state'] == 'done'
-    a = live(today)['axes']['micRig1.x']
-    assert a['value'] == pytest.approx(0.5) and not a['estimated'] and a['known']
+    a = live(today)['axes']['frontCeiling.x']
+    assert a['value'] == pytest.approx(57, abs=0.1) and not a['estimated'] and a['known']
 
 
 def test_arduino_restart_makes_positions_unknown_until_homed_again(today):
     today.home('pi-02', 'SXH')
-    finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
+    finished(today, move(today, 'frontCeiling.x', 32).get_json()['job']['id'])
     today.session['pi-02'] = 's2'                                    # e.g. USB re-plugged
-    a = live(today)['axes']['micRig1.x']
+    a = live(today)['axes']['frontCeiling.x']
     assert not a['known'] and not a['homed']
     today.sent.clear()
-    assert move(today, 'micRig1.x', 0.0).status_code == 409 and today.sent == []
+    assert move(today, 'frontCeiling.x', 42).status_code == 409 and today.sent == []
     today.home('pi-02', 'SXH')
-    finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
-    assert today.commands('pi-02') == ['SXMA,1100']
+    finished(today, move(today, 'frontCeiling.x', 42).get_json()['job']['id'])
+    assert today.commands('pi-02') == ['SXMA,101']
 
 
 def test_not_calibrated_axis_fails_with_a_clear_message(today):
     today.home('pi-02', 'SXH')
-    today.failing['SXMA,1100'] = ['Max Travel = -1', 'Exceeded Max travel.']
-    job = finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
+    today.failing['SXMA,101'] = ['Max Travel = -1', 'Exceeded Max travel.']
+    job = finished(today, move(today, 'frontCeiling.x', 42).get_json()['job']['id'])
     assert job['state'] == 'error'
     assert 'not calibrated' in job['error'] and 'send SXC once from Custom command' in job['error']
-    assert not live(today)['axes']['micRig1.x']['known']             # it may have stopped anywhere
+    assert not live(today)['axes']['frontCeiling.x']['known']        # it may have stopped anywhere
 
 
 def test_target_beyond_the_real_travel_reports_the_travel(today):
     today.home('pi-02', 'SYH')
-    today.failing['SYMA,2500'] = ['Max Travel = 2150', 'Exceeded Max travel.']
-    job = finished(today, move(today, 'micRig1.z', 1.2).get_json()['job']['id'])
+    known_y(today, 'hat', 'rearCeiling')
+    today.failing['SYMA,3454'] = ['Max Travel = 2150', 'Exceeded Max travel.']
+    job = finished(today, move(today, 'frontCeiling.y', 400).get_json()['job']['id'])
     assert job['state'] == 'error' and 'Max Travel = 2150 mm' in job['error']
 
 
 def test_limit_switch_error_fails_the_job(today):
     today.home('pi-02', 'SZH')
-    today.failing['SZMA,300'] = ['limit switch timeout on pin 7']
-    job = finished(today, move(today, 'micRig1.h', 1.0).get_json()['job']['id'])
+    today.failing['SZMA,325'] = ['limit switch timeout on pin 7']
+    job = finished(today, move(today, 'frontCeiling.z', 100).get_json()['job']['id'])
     assert job['state'] == 'error' and 'limit switch timeout' in job['error']
-    assert not live(today)['axes']['micRig1.h']['known']             # it may have stopped anywhere
+    assert not live(today)['axes']['frontCeiling.z']['known']        # it may have stopped anywhere
 
 
 def test_a_failed_home_does_not_count(today):
     today.failing['SZH'] = ['limit switch timeout on pin 7']
     today.client.post('/api/pi/pi-02/command', json={'command': 'SZH'})
-    assert not live(today)['axes']['micRig1.h']['homed']
-    assert move(today, 'micRig1.h', 1.0).status_code == 409
+    assert not live(today)['axes']['frontCeiling.z']['homed']
+    assert move(today, 'frontCeiling.z', 100).status_code == 409
 
 
 def test_pi_timeout_fails_the_job_and_keeps_the_device(today, monkeypatch):
@@ -258,7 +254,7 @@ def test_pi_timeout_fails_the_job_and_keeps_the_device(today, monkeypatch):
 
     today.home('pi-02', 'SXH')
     monkeypatch.setattr(pi_client, 'send_command', timeout)
-    job = finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
+    job = finished(today, move(today, 'frontCeiling.x', 42).get_json()['job']['id'])
     assert job['state'] == 'error' and 'TIMEOUT_NO_TERMINAL' in job['error']
     assert services.monitor.running('pi-02') is None                  # lock released
 
@@ -276,95 +272,70 @@ def test_stop_lets_the_moving_axis_finish_and_skips_the_rest(today, monkeypatch)
     today.home('pi-02', 'SXH')
     monkeypatch.setattr(pi_client, 'send_command', slow)
     job_id = today.client.post('/api/room/apply', json={
-        'name': 'two', 'axes': {'speakers.lift': 1.2, 'micRig1.x': 0.0}}).get_json()['job']['id']
+        'name': 'two', 'axes': {'cameraLift.z': 63.6, 'frontCeiling.x': 42}}).get_json()['job']['id']
     assert today.client.post('/api/room/stop').status_code == 200
     gate.set()
     job = finished(today, job_id)
     assert job['state'] == 'aborted'
+    # axis-table order: the front ceiling cart comes first in rig_survey.json
+    assert [s['axis'] for s in job['steps']] == ['frontCeiling.x', 'cameraLift.z']
     assert [s['state'] for s in job['steps']] == ['done', 'skipped']
-    assert today.commands('pi-02') == []
+    assert 'ESP,120' not in today.commands('pi-01')
 
 
 def test_live_positions_survive_a_control_center_restart(today, tmp_path):
     today.home('pi-02', 'SXH')
-    finished(today, move(today, 'micRig1.x', 0.25).get_json()['job']['id'])
+    finished(today, move(today, 'frontCeiling.x', 57).get_json()['job']['id'])
     reborn = Room(RoomConfig([str(today.path)]), RoomState(str(tmp_path / 'today_state.json')),
                   Simulation(None), sleep=short_sleep)
     by_id = {a.id: a for a in reborn.axes()}
-    assert reborn.position(by_id['micRig1.x']) == 1350
+    assert reborn.position(by_id['frontCeiling.x']) == 251
 
 
 def test_simulation_on_never_sends_anything(today):
     today.client.post('/api/room/simulation', json={'on': True, 'mode': 'auto', 'speed': 100})
-    job = finished(today, move(today, 'micRig1.x', 0.0).get_json()['job']['id'])
+    services.room.home_all_simulated()
+    job = finished(today, move(today, 'frontCeiling.x', 42).get_json()['job']['id'])
     assert job['state'] == 'done' and job['simulated'] and today.sent == []
 
 
-# ═════════════════════════ reverse rails ═════════════════════════
+# ═════════════════════════ rails that home at their far end ═════════════════════════
 
-def rev(**kw):
-    return Axis('h', 'pi-02', 'SZ', 0.7, 1.5, 'm', 'Height', 0.07, 1.0, reverse=True, **kw)
-
-
-def test_reverse_rail_counts_from_max():
-    ax = rev()
-    assert ax.move_command(1.5) == 'SZMA,0'                          # max = the home switch
-    assert ax.move_command(0.7) == 'SZMA,800'
-    assert ax.move_command(1.2) == 'SZMA,300'
-    assert ax.to_room(300) == pytest.approx(1.2)
-    assert ax.home_position == pytest.approx(1.5)
-    assert ax.device_travel() == (0, 800)
+def test_home_at_the_far_end_leaves_the_rail_at_its_maximum(today):
+    """Front ceiling Y homes at its maximum: after SYH it is at firmware 3975 = 452 cm, not 0."""
+    today.home('pi-02', 'SYH')
+    known_y(today, 'hat', 'rearCeiling')
+    a = live(today)['axes']['frontCeiling.y']
+    assert a['known'] and a['value'] == pytest.approx(452)
+    job = apply_and_finish(today, {'frontCeiling.y': 452})
+    assert job['steps'] == [] and today.commands() == []              # already there
+    finished(today, move(today, 'frontCeiling.y', 105).get_json()['job']['id'])     # level with the HAT (at Home)
+    assert today.commands('pi-02') == ['SYMA,501']
 
 
-def test_reverse_round_trip_over_the_whole_travel():
-    ax = rev()
-    for mm in range(0, 801, 7):
-        assert ax.to_device(ax.to_room(mm)) == mm
+def apply_and_finish(rig, axes):
+    return finished(rig, rig.client.post('/api/room/apply', json={'name': 'x', 'axes': axes}).get_json()['job']['id'])
 
 
-@pytest.mark.parametrize('row, message', [
-    ({'ch': 'R', 'unit': 'deg', 'min': -180, 'max': 180}, 'only for rails'),
-    ({'ch': 'E', 'min': 0.82, 'max': 1.8}, 'only for rails'),
-    ({'ch': 'T', 'min': 0.725, 'max': 0.775}, 'only for rails'),
-    ({'ch': 'SZ', 'reverse': 'yes'}, 'reverse must be true or false'),
-])
-def test_bad_reverse_is_rejected(row, message):
-    base = {'id': 'x', 'device': 'pi-02', 'ch': 'SZ', 'min': 0.7, 'max': 1.5, 'unit': 'm', 'reverse': True}
-    with pytest.raises(RoomConfigError, match=message):
-        parse_axes({'axes': [{**base, **row}]})
-
-
-def test_reverse_in_a_real_job(today):
-    data = json.loads(today.path.read_text(encoding='utf-8'))
-    for row in data['axes']:
-        if row['id'] == 'micRig1.h':
-            row['reverse'] = True
-    today.path.write_text(json.dumps(data), encoding='utf-8')
-    os.utime(today.path, None)
-    today.home('pi-02', 'SZH')
-    job = finished(today, move(today, 'micRig1.h', 1.0).get_json()['job']['id'])
-    assert job['state'] == 'done'
-    assert today.commands('pi-02') == ['SZMA,500']                    # 1.5 - 1.0 m
-    a = live(today)['axes']['micRig1.h']
-    assert a['value'] == pytest.approx(1.0)
-    view = {v['id']: v for v in today.client.get('/api/room/axes').get_json()['axes']}['micRig1.h']
-    assert view['reverse'] is True and view['scale'] == -1000 and view['origin'] == 1.5
-
-
-def test_reverse_from_acqua_motion_api(today):
-    """ACQUA sends firmware values: they reach the firmware unchanged, reverse or not."""
-    data = json.loads(today.path.read_text(encoding='utf-8'))
-    for row in data['axes']:
-        if row['id'] == 'micRig1.h':
-            row['reverse'] = True
-    today.path.write_text(json.dumps(data), encoding='utf-8')
-    os.utime(today.path, None)
-    today.home('pi-02', 'SZH')
-    resp = today.client.post('/api/motion/jobs', json={'label': 'x', 'targets': {'pi-02': {'SZMA': 250}}})
+def test_far_end_home_from_acqua_motion_api(today):
+    """ACQUA sends firmware values: they reach the firmware unchanged, wherever Home is."""
+    today.home('pi-02', 'SYH')
+    known_y(today, 'hat', 'rearCeiling')
+    resp = today.client.post('/api/motion/jobs', json={'label': 'x', 'targets': {'pi-02': {'SYMA': 1000}}})
     assert resp.status_code == 202, resp.get_json()
     from helpers import motion_finished
     job = motion_finished(today, resp.get_json()['job_id'])
-    assert job['state'] == 'done' and today.commands('pi-02')[-1] == 'SZMA,250'
+    assert job['state'] == 'done' and today.commands('pi-02')[-1] == 'SYMA,1000'
+    assert live(today)['axes']['frontCeiling.y']['value'] == pytest.approx(55 + 1000 * 397 / 3975, abs=0.01)
+
+
+def test_acqua_cannot_put_the_front_ceiling_cart_behind_the_hat(today):
+    """Y order (rig_survey.json): Front ceiling >= HAT >= Rear ceiling; the HAT is at 105 cm (Home)."""
+    today.home('pi-02', 'SYH')
+    known_y(today, 'hat', 'rearCeiling')
+    resp = today.client.post('/api/motion/jobs', json={'label': 'x', 'targets': {'pi-02': {'SYMA': 250}}})
+    assert resp.status_code == 400 and today.commands() == []
+    assert 'behind HAT cart — Y at 105 cm' in resp.get_json()['problems'][0]
 
 
 # ═════════════════════════ firmware answers ═════════════════════════
@@ -389,24 +360,25 @@ def test_firmware_answers(lines, result, expect):
 def _live_js_functions():
     src = open(os.path.join(ROOT, 'static', 'room', 'live.js'), encoding='utf-8').read()
     funcs = [re.search(r'export function %s\(.*?\n}\n' % name, src, re.S).group(0).replace('export ', '')
-             for name in ('roundHalfEven', 'moveCommand')]
+             for name in ('roundHalfEven', 'moveCommand', 'choicesSetBy')]
     return '\n'.join(funcs)
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 def test_confirmation_command_matches_what_is_sent():
-    """Run live.js's moveCommand in node for many targets on every bundled wired axis (plus a
-    reverse one) and compare with the command the server would send."""
-    axes = [a for a in parse_axes(bundled_rows()) if a.wired] + [rev()]
+    """Run live.js's moveCommand in node for many targets on every bundled axis, choices included,
+    and compare with the command the server would send."""
     cases = []
-    for ax in axes:
-        view = ax.view() if hasattr(ax, 'view') else None
-        steps = 200
-        targets = [ax.min + (ax.max - ax.min) * i / steps for i in range(steps + 1)]
-        # values that land exactly on .5 of a firmware unit (where JS and Python round differently)
-        targets += [ax.to_room(n + 0.5) for n in range(-3, 4)]
-        targets = [t for t in targets if ax.min <= t <= ax.max]
-        cases.append({'ax': view, 'targets': targets, 'expect': [ax.move_command(t) for t in targets]})
+    for ax in load_survey().axes():
+        if ax.is_choice:
+            targets = list(ax.options)
+        else:
+            steps = 200
+            targets = [ax.min + (ax.max - ax.min) * i / steps for i in range(steps + 1)]
+            # values that land exactly on .5 of a firmware unit (where JS and Python round differently)
+            targets += [ax.to_room(n + 0.5) for n in range(-3, 4)]
+            targets = [t for t in targets if ax.min <= t <= ax.max]
+        cases.append({'ax': ax.view(), 'targets': targets, 'expect': [ax.move_command(t) for t in targets]})
     script = _live_js_functions() + '''
 const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 const bad = [];
@@ -421,6 +393,18 @@ console.log(JSON.stringify(bad));
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+def test_setting_a_table_height_opens_the_table_in_the_page_too():
+    """live.js choicesSetBy: what the 3D room sets with an axis is what the rig does (TO opens)."""
+    axes = {a.id: a.view() for a in load_survey().axes()}
+    script = _live_js_functions() + '''
+const axes = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify(['frontTable.top', 'rearTable.top', 'hat.z'].map((id) =>
+  choicesSetBy(axes, id).map(([c, option]) => [c.id, option]))));'''
+    out = subprocess.run(['node', '-e', script], input=json.dumps(axes), capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [[['frontTable.table', 'open']], [['rearTable.table', 'open']], []]
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 def test_round_half_even_matches_python():
     values = [x / 2 for x in range(-21, 22)] + [130.49999999999997, 130.50000000000003, -0.5, 0.5]
     script = _live_js_functions() + '''
@@ -432,11 +416,19 @@ console.log(JSON.stringify(v.map(roundHalfEven)));'''
 
 def test_axis_view_tells_the_page_how_to_build_the_command(today):
     views = {v['id']: v for v in today.client.get('/api/room/axes').get_json()['axes']}
-    lift = views['speakers.lift']
-    assert (lift['move_key'], lift['home_command'], lift['scale'], lift['origin']) == ('ESP', None, 100, 0.0)
-    x = views['micRig1.x']
-    assert (x['move_key'], x['home_command'], x['scale'], x['origin']) == ('SXMA', 'SXH', 1000, -1.1)
-    assert views['speakers.x']['move_key'] is None                   # not wired
+    lift = views['cameraLift.z']
+    assert (lift['move_key'], lift['home_command'], lift['unit']) == ('ESP', None, 'cm')
+    assert lift['scale'] == pytest.approx(100 / 99) and lift['origin'] == pytest.approx(26 - 82 * 99 / 100)
+    x = views['frontCeiling.x']
+    assert (x['move_key'], x['home_command'], x['origin']) == ('SXMA', 'SXH', 32)
+    assert x['scale'] == pytest.approx(2746 / 273)
+    table = views['frontTable.table']
+    assert (table['unit'], table['move_key'], table['options'], table['by']) == (
+        'choice', None, {'folded': 'TF', 'open': None}, {'open': 'frontTable.top'})
+    assert views['frontCeiling.rot']['unit'] == 'deg' and views['frontCeiling.rot']['short'] == 'Rotation'
+    # the page shows the options in the file's order (JSON keys are not sorted)
+    raw = today.client.get('/api/room/axes').get_data(as_text=True)
+    assert raw.index('"top":"RT"') < raw.index('"bottom":"RB"')
 
 
 def test_live_js_has_no_leftover_old_command_names():

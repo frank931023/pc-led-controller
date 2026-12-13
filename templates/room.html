@@ -56,6 +56,7 @@
     <div id="viewport">
       <div id="hint"></div>
       <div id="viewpanel"></div>
+      <div id="rigpanel"></div>
     </div>
     <aside id="panel"></aside>
   </div>
@@ -75,7 +76,8 @@
     var el = document.getElementById('err');
     el.style.display = 'block';
     el.textContent = 'The 3D room could not start.\n\n' + msg +
-      '\n\nthree.js is served from static/vendor/three-0.169.0: check that folder is in the image.';
+      '\n\nThe rig comes from mcc/rig_survey.json (GET /api/room/survey and /api/room/axes);' +
+      '\nthree.js is served from static/vendor/three-0.169.0: check that folder is in the image.';
   }
 </script>
 <script src="{{ url_for('static', filename='motion.js') }}?v={{ v }}" data-theme="dark" data-place="top"></script>

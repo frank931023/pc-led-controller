@@ -6,13 +6,13 @@
  * freezes the page, 3D render loop included.
  */
 
+import { length } from './units.js';
+
 // ── Formatting ──────────────────────────────────
 export const fmt = {
-  /** position: signed, two decimals so columns line up */
-  pos: (v) => `${v >= 0 ? '+' : ''}${v.toFixed(2)} m`,
-  len: (v) => `${v.toFixed(2)} m`,
-  deg: (v) => `${v.toFixed(1)}°`,
-  by: (unit) => (unit === 'deg' ? fmt.deg : fmt.len),
+  deg: (v) => `${(Math.round(v * 10) / 10).toFixed(1)}°`,
+  /** a value of an axis with this unit: cm (shown in the page's units), deg, or a choice's option */
+  by: (unit) => (unit === 'deg' ? fmt.deg : unit === 'choice' ? (v) => String(v ?? '?') : length),
   secs: (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`),
 };
 
@@ -91,6 +91,22 @@ export function confirmBox({ title, html = '', ok = 'OK', cancel = 'Cancel', dan
     ov.querySelector('[data-a="yes"]').onclick = () => done(true);
     ov.onclick = (e) => { if (e.target === ov) done(false); };
     ov.querySelector('[data-a="yes"]').focus();
+  });
+}
+
+/** A dialog with one button: why something cannot be done. Resolves when closed. `html` must already be escaped. */
+export function alertBox({ title, html = '', ok = 'OK' } = {}) {
+  return new Promise((resolve) => {
+    const ov = shell(`
+      <h3 class="bad">${esc(title)}</h3>
+      <div class="bxbody">${html}</div>
+      <div class="acts"><button class="primary" data-a="ok">${esc(ok)}</button></div>`);
+    const done = () => { teardown(ov, onKey); resolve(); };
+    const onKey = (e) => { if (e.key === 'Escape' || e.key === 'Enter') done(); };
+    document.addEventListener('keydown', onKey);
+    ov.querySelector('[data-a="ok"]').onclick = done;
+    ov.onclick = (e) => { if (e.target === ov) done(); };
+    ov.querySelector('[data-a="ok"]').focus();
   });
 }
 

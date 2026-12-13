@@ -5,17 +5,23 @@ A job's mode is fixed when it is submitted:
   rig     real hardware (RigRunner)
   auto    simulation that plays out by itself (SimulatedRunner)
   manual  simulation that waits for someone to mark it done / failed on the web page
+
+Two kinds of job: a setup (move axes to targets: submit) and Home of one cart (its device's Home
+sequence: home). Simulation follows the same rules as the rig: nothing moves before it is homed.
 """
 
+import json
 import logging
 import math
+import os
 import threading
 import time
 import uuid
 from collections import OrderedDict
 
 from .. import pi_client, services
-from .axes import firmware_failure
+from .axes import CHANNELS, CHOICE_COMMANDS, command_name, firmware_failure, parse_command
+from .survey import rule_carts
 from .runners import RigRunner, SimulatedRunner, StepFailed
 from .state import Simulation, SimulationError
 
@@ -23,6 +29,10 @@ log = logging.getLogger('mcc.room')
 
 ACTIVE = ('running', 'aborting')
 KEEP_JOBS = 20          # finished jobs kept for polling (memory only)
+# The command catalogs of the carts (a copy of the Pi project's commands.py, by cart type): what
+# Home sends while simulating. On the rig the Pi's own catalog is asked.
+CATALOGS_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                             'static', 'catalogs.json')
 
 
 class RoomError(Exception):
@@ -39,7 +49,12 @@ class RoomError(Exception):
 # ════════════════════════════════════════════════════════════════════════════
 
 def check_targets(by_id, targets):
-    """{axis id: float} from a setup's targets, or RoomError 400 listing every problem."""
+    """
+    {axis id: float, or a choice's option} from a setup's targets, or RoomError 400 listing every
+    problem. A choice set to an option done by another axis (a table "open") needs that axis's
+    target; set to its own command (a table "folded"), that other axis is left out: folded, the
+    table has no height to go to.
+    """
     if not isinstance(targets, dict) or not targets:
         raise RoomError('No axes to move: send {"axes": {"<axis id>": <target>, ...}}', 400)
     problems, wanted = [], {}
@@ -47,48 +62,141 @@ def check_targets(by_id, targets):
         ax = by_id.get(aid)
         if ax is None:
             problems.append(f'Unknown axis "{aid}"')
+        elif ax.is_choice:
+            if raw in ax.options:
+                wanted[aid] = raw
+            else:
+                problems.append(f'{aid} ({ax.label}): must be one of {", ".join(ax.options)}, got {raw!r}')
         elif isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
             problems.append(f'{aid}: target must be a number, got {raw!r}')
         elif not ax.min <= raw <= ax.max:
             problems.append(f'{aid} ({ax.label}): {raw:g} is outside {ax.min:g} … {ax.max:g} {ax.unit}')
-        elif ax.wired and ax.firmware_limits_problem(ax.to_device(raw)):
-            # e.g. the 3D room's display height reaches lower than the camera elevator can go
+        elif ax.firmware_limits_problem(ax.to_device(raw)):
             problems.append(f'{aid} ({ax.label}): {raw:g} {ax.unit} — '
                             f'{ax.firmware_limits_problem(ax.to_device(raw))}')
         else:
             wanted[aid] = float(raw)
+    for aid, option in list(wanted.items()):
+        ax = by_id[aid]
+        if not ax.is_choice:
+            continue
+        if option in ax.by and ax.by[option] not in wanted:
+            problems.append(f'{aid} ({ax.label}) {option}: needs a target for {ax.by[option]} as well')
+        elif ax.options[option]:
+            for other in ax.by.values():
+                wanted.pop(other, None)
     if problems:
         raise RoomError('The setup has invalid axes', 400, problems)
     return wanted
 
 
 def check_ready_for_rig(by_id, wanted):
-    """An axis nobody has checked on the real rig never moves for real (503)."""
-    unwired = [aid for aid in wanted if not by_id[aid].wired]
-    unverified = [aid for aid in wanted if by_id[aid].wired and not by_id[aid].verified]
-    problems = []
+    """An axis with a number that is only estimated never moves for real (503)."""
+    unverified = [aid for aid in wanted if not by_id[aid].verified]
     if unverified:
-        problems.append('Not verified on the real rig yet (room.json "verified": false): ' + ', '.join(unverified))
-    if unwired:
-        problems.append('Not wired to a Pi yet (room.json "device": null): ' + ', '.join(unwired))
-    if problems:
-        raise RoomError('Some axes are not set up for the real rig yet', 503, problems)
+        raise RoomError('Some axes are not measured on the real rig yet', 503,
+                        ['Estimated in rig_survey.json, measure them first: ' + ', '.join(unverified)])
 
 
-def check_homed(by_id, wanted, state):
+def check_homed(by_id, wanted, homed):
     """
-    On the real rig nothing is homed automatically: an axis with a home switch moves only after
-    someone homed it (Home on the Devices page, Home & park, Home all devices) since its
-    Arduino last restarted. Before that its zero is wherever it stood at power-on, so an
-    absolute move could end up anywhere. 409: home them, then send the setup again.
+    Nothing is homed automatically, on the rig or in simulation: an axis with a home switch moves
+    only after someone homed it since its Arduino last restarted (Home this cart in the 3D room,
+    Home on the Devices page, Home & park, Home all devices). Before that its zero is wherever it
+    stood at power-on, so an absolute move could end up anywhere. 409: home them, then send the
+    setup again. homed(axis) -> bool.
     """
     missing = [f'{aid} ({by_id[aid].device} {by_id[aid].home_command})' for aid in wanted
-               if by_id[aid].wired and by_id[aid].needs_home
-               and not state.homed(by_id[aid].device, by_id[aid].ch)]
+               if by_id[aid].needs_home and not homed(by_id[aid])]
     if missing:
-        raise RoomError('Some axes are not homed since their Arduino last restarted: home them on the '
-                        'Devices page (Home, or Home all devices), then try again', 409,
+        raise RoomError('Some axes are not homed since their Arduino last restarted: home them first '
+                        '(Home this cart in the 3D room, or Home on the Devices page), then try again', 409,
                         ['Not homed: ' + ', '.join(missing)])
+
+
+def check_order(survey, by_id, wanted, now):
+    """
+    Order rules (rig_survey.json, kind "order"): along an axis the carts stay in order, each at least
+    as far as the next (Front ceiling Y >= HAT Y >= Rear ceiling Y). A job moves one axis at a time
+    in axis-table order, so the order is checked after every step, not only at the end.
+    now: axis id -> room value, None = not known. A cart of the rule whose place is not known
+    cannot be checked: 409, home it first. Breaking the order: 400.
+    """
+    broken, unknown = [], []
+    for rule in survey.rules:
+        if rule['kind'] != 'order':
+            continue
+        chain = survey.order_axes(rule)
+        if not any(aid in wanted for aid in chain):
+            continue
+        at = {aid: now.get(aid) for aid in chain}
+        missing = [aid for aid in chain if at[aid] is None and aid not in wanted]
+        if missing:
+            unknown.append(f'{rule["label"]}: where {", ".join(by_id[a].label for a in missing)} is, is not known')
+            continue
+        final = {**at, **{aid: wanted[aid] for aid in chain if aid in wanted}}
+        for ax in by_id.values():                       # the order the job moves them in
+            if ax.id not in chain or ax.id not in wanted:
+                continue
+            at[ax.id] = wanted[ax.id]
+            bad = _out_of_order(chain, at)
+            if bad:
+                a, b = bad
+                way = '' if _out_of_order(chain, final) else ' on the way (the axes move one at a time, in axis-table order)'
+                broken.append(f'{rule["label"]}: moving {ax.label} to {wanted[ax.id]:g} cm leaves {by_id[a].label} '
+                              f'at {at[a]:g} cm, behind {by_id[b].label} at {at[b]:g} cm{way}')
+                break
+    if broken:
+        raise RoomError('The setup breaks the order of the carts', 400, broken)
+    if unknown:
+        raise RoomError('The order of the carts cannot be checked: home the carts whose place is not known first', 409,
+                        unknown)
+
+
+def _out_of_order(chain, at):
+    """The first pair (a, b) of the chain, a before b, with a behind b; None when in order."""
+    return next(((a, b) for i, a in enumerate(chain) for b in chain[i + 1:]
+                 if at[a] is not None and at[b] is not None and at[a] < at[b] - 1e-9), None)
+
+
+def home_plan(sequence, rules, cart_id):
+    """A device's Home sequence with the cart's before-home rules applied: a command that needs
+    another first (a table's SYH needs TF) gets it right before, unless it is already earlier."""
+    plan = list(sequence)
+    for rule in rules:
+        if rule['kind'] != 'before-home' or cart_id not in rule_carts(rule) or rule['command'] not in plan:
+            continue
+        at = plan.index(rule['command'])
+        if rule['needs'] not in plan[:at]:
+            plan.insert(at, rule['needs'])
+    return plan
+
+
+def device_catalog(device_id, simulated):
+    """The command catalog Home is planned from: the Pi's own (as Home on the Devices page uses);
+    while simulating, the copy for its cart type (static/catalogs.json). Raises RoomError."""
+    device = services.store.get(device_id)
+    if device is None:
+        raise RoomError(f'{device_id} is not in inventory.yml', 503)
+    if not simulated:
+        try:
+            return pi_client.commands(device)
+        except pi_client.PiError as e:
+            raise RoomError(f'{device_id}: could not read its command list: {e}', 503) from e
+    try:
+        with open(CATALOGS_FILE, encoding='utf-8') as f:
+            catalogs = json.load(f)
+    except (OSError, ValueError) as e:
+        raise RoomError(f'static/catalogs.json: {e}', 500) from e
+    if device.get('cart') not in catalogs:
+        raise RoomError(f'{device_id}: no command list for its cart type {device.get("cart")!r} (inventory.yml)', 503)
+    return catalogs[device['cart']]
+
+
+def command_timeout(catalog, command):
+    """A command's timeout from the catalog, as the Devices page takes it."""
+    actions = [a for g in catalog.get('groups') or [] for a in g.get('actions') or []]
+    return next((a.get('timeout') for a in actions if a.get('cmd') == command), None) or catalog.get('default_timeout')
 
 
 def check_devices(devices):
@@ -137,20 +245,47 @@ class Room:
             self.state.note_session(device_id, services.monitor.info(device_id).get('arduino_session'))
 
     def position(self, ax, simulated=False):
-        """Where the axis is in firmware units, or None when that is not known."""
+        """Where the axis is in firmware units (a choice: its option), or None when that is not known."""
         if simulated:
             value = self.sim.position(ax.id)
-            return None if value is None else ax.to_device(value)
+            return None if value is None else value if ax.is_choice else ax.to_device(value)
         if ax.needs_home and not self.state.homed(ax.device, ax.ch):
             return None
+        if ax.is_choice:
+            return ax.option_after(self.state.last_command(ax.device, ax.ch))
         return self.state.position(ax.device, ax.ch)
+
+    def room_value(self, ax, pos):
+        """A position from position() in room units (a choice's option as it is)."""
+        return pos if ax.is_choice or pos is None else ax.to_room(pos)
+
+    def homed(self, ax, simulated=False):
+        """May move: needs no homing, or homed since its Arduino last restarted (in simulation:
+        homed by a simulated Home)."""
+        if not ax.needs_home:
+            return True
+        return self.sim.homed(ax.device, ax.ch) if simulated else self.state.homed(ax.device, ax.ch)
+
+    def room_values(self, by_id, simulated):
+        """axis id -> room value (None = not known), for every axis that is not a choice."""
+        return {aid: self.room_value(ax, self.position(ax, simulated)) for aid, ax in by_id.items() if not ax.is_choice}
+
+    def with_choices(self, targets):
+        """Targets plus the choices they set on the way, as the rig does: a table is open once its
+        height moved (its last command is then TO)."""
+        out = dict(targets)
+        for ax in self.config.axes():
+            for option, other in ax.by.items():
+                if other in targets:
+                    out[ax.id] = option
+        return out
 
     def device_positions(self, axis_ids, simulated=False):
         """{device: {"SZMA": firmware value}} for the given axes whose position is known
         (the format ACQUA sends its targets in)."""
         out = {}
         for ax in self.config.axes():
-            if ax.id in axis_ids and ax.wired:
+            if ax.id in axis_ids and not ax.is_choice:
                 pos = self.position(ax, simulated)
                 if pos is not None:
                     out.setdefault(ax.device, {})[ax.move_key] = pos
@@ -159,7 +294,47 @@ class Room:
     # ----- called for every command (see dispatch.run) -----
 
     def observe(self, device_id, command, body):
-        self.state.observe(device_id, command, body, failed=firmware_failure(command, body) is not None)
+        self.state.observe(device_id, command, body, failed=firmware_failure(command, body) is not None,
+                           home_fw=self._home_fw(device_id, command))
+
+    def simulate_command(self, device_id, command):
+        """Simulation: what this command does to the pretend positions, as observe() does on the
+        rig: Home homes its channel and leaves its axes where Home does, a choice follows its
+        option (TF folds a table), a forgetting command (TF) loses the height."""
+        name = command_name(command)
+        parsed = parse_command(command)
+        ch = parsed[1] if parsed else CHOICE_COMMANDS.get(name)
+        homing = bool(parsed and parsed[0] == 'home')
+        if homing:
+            self.sim.home(device_id, ch)
+        for ax in self.config.axes():
+            if ax.device != device_id or ax.ch != ch:
+                continue
+            if ax.is_choice:
+                option = ax.option_after(name)
+                self.sim.arrive({ax.id: option}) if option else self.sim.forget(ax.id)
+            elif homing:
+                self.sim.arrive({ax.id: ax.to_room(self._home_fw(device_id, command))})
+            elif parsed and parsed[0] == 'forget':
+                self.sim.forget(ax.id)
+
+    def home_all_simulated(self):
+        """Simulation only: every firmware axis homed at once, as Home all devices does on the rig
+        (the test scripts start from there, as ACQUA does once someone pressed Home all)."""
+        done = set()
+        for ax in self.config.axes():
+            if ax.needs_home and (ax.device, ax.ch) not in done:
+                done.add((ax.device, ax.ch))
+                self.simulate_command(ax.device, ax.home_command)
+
+    def _home_fw(self, device_id, command):
+        """Where Home leaves the channel this command homes (0 unless the survey says otherwise)."""
+        parsed = parse_command(command)
+        if not parsed or parsed[0] != 'home':
+            return 0
+        ax = next((a for a in self.config.axes() if a.device == device_id and a.ch == parsed[1]
+                   and not a.is_choice), None)
+        return ax.home_fw if ax and ax.home_fw is not None else 0
 
     def job_holding(self, device_id):
         """Name of the running setup that owns this device, or None."""
@@ -171,32 +346,95 @@ class Room:
 
     # ----- submitting -----
 
-    def submit(self, targets, name='', source='api'):
+    def submit(self, targets, name='', source='api', check=False):
         """
         Check a setup completely and start moving. A setup that cannot be completed is
         refused before a single axis moves. Raises RoomError. Returns the job (state
-        "done" right away when every axis is already there).
+        "done" right away when every axis is already there). check: only check and plan it (the
+        3D room asks this before its confirmation dialog); nothing is started.
         """
         by_id = self._axis_table()
         wanted = check_targets(by_id, targets)
         settings = self.sim.settings()
         mode = settings['mode'] if settings['on'] else 'rig'
-        if mode == 'rig':
+        simulated = mode != 'rig'
+        if not simulated:
             check_ready_for_rig(by_id, wanted)
-        devices = list(OrderedDict.fromkeys(
-            by_id[aid].device for aid in by_id if aid in wanted and by_id[aid].wired))
+        devices = list(OrderedDict.fromkeys(by_id[aid].device for aid in by_id if aid in wanted))
 
         with self._lock:
             self._check_idle()
-            if mode == 'rig':
+            if not simulated:
                 check_devices(devices)
                 self.sync_sessions(devices)
-                check_homed(by_id, wanted, self.state)
+            check_homed(by_id, wanted, lambda ax: self.homed(ax, simulated))
+            check_order(self.config.survey(), by_id, wanted, self.room_values(by_id, simulated))
             job = self._plan(by_id, wanted, devices, name, source, mode, settings['speed'])
-            self._jobs[job['id']] = job
-            self._current = job['id']
-            self._trim()
-            view = self._view(job)
+            return self._view(job) if check else self._begin(job)
+
+    def home(self, cart_id, source='api'):
+        """
+        Home one cart: its device's Home sequence (the Pi's own, as Home on the Devices page sends
+        it), with the cart's before-home rules applied (home_plan), one command at a time. Refused
+        while another job runs, and on the rig when the device is not online. Returns the job.
+        """
+        settings = self.sim.settings()
+        mode = settings['mode'] if settings['on'] else 'rig'
+        simulated = mode != 'rig'
+        cart, steps = self.home_steps(cart_id, simulated)
+        with self._lock:
+            self._check_idle()
+            if not simulated:
+                check_devices([cart.device])
+                self.sync_sessions([cart.device])
+            job = self._job(f'Home {cart.label}', source, mode, settings['speed'], steps, [], {}, [cart.device])
+            return self._begin(job)
+
+    def home_steps(self, cart_id, simulated):
+        """(cart, steps): what Home of one cart sends. Raises RoomError."""
+        by_id = self._axis_table()
+        survey = self.config.survey()
+        cart = survey.carts.get(cart_id) if survey else None
+        if cart is None:
+            raise RoomError(f'No cart {cart_id!r} in rig_survey.json', 404)
+        catalog = device_catalog(cart.device, simulated)
+        plan = home_plan(catalog.get('home_sequence') or [], survey.rules, cart_id)
+        if not plan:
+            raise RoomError(f'{cart.device} has nothing to home', 409)
+        return cart, [self._home_step(by_id, cart, c, command_timeout(catalog, c), simulated) for c in plan]
+
+    def _home_step(self, by_id, cart, command, timeout, simulated):
+        name = command_name(command)
+        parsed = parse_command(command)
+        ch = parsed[1] if parsed else CHOICE_COMMANDS.get(name)
+        homing = bool(parsed and parsed[0] == 'home')
+        on = [a for a in by_id.values() if a.cart == cart.id and a.ch == ch]
+        ax = next((a for a in on if not a.is_choice), on[0] if on else None)
+        pos = self.position(ax, simulated) if ax else None
+        start = self.room_value(ax, pos) if pos is not None else None
+        if ax is None:
+            goal, seconds = None, 0.0
+        elif ax.is_choice:
+            goal, seconds = ax.option_after(name), ax.speed
+        else:
+            goal = ax.to_room(ax.home_fw) if homing and ax.home_fw is not None else None
+            seconds = (ax.max - ax.min) / ax.speed if start is None or goal is None else ax.seconds(start, goal)
+        return {
+            'kind': 'home', 'axis': ax.id if ax else None, 'device': cart.device,
+            'label': f'{cart.label} — ' + (f'Home {CHANNELS[ch].title}' if homing else command),
+            'unit': ax.unit if ax else 'cm', 'from': start, 'to': goal, 'known_from': start is not None,
+            'command': command, 'timeout': timeout, 'seconds': round(seconds, 1),
+            'state': 'pending', 'error': None, 'started': None, 'finished': None, 'log': [],
+            '_axis': ax, '_phase': None, '_simulated': simulated,
+        }
+
+    def _begin(self, job):
+        """Caller holds the lock: keep the job, start it, return its view."""
+        job['_fault'] = self.sim.take_fault() if job['mode'] == 'auto' else None
+        self._jobs[job['id']] = job
+        self._current = job['id']
+        self._trim()
+        view = self._view(job)
         self._start(job)
         return view
 
@@ -209,34 +447,43 @@ class Room:
         """Steps in axis-table order; axes already at their target are left out."""
         simulated = mode != 'rig'
         speed = speed if mode == 'auto' else 1.0
+        # an option done by another axis (a table opens with its height): that axis moves even when
+        # it is already at its target, unless the choice is already at that option
+        force = {by_id[aid].by[t] for aid, t in wanted.items()
+                 if by_id[aid].is_choice and by_id[aid].options[t] is None
+                 and self.position(by_id[aid], simulated) != t}
         steps, unchanged = [], []
         for ax in by_id.values():
             if ax.id not in wanted:
                 continue
             target = wanted[ax.id]
+            if ax.is_choice and ax.options[target] is None:
+                continue
             pos = self.position(ax, simulated)
-            if pos is not None and pos == ax.to_device(target):
+            if ax.id not in force and pos is not None and pos == (target if ax.is_choice else ax.to_device(target)):
                 unchanged.append(ax.id)
                 continue
-            start = ax.to_room(pos) if pos is not None else ax.default
+            start = self.room_value(ax, pos) if pos is not None else ax.default
             steps.append({
-                'axis': ax.id, 'label': ax.label, 'device': ax.device, 'unit': ax.unit,
-                'from': round(start, 4), 'to': target, 'known_from': pos is not None,
-                'command': ax.move_command(target),
+                'kind': 'move', 'axis': ax.id, 'label': ax.label, 'device': ax.device, 'unit': ax.unit,
+                'from': start if ax.is_choice else round(start, 4), 'to': target, 'known_from': pos is not None,
+                'command': ax.move_command(target), 'timeout': None,
                 'seconds': round(ax.seconds(start, target), 1),
-                'state': 'pending', 'homed_first': False, 'error': None,
+                'state': 'pending', 'error': None,
                 'started': None, 'finished': None, 'log': [],
                 '_axis': ax, '_phase': None, '_simulated': simulated,
             })
+        return self._job(name or 'Setup', source, mode, speed, steps, unchanged, wanted, devices)
+
+    def _job(self, name, source, mode, speed, steps, unchanged, targets, devices):
         now = time.time()
         return {
-            'id': uuid.uuid4().hex[:12], 'name': name or 'Setup', 'source': source,
-            'mode': mode, 'simulated': simulated, 'speed': speed,
+            'id': uuid.uuid4().hex[:12], 'name': name, 'source': source,
+            'mode': mode, 'simulated': mode != 'rig', 'speed': speed,
             'state': 'running' if steps else 'done', 'error': None,
             'created': now, 'started': now, 'finished': None if steps else now,
-            'index': 0, 'steps': steps, 'unchanged': unchanged, 'targets': wanted,
+            'index': 0, 'steps': steps, 'unchanged': unchanged, 'targets': targets,
             'devices': devices, 'eta': round(sum(s['seconds'] for s in steps) / speed, 1),
-            '_fault': self.sim.take_fault() if mode == 'auto' else None,
         }
 
     def _trim(self):
@@ -296,7 +543,8 @@ class Room:
         """A step starts homing / moving towards goal. Returns how long it should take."""
         with self._lock:
             start = self.estimate(step)
-            seconds = step['_axis'].seconds(start, goal) / speed
+            known = step['_axis'] is not None and start is not None and goal is not None
+            seconds = (step['_axis'].seconds(start, goal) if known else step['seconds']) / speed
             step['state'] = phase
             step['_phase'] = {'from': start, 'to': goal, 'at': time.time(), 'seconds': seconds}
             return seconds
@@ -312,10 +560,15 @@ class Room:
         """Where a step's axis probably is now (room units): linear from start to goal over
         the phase's duration. The serial line is busy until OK / ERROR, so it cannot be asked."""
         phase = step.get('_phase')
+        ax = step['_axis']
+        if ax is None:
+            return None
         if not phase:
-            pos = self.position(step['_axis'], step['_simulated'])
-            return step['_axis'].to_room(pos) if pos is not None else step['from']
+            pos = self.position(ax, step['_simulated'])
+            return self.room_value(ax, pos) if pos is not None else step['from']
         frac = 1.0 if phase['seconds'] <= 0 else min(1.0, (time.time() - phase['at']) / phase['seconds'])
+        if ax.is_choice or phase['from'] is None or phase['to'] is None:     # no position in between
+            return phase['to'] if frac >= 1 else phase['from']
         return phase['from'] + (phase['to'] - phase['from']) * frac
 
     def _view(self, job):
@@ -388,7 +641,9 @@ class Room:
             if success:
                 for s in job['steps']:
                     s['state'], s['started'], s['finished'] = 'done', s['started'] or now, now
-                self.sim.arrive(job['targets'])
+                    if s['kind'] == 'home':
+                        self.simulate_command(s['device'], s['command'])
+                self.sim.arrive(self.with_choices(job['targets']))
                 job['index'] = len(job['steps'])
                 self._finish(job, 'done')
             else:
@@ -403,7 +658,7 @@ class Room:
     def snapshot(self):
         """Every axis's position, the current job, and the devices: what the 3D room shows."""
         axes = self.config.axes()
-        devices = list(OrderedDict.fromkeys(a.device for a in axes if a.wired))
+        devices = list(OrderedDict.fromkeys(a.device for a in axes))
         simulated = self.sim.on
         if not simulated:
             self.sync_sessions(devices)
@@ -411,17 +666,20 @@ class Room:
             job = self._jobs.get(self._current)
             moving = {}
             if job and job['state'] in ACTIVE:
-                moving = {s['axis']: self.estimate(s) for s in job['steps'] if s['state'] in ('homing', 'moving')}
+                moving = {s['axis']: self.estimate(s) for s in job['steps']
+                          if s['state'] in ('homing', 'moving') and s['axis']}
+                moving = {k: v for k, v in moving.items() if v is not None}
             out_axes = {}
             for ax in axes:
                 pos = self.position(ax, simulated)
                 known = pos is not None
+                value = moving.get(ax.id, self.room_value(ax, pos) if known else ax.default)
                 out_axes[ax.id] = {
-                    'value': round(moving.get(ax.id, ax.to_room(pos) if known else ax.default), 4),
+                    'value': value if ax.is_choice else round(value, 4),
                     'estimated': ax.id in moving or not known,
                     'known': known,
-                    'homed': simulated or not ax.needs_home or self.state.homed(ax.device, ax.ch),
-                    'ready': ax.ready,                  # may move on the real rig
+                    'homed': self.homed(ax, simulated),
+                    'ready': ax.verified,               # may move on the real rig
                 }
             job_view = self._view(job)
         return {'axes': out_axes, 'job': job_view, 'devices': self._device_views(devices),

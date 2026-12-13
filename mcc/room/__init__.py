@@ -2,11 +2,14 @@
 The room: every movable axis, where each one is, and setup jobs that move them.
 
 A setup is "every object in the room at a given position": {axis id: target} in room
-units (metres / degrees), e.g. {"hats.mrp": 1.20, "hats.rot": 90}. ACQUA Automation and
-the 3D room both send setups here; this package decides how to get there:
+coordinates (cm / degrees, or a choice's option), e.g. {"hat.z": 80, "hat.rot": 90,
+"frontTable.table": "folded"}. ACQUA Automation and the 3D room both send setups here; this
+package decides how to get there:
 
-  axes.py     RoomConfig: the axis table (mcc/room.json, or data/room.json when it exists):
-              which Pi and firmware axis each axis id is, its travel, the move order
+  survey.py   RoomConfig: the rig as measured (mcc/rig_survey.json, or data/rig_survey.json when
+              it exists) and the axis table built from it: which Pi and firmware axis each axis id
+              is, its travel in the room, where Home leaves it, the move order
+  axes.py     the firmware's axes and commands; Axis: one axis, room value <-> firmware value
   state.py    RoomState: per device, the Arduino's boot session, homed axes, last position
               sent (data/room_state.json). Simulation: the switch and pretend positions
   jobs.py     Room: checks a setup, then runs it as a background job, one axis at a time
@@ -34,10 +37,11 @@ web page marks it done or failed. ACQUA polls the same job either way and cannot
 difference, so the whole ACQUA -> MCC path can be tried without hardware.
 """
 
-from .axes import Axis, RoomConfig, RoomConfigError, firmware_failure, parse_axes
+from .axes import Axis, firmware_failure
 from .jobs import ACTIVE, Room, RoomError
 from .runners import StepFailed
 from .state import RoomState, Simulation, SimulationError
+from .survey import RoomConfig, SurveyError, load_survey, parse_survey
 
-__all__ = ['ACTIVE', 'Axis', 'Room', 'RoomConfig', 'RoomConfigError', 'RoomError', 'RoomState',
-           'Simulation', 'SimulationError', 'StepFailed', 'firmware_failure', 'parse_axes']
+__all__ = ['ACTIVE', 'Axis', 'Room', 'RoomConfig', 'RoomError', 'RoomState', 'Simulation',
+           'SimulationError', 'StepFailed', 'SurveyError', 'firmware_failure', 'load_survey', 'parse_survey']

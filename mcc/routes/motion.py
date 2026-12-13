@@ -8,8 +8,8 @@ Motion jobs for ACQUA Automation (its docs/MCC_MOTION_API.md).
 
 ACQUA sends firmware values per Pi and absolute-move command, exactly what the firmware takes:
 SXMA / SYMA / SZMA (mm from the home switch), RM (degrees), ESP (cm), TO (mm). This is only a
-translation layer: every (device, command) is looked up in the axis table (room.json:
-pi-05 + SZMA = hats.mrp), turned back into room units and handed to the same setup
+translation layer: every (device, command) is looked up in the axis table (built from
+mcc/rig_survey.json: pi-05 + SZMA = hat.z), turned back into room units and handed to the same setup
 job the 3D room uses. So the order (axis-table order, one axis at a time), homing after
 an Arduino restart, the checks before anything moves and simulation all apply as they are.
 
@@ -39,12 +39,12 @@ def to_room_targets(targets):
     """
     if not isinstance(targets, dict) or not targets:
         return None, ['targets must be a non-empty object: {"<device id>": {"SZMA": 350, ...}}']
-    wiring = {(ax.device, ax.ch): ax for ax in services.room.axes() if ax.wired}
+    wiring = {(ax.device, ax.ch): ax for ax in services.room.axes() if ax.move_key}
     devices = {device for device, _ in wiring}
     out, problems = {}, []
     for device, commands in targets.items():
         if device not in devices:
-            problems.append(f'{device}: no such device (not in the axis table, room.json)')
+            problems.append(f'{device}: no such device (no cart of it in rig_survey.json)')
             continue
         if not isinstance(commands, dict) or not commands:
             problems.append(f'{device}: no commands')
@@ -56,7 +56,7 @@ def to_room_targets(targets):
                 continue
             ax = wiring.get((device, ch))
             if ax is None:
-                problems.append(f'{device} {key}: nothing is wired to {device} {ch} in room.json')
+                problems.append(f'{device} {key}: {device} has no {ch} axis in rig_survey.json')
                 continue
             if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
                 problems.append(f'{device} {key}: not a number ({value!r})')

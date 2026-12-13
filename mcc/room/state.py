@@ -1,7 +1,8 @@
 """
 What the control center remembers between commands and restarts:
 
-  RoomState   per device: the Arduino's boot session, homed channels, last position sent
+  RoomState   per device: the Arduino's boot session, homed channels, last position sent and
+              the last command per channel (which option of a choice it is at)
               (data/room_state.json). Real hardware only.
   Simulation  the simulation switch, how simulated jobs run, and where every axis "is"
               while simulating (data/simulation.json). Kept apart on purpose: pretend
@@ -14,7 +15,7 @@ import math
 import threading
 
 from ..storage import write_json_atomic
-from .axes import CHANNELS, parse_command
+from .axes import CHANNELS, CHOICE_COMMANDS, command_name, parse_command
 
 log = logging.getLogger('mcc.room')
 
@@ -22,7 +23,8 @@ log = logging.getLogger('mcc.room')
 class RoomState:
     """
     Per device: current Arduino session, homed channels, last position sent per channel
-    (firmware units, keyed by channel so renaming axes in room.json loses nothing).
+    (firmware units, keyed by channel so renaming axes loses nothing), and the last command per
+    channel (a choice's option: SXML / SXMR, RT / RB, TF folded / TO open).
     """
 
     def __init__(self, path):
@@ -35,18 +37,19 @@ class RoomState:
                     self._devices[device_id] = {
                         'session': d.get('session'), 'seen': list(d.get('seen') or []),
                         'homed': set(d.get('homed') or []),
-                        'pos': {ch: int(v) for ch, v in (d.get('pos') or {}).items()}}
+                        'pos': {ch: int(v) for ch, v in (d.get('pos') or {}).items()},
+                        'last': {ch: str(v) for ch, v in (d.get('last') or {}).items()}}
         except FileNotFoundError:
             pass
         except (OSError, ValueError, TypeError, AttributeError) as e:
             log.warning('Ignoring unreadable %s (%s): every axis starts as not homed', path, e)
 
     def _entry(self, device_id):
-        return self._devices.setdefault(device_id, {'session': None, 'seen': [], 'homed': set(), 'pos': {}})
+        return self._devices.setdefault(device_id, {'session': None, 'seen': [], 'homed': set(), 'pos': {}, 'last': {}})
 
     def _save(self):
         data = {'devices': {d: {'session': e['session'], 'seen': e['seen'][-20:],
-                                'homed': sorted(e['homed']), 'pos': e['pos']}
+                                'homed': sorted(e['homed']), 'pos': e['pos'], 'last': e['last']}
                             for d, e in self._devices.items()}}
         try:
             write_json_atomic(self._path, data)
@@ -73,6 +76,7 @@ class RoomState:
             e['session'] = session
             e['homed'].clear()
             e['pos'].clear()
+            e['last'].clear()
             self._save()
             return restarted
 
@@ -93,42 +97,59 @@ class RoomState:
         with self._lock:
             return self._entry(device_id)['pos'].get(ch)
 
+    def last_command(self, device_id, ch):
+        """Name of the last command that did its job on a channel ("SXML", "TF", "TO"…), or None."""
+        with self._lock:
+            return self._entry(device_id)['last'].get(ch)
+
     def homed_channels(self, device_id):
         with self._lock:
             e = self._entry(device_id)
             return sorted(e['homed']) if e['session'] else []
 
-    def observe(self, device_id, command, body, failed):
-        """Update from a command that came back from the Pi (whoever sent it)."""
+    def observe(self, device_id, command, body, failed, home_fw=0):
+        """Update from a command that came back from the Pi (whoever sent it). home_fw: the
+        firmware position Home leaves this channel at (some rails home at their far end)."""
         self.note_session(device_id, body.get('arduino_session'))
+        name = command_name(command)
         parsed = parse_command(command)
-        if parsed is None:
+        ch = parsed[1] if parsed else CHOICE_COMMANDS.get(name)
+        if ch is None:
             return
-        kind, ch, value = parsed
         with self._lock:
             e = self._entry(device_id)
-            pos, homed = e['pos'], e['homed']
             if failed:
-                if kind in ('move', 'move_by'):         # it may have stopped anywhere
-                    pos.pop(ch, None)
-            elif kind == 'home':
-                homed.add(ch)
-                pos[ch] = 0
-            elif kind == 'calibrate':
-                # Calibration finds the home switch, then runs to the far end: homed, but
-                # the end position is not known here.
-                homed.add(ch)
-                pos.pop(ch, None)
-            elif kind == 'forget':
-                pos.pop(ch, None)
-            elif kind == 'move_by':
-                if ch in pos:                           # only known once homed
-                    pos[ch] += value
-            elif CHANNELS[ch].home and ch not in homed:
-                pos.pop(ch, None)                       # moved relative to an unknown zero
+                e['last'].pop(ch, None)
             else:
-                pos[ch] = value
+                e['last'][ch] = name
+            if parsed:
+                self._observe_position(e, parsed, failed, home_fw)
             self._save()
+
+    @staticmethod
+    def _observe_position(e, parsed, failed, home_fw):
+        kind, ch, value = parsed
+        pos, homed = e['pos'], e['homed']
+        if failed:
+            if kind in ('move', 'move_by'):             # it may have stopped anywhere
+                pos.pop(ch, None)
+        elif kind == 'home':
+            homed.add(ch)
+            pos[ch] = home_fw
+        elif kind == 'calibrate':
+            # Calibration finds the home switch, then runs to the far end: homed, but
+            # the end position is not known here.
+            homed.add(ch)
+            pos.pop(ch, None)
+        elif kind == 'forget':
+            pos.pop(ch, None)
+        elif kind == 'move_by':
+            if ch in pos:                               # only known once homed
+                pos[ch] += value
+        elif CHANNELS[ch].home and ch not in homed:
+            pos.pop(ch, None)                           # moved relative to an unknown zero
+        else:
+            pos[ch] = value
 
 
 class SimulationError(ValueError):
@@ -138,7 +159,8 @@ class SimulationError(ValueError):
 class Simulation:
     """
     The simulation switch and settings, plus where each axis "is" while simulating
-    (room units, by axis id).
+    (room units or a choice's option, by axis id) and which firmware axes were homed: as on the
+    rig, an axis with a home switch moves only after it was homed (Home this cart in the 3D room).
 
       on      jobs send nothing to the Pis
       mode    "auto":   a job plays out by itself, axis by axis, at `speed` times the
@@ -160,6 +182,7 @@ class Simulation:
         self.mode = 'manual'
         self.speed = 1.0
         self._axes = {}
+        self._homed = set()             # "<device>.<channel>"
         self._fault = None
         if path:
             self._load()
@@ -168,7 +191,9 @@ class Simulation:
         try:
             with open(self._path, encoding='utf-8') as f:
                 data = json.load(f)
-            self._axes = {str(k): float(v) for k, v in (data.get('axes') or {}).items()}
+            # a number (cm / degrees) or a choice's option; anything else is dropped
+            self._axes = {str(k): v if isinstance(v, str) else float(v) for k, v in (data.get('axes') or {}).items()}
+            self._homed = {str(k) for k in data.get('homed') or []}
             self.update(on=data.get('on', False), mode=data.get('mode', 'manual'),
                         speed=data.get('speed', 1.0), save=False)
         except FileNotFoundError:
@@ -179,7 +204,7 @@ class Simulation:
     def _save(self):
         if not self._path:
             return
-        data = {'on': self.on, 'mode': self.mode, 'speed': self.speed, 'axes': self._axes}
+        data = {'on': self.on, 'mode': self.mode, 'speed': self.speed, 'axes': self._axes, 'homed': sorted(self._homed)}
         try:
             write_json_atomic(self._path, data)
         except OSError as e:
@@ -223,6 +248,16 @@ class Simulation:
     def position(self, axis_id):
         with self._lock:
             return self._axes.get(axis_id)
+
+    def homed(self, device_id, ch):
+        with self._lock:
+            return f'{device_id}.{ch}' in self._homed
+
+    def home(self, device_id, ch):
+        """A simulated Home of this firmware axis finished."""
+        with self._lock:
+            self._homed.add(f'{device_id}.{ch}')
+            self._save()
 
     def arrive(self, targets):
         """Axes reached these positions ({axis id: room value})."""

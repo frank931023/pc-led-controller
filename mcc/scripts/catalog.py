@@ -3,7 +3,7 @@ The test scripts on the Scripts page. Each one plays ACQUA Automation against th
 motion API (in simulation, so no Pi is needed) and checks what ACQUA would rely on.
 
 Scripts only use the axis table and the example setups, never fixed axis names, so they
-keep working when room.json changes. Add one by writing a function with @script.
+keep working when the rig survey (mcc/rig_survey.json) changes. Add one by writing a function with @script.
 """
 
 from .runner import Script
@@ -22,13 +22,14 @@ def script(script_id, name, description, mode='auto', max_speed=None, interactiv
 #  Helpers
 # ════════════════════════════════════════════════════════════════════════════
 
-def wired_axes(ctx):
-    return [ax for ax in ctx.room.axes() if ax.wired]
+def acqua_axes(ctx):
+    """The axes ACQUA can address: every one with a value (not the two-position choices)."""
+    return [ax for ax in ctx.room.axes() if ax.move_key]
 
 
 def axis_targets(ctx, fraction):
-    """Every wired axis at `fraction` of its travel, on the firmware's grid (mm / degree)."""
-    return {ax.id: ax.to_room(ax.to_device(ax.min + (ax.max - ax.min) * fraction)) for ax in wired_axes(ctx)}
+    """Every axis ACQUA can address at `fraction` of its travel, on the firmware's grid (mm / degree)."""
+    return {ax.id: ax.to_room(ax.to_device(ax.min + (ax.max - ax.min) * fraction)) for ax in acqua_axes(ctx)}
 
 
 def moves(ctx, room_targets):
@@ -187,7 +188,7 @@ def busy_409(ctx):
         'Broken or impossible requests: each must be refused with a clear reason, and no job '
         'may start (nothing moves).')
 def bad_requests(ctx):
-    ax = next((a for a in wired_axes(ctx) if a.unit == 'm'), None) or wired_axes(ctx)[0]
+    ax = next((a for a in acqua_axes(ctx) if a.unit == 'cm'), None) or acqua_axes(ctx)[0]
     low, high = ax.device_travel()
 
     def one(value):
@@ -217,7 +218,7 @@ def bad_requests(ctx):
         'The exact ends of an axis\'s travel are valid targets: 0 mm (the home switch) and the '
         'far end must both be accepted and reached.')
 def travel_edges(ctx):
-    ax = next((a for a in wired_axes(ctx) if a.unit == 'm'), None) or wired_axes(ctx)[0]
+    ax = next((a for a in acqua_axes(ctx) if a.unit == 'cm'), None) or acqua_axes(ctx)[0]
     low, high = ax.device_travel()
     for value in (low, high):
         job_id, job, targets = send(ctx, f'{ax.id} at {value}', {ax.id: ax.to_room(value)})

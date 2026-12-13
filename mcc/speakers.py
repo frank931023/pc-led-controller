@@ -10,34 +10,73 @@ Numbering, seen from the front (standing where the speakers point at):
        5     6      row 3
        7     8      row 4 (bottom)
 
-Bringing speaker n to height H (cm above the floor) takes two firmware commands:
+Bringing speaker n's centre to height H (cm above the floor) takes two firmware commands:
   1. its column to the middle: SXML for the left column, SXMR for the right one
      (column_commands; "" = do not move sideways)
-  2. the elevator: ESP,<H - row offset>
+  2. the elevator: the ESP that puts the bottom of speakers 7 and 8 (the cart's reference point)
+     at H - (how far that row's centre is above it)
 
-row_offsets_cm is how far each row's centre sits above the height ESP reports (negative =
-below). The default assumes ESP reports the array's centre and the 3D model's 24 cm row
-spacing: +36, +12, -12, -36. Measure them on the rig and save them per device.
+Every number of the elevator comes from mcc/rig_survey.json (Lift, from the speaker cart): the
+measured line ESP 82 -> 26 cm, ESP 182 -> 125 cm, and the rows' centres above the reference
+point (array_centre_above and row_spacing). Only the target height and the column commands are
+settings of the device.
 
 Pure logic: no Flask, no I/O.
 """
 
 import math
+from dataclasses import dataclass
 
-ESP_MIN, ESP_MAX = 82, 182          # the elevator's firmware limits (cm)
 ROWS, COLUMNS = 4, 2
 COUNT = ROWS * COLUMNS
 COLUMN_NAMES = ('left', 'right')
 COLUMN_COMMANDS = ('SXML', 'SXMR', '')
 
 DEFAULTS = {
-    'target_cm': 130,                       # "the middle": the 3D model's default array height
-    'row_offsets_cm': [36, 12, -12, -36],
+    'target_cm': 130,                       # "the middle": the height a button brings a speaker to
     'column_commands': ['SXML', 'SXMR'],
 }
 
 HEIGHT_LIMITS = (0, 400)            # a target height outside this is a typo
-OFFSET_LIMIT = 200                  # |row offset| above this is a typo
+
+
+@dataclass(frozen=True)
+class Lift:
+    """The elevator as measured: ESP -> height of the reference point (bottom of speakers 7, 8)."""
+    esp: tuple              # (lowest, highest) ESP
+    slope: float            # cm per ESP
+    offset: float           # reference height at ESP 0, cm
+    rows_above: tuple       # each row's centre above the reference point, cm, top row first
+    estimated: bool         # the rows' heights are not measured yet
+
+    def to_esp(self, reference_cm):
+        return (reference_cm - self.offset) / self.slope
+
+    def to_cm(self, esp):
+        return self.offset + self.slope * esp
+
+    def view(self):
+        return {'esp': list(self.esp), 'slope': self.slope, 'offset': self.offset,
+                'reference_cm': [round(self.to_cm(e), 1) for e in self.esp],
+                'rows_above_cm': list(self.rows_above), 'estimated': self.estimated}
+
+
+def lift_of(survey):
+    """The Lift of the survey's speaker cart (model "speakers"): its vertical axis and offsets."""
+    if survey is None:
+        raise SpeakerError('rig_survey.json could not be read')
+    cart = next((c for c in survey.carts.values() if c.model == 'speakers'), None)
+    axis = next((a for a in cart.axes.values() if a.room_axis == 'z'), None) if cart else None
+    if axis is None or axis.fw_range[1] is None:
+        raise SpeakerError('rig_survey.json has no measured speaker elevator (a "speakers" cart with a z axis)')
+    try:
+        (centre, centre_est, _), (spacing, spacing_est, _) = cart.offsets['array_centre_above'], cart.offsets['row_spacing']
+    except KeyError as e:
+        raise SpeakerError(f'rig_survey.json: {cart.id} needs the offset {e}') from None
+    middle = (ROWS - 1) / 2
+    return Lift(esp=tuple(_fmt(e) for e in axis.fw_range), slope=axis.slope, offset=axis.offset,
+                rows_above=tuple(round(centre + (middle - r) * spacing, 2) for r in range(ROWS)),
+                estimated=centre_est or spacing_est)
 
 
 class SpeakerError(ValueError):
@@ -58,7 +97,7 @@ def _number(value, name, low, high):
 
 def validate(data):
     """
-    Settings sent by the page, e.g. {"row_offsets_cm": [40, 15, -10, -35]}. Fields left out
+    Settings sent by the page, e.g. {"target_cm": 140}. Fields left out
     keep their default; {} goes back to all defaults. Returns the cleaned dict, raises SpeakerError.
     """
     if not isinstance(data, dict):
@@ -69,12 +108,6 @@ def validate(data):
     cleaned = {}
     if 'target_cm' in data:
         cleaned['target_cm'] = _number(data['target_cm'], 'target_cm', *HEIGHT_LIMITS)
-    if 'row_offsets_cm' in data:
-        rows = data['row_offsets_cm']
-        if not isinstance(rows, list) or len(rows) != ROWS:
-            raise SpeakerError(f'row_offsets_cm needs {ROWS} numbers, top row first')
-        cleaned['row_offsets_cm'] = [_number(v, f'row {i + 1} offset', -OFFSET_LIMIT, OFFSET_LIMIT)
-                                     for i, v in enumerate(rows)]
     if 'column_commands' in data:
         cols = data['column_commands']
         if not isinstance(cols, list) or len(cols) != COLUMNS or any(c not in COLUMN_COMMANDS for c in cols):
@@ -84,7 +117,8 @@ def validate(data):
 
 
 def clean(stored):
-    """Lenient version for the device file: anything invalid is dropped (defaults apply)."""
+    """Lenient version for the device file: anything invalid or unknown is dropped (defaults apply;
+    the old per-device row_offsets_cm is gone: the rows' heights are in rig_survey.json)."""
     if not isinstance(stored, dict):
         return {}
     result = {}
@@ -109,37 +143,42 @@ def position(n):
     return (n - 1) // COLUMNS, (n - 1) % COLUMNS
 
 
-def reach(n, cfg):
-    """Lowest and highest height (cm) speaker n can be brought to."""
-    offset = cfg['row_offsets_cm'][position(n)[0]]
-    return ESP_MIN + offset, ESP_MAX + offset
+def reach(n, lift):
+    """Lowest and highest height (cm) speaker n's centre can be brought to."""
+    above = lift.rows_above[position(n)[0]]
+    return tuple(_fmt(round(lift.to_cm(e) + above, 1)) for e in lift.esp)
 
 
-def plan(n, height_cm, cfg):
-    """What to send to bring speaker n to height_cm. 'problem' is set when it cannot get there."""
+def plan(n, height_cm, cfg, lift):
+    """
+    What to send to bring speaker n's centre to height_cm. 'problem' is set when it cannot get there.
+    'reference_cm' is where the ESP puts the cart's reference point (the bottom of speakers 7 and 8)
+    and 'column_command' the sideways command ("" = none): the 3D room sets its axes with them.
+    """
     row, col = position(n)
-    offset = cfg['row_offsets_cm'][row]
-    esp = round(height_cm - offset)
-    low, high = reach(n, cfg)
+    esp = round(lift.to_esp(height_cm - lift.rows_above[row]))
+    low, high = reach(n, lift)
     column_command = cfg['column_commands'][col]
     problem = None
-    if not ESP_MIN <= esp <= ESP_MAX:
-        problem = f'Speaker {n} reaches {_fmt(low)} … {_fmt(high)} cm, not {_fmt(height_cm)} cm'
+    if not lift.esp[0] <= esp <= lift.esp[1]:
+        problem = f'Speaker {n} reaches {low} … {high} cm, not {_fmt(height_cm)} cm'
     return {
         'speaker': n,
         'name': f'Speaker {n}',
         'row': row + 1,
         'column': COLUMN_NAMES[col],
         'esp': esp,
+        'reference_cm': _fmt(round(lift.to_cm(esp), 2)),
+        'column_command': column_command,
         'reach_cm': [low, high],
         'commands': [c for c in (column_command, f'ESP,{esp}') if c],
         'problem': problem,
     }
 
 
-def plans(height_cm, cfg):
+def plans(height_cm, cfg, lift):
     """All 8 plans, plus the heights every speaker can reach (None if there are none)."""
-    every = [plan(n, height_cm, cfg) for n in range(1, COUNT + 1)]
+    every = [plan(n, height_cm, cfg, lift) for n in range(1, COUNT + 1)]
     low = max(p['reach_cm'][0] for p in every)
     high = min(p['reach_cm'][1] for p in every)
     return every, ([low, high] if low <= high else None)

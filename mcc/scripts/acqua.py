@@ -37,12 +37,12 @@ class AcquaClient:
     @staticmethod
     def targets(axes, room_targets):
         """Room units by axis id -> ACQUA's format {device: {"SZMA": firmware value}}.
-        Axes not wired to a Pi cannot be addressed by ACQUA and are left out."""
+        Choices (two positions, no value) cannot be addressed by ACQUA and are left out."""
         by_id = {a.id: a for a in axes}
         out = {}
         for aid, value in room_targets.items():
             ax = by_id.get(aid)
-            if ax is not None and ax.wired:
+            if ax is not None and ax.move_key:
                 out.setdefault(ax.device, {})[ax.move_key] = ax.to_device(value)
         return out
 

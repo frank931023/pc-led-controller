@@ -3,6 +3,7 @@ The long-lived objects every route works with. create_app() fills them in once;
 routes read them as `services.store`, `services.monitor`, ... (tests swap them out).
 """
 
+import logging
 import os
 
 from .alerts import AlertEngine
@@ -14,10 +15,13 @@ from .room import Room, RoomConfig, RoomState, Simulation
 from .scripts import SCRIPTS, ScriptRunner
 from .setups import SetupStore
 
-# The axis table that ships with the code; data/room.json (settings.room_file) overrides it.
-BUNDLED_ROOM = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'room.json')
+# The rig as measured, which the axis table is built from; data/rig_survey.json
+# (settings.survey_file) overrides it.
+BUNDLED_SURVEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rig_survey.json')
 # Example setups that ship with the code (read only), e.g. the 14 MS Teams V5 setups.
 SETUP_LIBRARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'setup_library')
+
+log = logging.getLogger('mcc')
 
 settings = None     # config.Settings
 store = None        # devices.DeviceStore   — the Pis (inventory.yml) + web-page settings
@@ -39,7 +43,24 @@ def init(app_settings):
     alerts = AlertEngine(settings.alerts_file)
     health = BeszelSync(BeszelClient(settings.beszel_url, settings.beszel_email, settings.beszel_password), store)
     health.on_sync = alerts.evaluate      # alerts are re-evaluated after every health sync
-    room = Room(RoomConfig([settings.room_file, BUNDLED_ROOM]), RoomState(settings.room_state_file),
+    room = Room(RoomConfig([settings.survey_file, BUNDLED_SURVEY]), RoomState(settings.room_state_file),
                 Simulation(settings.simulation_file))
     setups = SetupStore(settings.setups_dir, SETUP_LIBRARY)
+    _migrate_setups()
     scripts = ScriptRunner(SCRIPTS)
+
+
+def _migrate_setups():
+    """Saved setups from before the room coordinates are converted once (mcc/setups.py migrate)."""
+    survey = room.config.survey()
+    if survey is None:
+        log.error('Saved setups not converted: the rig survey cannot be read (%s)', room.config.info()['error'])
+        return
+    try:
+        done = setups.migrate_saved(survey, room.axes())
+    except OSError as e:
+        log.error('Saved setups not converted: %s', e)
+        return
+    if done:
+        log.warning('Converted %d saved setups to room coordinates (old files in %s/_old): %s',
+                    len(done), settings.setups_dir, ', '.join(done))

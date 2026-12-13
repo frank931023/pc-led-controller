@@ -44,8 +44,8 @@ def _ended(job):
 
 # ----- the room's own API (/api/room/...) -----
 
-def apply(rig, axes, name='test'):
-    return rig.client.post('/api/room/apply', json={'name': name, 'axes': axes})
+def apply(rig, axes, name='test', **extra):
+    return rig.client.post('/api/room/apply', json={'name': name, 'axes': axes, **extra})
 
 
 def room_job(rig, job_id):
@@ -73,8 +73,12 @@ def motion_finished(rig, job_id, timeout=5):
 
 # ----- simulation -----
 
-def simulate(rig, **settings):
-    """Switch simulation on with the given mode / speed (POST /api/room/simulation)."""
+def simulate(rig, homed=True, **settings):
+    """Switch simulation on with the given mode / speed (POST /api/room/simulation). homed: every
+    axis homed (simulated), as someone pressing Home all would; nothing moves before that."""
     resp = rig.client.post('/api/room/simulation', json={'on': True, **settings})
     assert resp.status_code == 200, resp.get_json()
+    if homed:
+        from mcc import services
+        services.room.home_all_simulated()
     return resp.get_json()
