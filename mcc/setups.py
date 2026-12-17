@@ -4,13 +4,17 @@ Saved setups: named sets of axis targets, one JSON file each.
     {"id": "20261124-101530-3fa1", "name": "Near field 0.5 m", "description": "...",
      "created": "...", "updated": "...", "source": "setup" | "live" | "library",
      "axes": {"hat.z": 68, "hat.rot": 90, "frontTable.table": "open", ...},
+     "key_points": {"hat": {"Mouth (HATS MRP)": [170.5, 245, 141]}, ...},
      "overlays": {"points": [...], "circles": [...], "distances": [...]},
      "warnings": ["..."]}
 
 Everything is in room coordinates (cm, degrees; see mcc/rig_survey.json), a choice by its option.
 
 The axes keys are the axis ids of the axis table (built from mcc/rig_survey.json), so a saved setup can be sent
-to POST /api/room/apply as is. source tells whether the numbers were drawn in the 3D room
+to POST /api/room/apply as is. The axes are the carts' reference points (the turntable centre, ...);
+key_points is where the points a test is about (the HATS mouth, Speaker 1 … 8, ...) were when it was
+saved (mcc/room/keypoints.py), so mcc/room/review.py can tell when a later change of the rig survey
+moved one. source tells whether the numbers were drawn in the 3D room
 ("setup"), read back from the rig ("live"), or ship with the code ("library").
 
 overlays are drawing aids for the 3D room only (they never move anything): marker points
@@ -272,8 +276,9 @@ class SetupStore:
     def is_library(self, setup_id):
         return setup_id in self._library() and not os.path.isfile(self._path(setup_id))
 
-    def save(self, data, axes, setup_id=None):
-        """Create (setup_id None) or update a setup. Raises SetupError / OSError."""
+    def save(self, data, axes, setup_id=None, key_points=None):
+        """Create (setup_id None) or update a setup. key_points: axis values -> where the key points
+        are (recorded with it). Raises SetupError / OSError."""
         name = str(data.get('name') or '').strip()
         if not name:
             raise SetupError('A setup needs a name')
@@ -297,6 +302,7 @@ class SetupStore:
                 'created': existing['created'] if existing else now, 'updated': now,
                 'source': data.get('source') if data.get('source') in ('setup', 'live') else 'setup',
                 'axes': values,
+                'key_points': key_points(values) if key_points else {},
                 'overlays': clean_overlays(data.get('overlays')),
             }
             write_json_atomic(self._path(setup['id']), setup)

@@ -1,7 +1,7 @@
 """
 What the 3D room's Live mode relies on, end to end, without hardware:
 
-  - the real rig survey (mcc/rig_survey.json) with pi-01 (camera lift, E) and pi-02 (front
+  - the sample rig survey (tests/rig_survey_sample.json, a frozen copy of the real one) with pi-01 (camera lift, E) and pi-02 (front
     ceiling cart, SX / SY / SZ / R) online, moved through POST /api/room/move exactly as the
     Live controls do; an axis with estimated numbers never moves for real
   - rails whose home switch is at the far end (Home leaves them at their maximum)
@@ -18,10 +18,9 @@ import subprocess
 
 import pytest
 
-from helpers import finished
+from helpers import SAMPLE_SURVEY, finished
 from mcc import pi_client, services
 from mcc.room import Room, RoomConfig, RoomState, Simulation, firmware_failure, load_survey
-from mcc.room.survey import SURVEY_FILE
 
 from conftest import short_sleep
 
@@ -31,9 +30,9 @@ ESTIMATED = {'rearCeiling.y', 'frontTable.y', 'rearTable.y'}
 
 @pytest.fixture
 def today(rig, tmp_path, monkeypatch):
-    """The rig fixture, but with the real rig survey (a copy: tests may edit it)."""
+    """The rig fixture, but with the sample rig survey (a copy: tests may edit it)."""
     path = tmp_path / 'today_survey.json'
-    path.write_text(open(SURVEY_FILE, encoding='utf-8').read(), encoding='utf-8')
+    path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
     monkeypatch.setattr(services, 'room', Room(RoomConfig([str(path)]), RoomState(str(tmp_path / 'today_state.json')),
                                                Simulation(str(tmp_path / 'today_sim.json')), sleep=short_sleep))
     rig.path = path
@@ -57,7 +56,7 @@ def live(rig):
     return rig.client.get('/api/room/live').get_json()
 
 
-# ═════════════════════════ the real rig ═════════════════════════
+# ═════════════════════════ the sample rig ═════════════════════════
 
 def test_only_measured_axes_are_ready(today):
     snap = live(today)
@@ -369,7 +368,7 @@ def test_confirmation_command_matches_what_is_sent():
     """Run live.js's moveCommand in node for many targets on every bundled axis, choices included,
     and compare with the command the server would send."""
     cases = []
-    for ax in load_survey().axes():
+    for ax in load_survey(SAMPLE_SURVEY).axes():
         if ax.is_choice:
             targets = list(ax.options)
         else:
@@ -395,7 +394,7 @@ console.log(JSON.stringify(bad));
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 def test_setting_a_table_height_opens_the_table_in_the_page_too():
     """live.js choicesSetBy: what the 3D room sets with an axis is what the rig does (TO opens)."""
-    axes = {a.id: a.view() for a in load_survey().axes()}
+    axes = {a.id: a.view() for a in load_survey(SAMPLE_SURVEY).axes()}
     script = _live_js_functions() + '''
 const axes = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 console.log(JSON.stringify(['frontTable.top', 'rearTable.top', 'hat.z'].map((id) =>

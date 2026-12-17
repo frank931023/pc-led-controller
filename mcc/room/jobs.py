@@ -153,6 +153,25 @@ def check_order(survey, by_id, wanted, now):
                         unknown)
 
 
+def ends_out_of_order(survey, by_id, wanted):
+    """
+    The order rules a setup breaks where it ends, between carts it sets itself: refused by
+    check_order wherever the carts start. (A cart the setup leaves where it is, and the order on the
+    way, depend on where the carts are when it is applied: check_order sees those then.)
+    """
+    broken = []
+    for rule in survey.rules:
+        if rule['kind'] != 'order':
+            continue
+        chain = survey.order_axes(rule)
+        bad = _out_of_order(chain, {aid: wanted.get(aid) for aid in chain})
+        if bad:
+            a, b = bad
+            broken.append(f'{rule["label"]}: {by_id[a].label} at {wanted[a]:g} cm ends behind '
+                          f'{by_id[b].label} at {wanted[b]:g} cm')
+    return broken
+
+
 def _out_of_order(chain, at):
     """The first pair (a, b) of the chain, a before b, with a behind b; None when in order."""
     return next(((a, b) for i, a in enumerate(chain) for b in chain[i + 1:]

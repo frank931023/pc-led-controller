@@ -61,10 +61,7 @@
 
   "room": { "x": 341, "y": 520, "z": 235 },
 
-  "motion": {
-    "speed": { "SX": 7, "SY": 7, "SZ": 7, "E": 7, "T": 1, "R": 12 },
-    "choice_seconds": 20
-  },
+  "motion": { "speed": { "SX": 7, "SY": 7, "SZ": 7, "E": 7, "T": 1, "R": 12 }, "choice_seconds": 20 },
 
   "carts": {
     "frontCeiling": {
@@ -72,17 +69,28 @@
       "label": "Front ceiling cart",
       "model": "ceiling",
       "reference": "Centre of the microphone ring",
-      "tracked_point": { "label": "Yellow dot on the mic ring",
-                         "distance": { "value": 20, "basis": "the ring's radius: the measured rotation radius" },
-                         "above": 0 },
+      "tracked_point": {
+        "label": "Yellow dot on the mic ring",
+        "distance": { "value": 20, "basis": "the ring's radius: the measured rotation radius" },
+        "above": 0
+      },
       "rotation_radius": 20,
       "axes": {
-        "x": { "ch": "SX", "home": "min",
-               "points": [ { "fw": 0, "from": "left", "cm": 32 }, { "fw": 2746, "from": "right", "cm": 36 } ] },
-        "y": { "ch": "SY", "home": "max",
-               "points": [ { "fw": 0, "from": "dixie", "cm": 55 }, { "fw": 3975, "from": "elevator", "cm": 68 } ] },
-        "z": { "ch": "SZ", "home": "min",
-               "points": [ { "fw": 0, "from": "floor", "cm": 71 }, { "fw": 920, "from": "floor", "cm": 153 } ] },
+        "x": {
+          "ch": "SX",
+          "home": "min",
+          "points": [{ "fw": 0, "from": "left", "cm": 32 }, { "fw": 2746, "from": "right", "cm": 36 }]
+        },
+        "y": {
+          "ch": "SY",
+          "home": "max",
+          "points": [{ "fw": 0, "from": "dixie", "cm": 55 }, { "fw": 3975, "from": "elevator", "cm": 68 }]
+        },
+        "z": {
+          "ch": "SZ",
+          "home": "min",
+          "points": [{ "fw": 0, "from": "floor", "cm": 71 }, { "fw": 920, "from": "floor", "cm": 153 }]
+        },
         "rot": { "ch": "R" }
       }
     },
@@ -92,19 +100,31 @@
       "label": "Rear ceiling cart",
       "model": "ceiling",
       "reference": "Centre of the microphone ring",
-      "tracked_point": { "label": "Yellow dot on the mic ring",
-                         "distance": { "value": 20, "estimated": true, "basis": "same as the Front ceiling cart" },
-                         "above": 0 },
-      "rotation_radius": { "value": 20, "estimated": true, "basis": "same as the Front ceiling cart" },
+      "tracked_point": {
+        "label": "Yellow dot on the mic ring",
+        "distance": { "value": 20, "basis": "the ring's radius: the measured rotation radius" },
+        "above": 0
+      },
+      "rotation_radius": { "value": 20, "basis": "from the user: both ceiling carts turn within 20 cm" },
       "axes": {
-        "x": { "ch": "SX", "home": "min",
-               "points": [ { "fw": 0, "from": "left", "cm": 30 }, { "fw": 2765, "from": "right", "cm": 34 } ] },
-        "y": { "ch": "SY", "home": "min",
-               "points": [ { "fw": 0, "from": "dixie", "cm": 20 },
-                          { "fw": 3975, "from": "elevator", "cm": 102.5, "estimated": true,
-                            "basis": "travel as the Front ceiling cart (3975), 1 mm per firmware unit" } ] },
-        "z": { "ch": "SZ", "home": "min",
-               "points": [ { "fw": 0, "from": "floor", "cm": 71 }, { "fw": 821, "from": "floor", "cm": 153 } ] },
+        "x": {
+          "ch": "SX",
+          "home": "min",
+          "points": [{ "fw": 0, "from": "left", "cm": 30 }, { "fw": 2765, "from": "right", "cm": 34 }]
+        },
+        "y": {
+          "ch": "SY",
+          "home": "min",
+          "points": [
+            { "fw": 0, "from": "dixie", "cm": 20 },
+            { "fw": 3975, "from": "elevator", "cm": 102.5, "basis": "set in the 3D room on 2026-12-16" }
+          ]
+        },
+        "z": {
+          "ch": "SZ",
+          "home": "min",
+          "points": [{ "fw": 0, "from": "floor", "cm": 71 }, { "fw": 821, "from": "floor", "cm": 153 }]
+        },
         "rot": { "ch": "R" }
       }
     },
@@ -114,18 +134,28 @@
       "label": "HAT cart",
       "model": "hats",
       "reference": "Centre of the HATS platform (top plate)",
-      "tracked_point": { "label": "Mouth (HATS MRP)",
-                         "distance": { "value": 15, "basis": "from the user: the mouth is not at the turntable's edge" },
-                         "above": { "value": 57, "estimated": true,
-                                    "basis": "B&K 4128: mouth about 57 cm above the bottom of the torso, standing straight on the plate" } },
+      "tracked_point": {
+        "label": "Mouth (HATS MRP)",
+        "distance": { "value": 15, "basis": "from the user: the mouth is not at the turntable's edge" },
+        "above": { "value": 73, "basis": "set in the 3D room on 2026-12-13" }
+      },
       "rotation_radius": 30,
       "axes": {
-        "x": { "ch": "SX", "home": "max",
-               "points": [ { "fw": 0, "from": "left", "cm": 30 }, { "fw": 2808, "from": "right", "cm": 30 } ] },
-        "y": { "ch": "SY", "home": "min",
-               "points": [ { "fw": 0, "from": "dixie", "cm": 105 }, { "fw": 2943, "from": "elevator", "cm": 123 } ] },
-        "z": { "ch": "SZ", "home": "min",
-               "points": [ { "fw": 0, "from": "floor", "cm": 47 }, { "fw": 879, "from": "floor", "cm": 135 } ] },
+        "x": {
+          "ch": "SX",
+          "home": "max",
+          "points": [{ "fw": 0, "from": "left", "cm": 30 }, { "fw": 2808, "from": "right", "cm": 30 }]
+        },
+        "y": {
+          "ch": "SY",
+          "home": "min",
+          "points": [{ "fw": 0, "from": "dixie", "cm": 105 }, { "fw": 2943, "from": "elevator", "cm": 123 }]
+        },
+        "z": {
+          "ch": "SZ",
+          "home": "min",
+          "points": [{ "fw": 0, "from": "floor", "cm": 47 }, { "fw": 879, "from": "floor", "cm": 135 }]
+        },
         "rot": { "ch": "R" }
       }
     },
@@ -137,16 +167,26 @@
       "reference": "Table cart (the point measured to the wall)",
       "x": { "value": "centre" },
       "axes": {
-        "y": { "ch": "SY", "home": "max",
-               "points": [ { "fw": 0, "from": "dixie", "cm": 150.4, "estimated": true,
-                             "basis": "the measured end (2856 at 84 cm from the elevator wall), 1 mm per firmware unit" },
-                          { "fw": 2856, "from": "elevator", "cm": 84 } ] },
-        "top": { "ch": "T",
-                 "points": [ { "fw": 725, "from": "floor", "cm": 72 }, { "fw": 755, "from": "floor", "cm": 75 } ] }
+        "y": {
+          "ch": "SY",
+          "home": "max",
+          "points": [
+            {
+              "fw": 0,
+              "from": "dixie",
+              "cm": 150.4,
+              "estimated": true,
+              "basis": "the measured end (2856 at 84 cm from the elevator wall), 1 mm per firmware unit"
+            },
+            { "fw": 2856, "from": "elevator", "cm": 84 }
+          ]
+        },
+        "top": {
+          "ch": "T",
+          "points": [{ "fw": 725, "from": "floor", "cm": 72 }, { "fw": 755, "from": "floor", "cm": 75 }]
+        }
       },
-      "choices": {
-        "table": { "options": { "folded": { "command": "TF" }, "open": { "by": "top" } } }
-      }
+      "choices": { "table": { "options": { "folded": { "command": "TF" }, "open": { "by": "top" } } } }
     },
 
     "rearTable": {
@@ -156,16 +196,26 @@
       "reference": "Table cart (the point measured to the wall)",
       "x": { "value": "centre" },
       "axes": {
-        "y": { "ch": "SY", "home": "min",
-               "points": [ { "fw": 0, "from": "dixie", "cm": 67 },
-                          { "fw": 2856, "from": "dixie", "cm": 352.6, "estimated": true,
-                            "basis": "no end switch before the HAT cart: travel as the Front table cart (2856), 1 mm per firmware unit" } ] },
-        "top": { "ch": "T",
-                 "points": [ { "fw": 725, "from": "floor", "cm": 72 }, { "fw": 775, "from": "floor", "cm": 77 } ] }
+        "y": {
+          "ch": "SY",
+          "home": "min",
+          "points": [
+            { "fw": 0, "from": "dixie", "cm": 67 },
+            {
+              "fw": 2856,
+              "from": "dixie",
+              "cm": 352.6,
+              "estimated": true,
+              "basis": "no end switch before the HAT cart: travel as the Front table cart (2856), 1 mm per firmware unit"
+            }
+          ]
+        },
+        "top": {
+          "ch": "T",
+          "points": [{ "fw": 725, "from": "floor", "cm": 72 }, { "fw": 775, "from": "floor", "cm": 77 }]
+        }
       },
-      "choices": {
-        "table": { "options": { "folded": { "command": "TF" }, "open": { "by": "top" } } }
-      }
+      "choices": { "table": { "options": { "folded": { "command": "TF" }, "open": { "by": "top" } } } }
     },
 
     "dixie": {
@@ -174,13 +224,30 @@
       "model": "display",
       "reference": "Display back plate (turntable)",
       "x": { "value": "centre" },
-      "y": { "value": 45, "basis": "from the user: Dixie wall to the display back plate (turntable) 45 cm (y position 0)" },
+      "y": {
+        "value": 45,
+        "basis": "from the user: Dixie wall to the display back plate (turntable) 45 cm (y position 0)"
+      },
       "choices": {
-        "camera": { "label": "Camera", "options": { "top": { "command": "RT", "turn": 0 }, "bottom": { "command": "RB", "turn": 180 } } }
+        "camera": {
+          "label": "Camera",
+          "options": { "top": { "command": "RT", "turn": 0 }, "bottom": { "command": "RB", "turn": 180 } }
+        }
       },
       "offsets": {
-        "display_centre": { "label": "Display centre above the floor", "value": 125, "estimated": true, "basis": "3D model: display centre above the floor" },
-        "display_face": { "label": "Display face", "toward": "elevator", "value": 6, "estimated": true, "basis": "3D model: display face in front of its back plate" }
+        "display_centre": {
+          "label": "Display centre above the floor",
+          "value": 125,
+          "estimated": true,
+          "basis": "3D model: display centre above the floor"
+        },
+        "display_face": {
+          "label": "Display face",
+          "toward": "elevator",
+          "value": 6,
+          "estimated": true,
+          "basis": "3D model: display face in front of its back plate"
+        }
       }
     },
 
@@ -189,69 +256,132 @@
       "label": "Camera lift cart",
       "model": "speakers",
       "reference": "Back of the back plate, in its middle, level with the bottom of speakers 7 and 8 (the lowest row)",
-      "y": { "value": 17, "from": "elevator", "estimated": true, "basis": "3D model: the back of the back plate is 13 cm behind the speakers' middle, which the old room drawing put 30 cm from the elevator wall" },
+      "y": {
+        "value": 17,
+        "from": "elevator",
+        "estimated": true,
+        "basis": "3D model: the back of the back plate is 13 cm behind the speakers' middle, which the old room drawing put 30 cm from the elevator wall"
+      },
       "axes": {
-        "z": { "ch": "E", "label": "Height",
-               "points": [ { "fw": 82, "from": "floor", "cm": 26 }, { "fw": 182, "from": "floor", "cm": 125 } ] }
+        "z": {
+          "ch": "E",
+          "label": "Height",
+          "points": [{ "fw": 82, "from": "floor", "cm": 26 }, { "fw": 182, "from": "floor", "cm": 125 }]
+        }
       },
       "choices": {
-        "cameras": { "label": "Cameras in the middle", "home": "right",
-                     "options": {
-                       "left": { "command": "SXML",
-                                 "at": { "x": { "value": 193.5, "estimated": true,
-                                                "basis": "the slider moves the array half its column spacing (3D model: 46 cm) towards the right wall" } } },
-                       "right": { "command": "SXMR",
-                                  "at": { "x": { "value": 147.5, "estimated": true,
-                                                 "basis": "the slider moves the array half its column spacing (3D model: 46 cm) towards the left wall" } } } } }
+        "cameras": {
+          "label": "Cameras in the middle",
+          "home": "right",
+          "options": {
+            "left": {
+              "command": "SXML",
+              "at": {
+                "x": {
+                  "value": 193.5,
+                  "estimated": true,
+                  "basis": "the slider moves the array half its column spacing (3D model: 46 cm) towards the right wall"
+                }
+              }
+            },
+            "right": {
+              "command": "SXMR",
+              "at": {
+                "x": {
+                  "value": 147.5,
+                  "estimated": true,
+                  "basis": "the slider moves the array half its column spacing (3D model: 46 cm) towards the left wall"
+                }
+              }
+            }
+          }
+        }
       },
       "offsets": {
-        "speaker_height": { "label": "Speaker height", "value": 13, "estimated": true, "basis": "3D model: speakers 13 cm tall" },
-        "gap_12_34": { "label": "Gap between rows 1-2 and 3-4", "value": 11, "estimated": true, "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall" },
-        "gap_34_56": { "label": "Gap between rows 3-4 and 5-6", "value": 11, "estimated": true, "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall" },
-        "gap_56_78": { "label": "Gap between rows 5-6 and 7-8", "value": 11, "estimated": true, "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall" },
-        "speaker_front": { "label": "Speaker front", "toward": "dixie", "value": 21, "estimated": true, "basis": "3D model: back plate 4 cm, 1 cm space, speakers 16 cm deep" }
+        "speaker_height": {
+          "label": "Speaker height",
+          "value": 13,
+          "estimated": true,
+          "basis": "3D model: speakers 13 cm tall"
+        },
+        "gap_12_34": {
+          "label": "Gap between rows 1-2 and 3-4",
+          "value": 11,
+          "estimated": true,
+          "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall"
+        },
+        "gap_34_56": {
+          "label": "Gap between rows 3-4 and 5-6",
+          "value": 11,
+          "estimated": true,
+          "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall"
+        },
+        "gap_56_78": {
+          "label": "Gap between rows 5-6 and 7-8",
+          "value": 11,
+          "estimated": true,
+          "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall"
+        },
+        "speaker_front": {
+          "label": "Speaker front",
+          "toward": "dixie",
+          "value": 22,
+          "basis": "set in the 3D room on 2026-12-16"
+        }
       }
     }
   },
 
   "rules": [
-    { "id": "fold-table-before-home",
+    {
+      "id": "fold-table-before-home",
       "kind": "before-home",
       "carts": ["frontTable", "rearTable"],
       "command": "SYH",
       "needs": "TF",
       "label": "Fold before Home (TF)",
-      "reason": "Fold the table first (TF): homing with the table open hits other objects" },
-    { "id": "no-rotation-near-walls",
+      "reason": "Fold the table first (TF): homing with the table open hits other objects"
+    },
+    {
+      "id": "no-rotation-near-walls",
       "kind": "no-rotation",
       "carts": ["frontCeiling", "rearCeiling", "hat"],
       "from": "walls",
       "label": "No rotation near a wall",
-      "reason": "Within its rotation radius of a wall (in a corner, at the end of a rail) the cart hits the wall when it turns" },
-    { "id": "hat-no-rotation-near-camera",
+      "reason": "Within its rotation radius of a wall (in a corner, at the end of a rail) the cart hits the wall when it turns"
+    },
+    {
+      "id": "hat-no-rotation-near-camera",
       "kind": "no-rotation",
       "cart": "hat",
       "from": "elevator",
       "cm": 123,
       "label": "No rotation near camera 1",
-      "reason": "123 cm from the elevator wall (the end of its Y travel) the HATS is 1 m from camera 1: it hits it when it turns" },
-    { "id": "rear-table-stops-at-hat",
+      "reason": "123 cm from the elevator wall (the end of its Y travel) the HATS is 1 m from camera 1: it hits it when it turns"
+    },
+    {
+      "id": "rear-table-stops-at-hat",
       "kind": "note",
       "cart": "rearTable",
       "axis": "y",
       "label": "No end switch: stops at the HAT",
-      "reason": "The Rear table has no end switch before the HAT cart: it only stops when its collision switch hits the HAT" },
-    { "id": "y-order-ceiling",
+      "reason": "The Rear table has no end switch before the HAT cart: it only stops when its collision switch hits the HAT"
+    },
+    {
+      "id": "y-order-ceiling",
       "kind": "order",
       "axis": "y",
       "carts": ["frontCeiling", "hat", "rearCeiling"],
       "label": "Y: Front ceiling ≥ HAT ≥ Rear ceiling",
-      "reason": "Along Y the Front ceiling cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear ceiling cart: they must not pass each other" },
-    { "id": "y-order-table",
+      "reason": "Along Y the Front ceiling cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear ceiling cart: they must not pass each other"
+    },
+    {
+      "id": "y-order-table",
       "kind": "order",
       "axis": "y",
       "carts": ["frontTable", "hat", "rearTable"],
       "label": "Y: Front table ≥ HAT ≥ Rear table",
-      "reason": "Along Y the Front table cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear table cart: they must not pass each other" }
+      "reason": "Along Y the Front table cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear table cart: they must not pass each other"
+    }
   ]
 }

@@ -1,5 +1,5 @@
 """
-Tests for the room: axis table, setup jobs on the real rig, homing after an Arduino
+Tests for the room: axis table, setup jobs on the sample rig, homing after an Arduino
 restart, saved setups and overlays. No Pi needed: pi_client.send_command is replaced by
 a scripted fake (conftest.py). The motion API, simulation and scripts have their own files.
 """
@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from helpers import apply, finished, motion, simulate
+from helpers import SAMPLE_SURVEY, apply, finished, motion, simulate
 from mcc import pi_client, services
 from mcc.room import Axis, RoomConfig, RoomState, SurveyError, firmware_failure, load_survey, parse_survey
 from mcc.room.jobs import check_targets
@@ -44,7 +44,7 @@ def test_one_pi_for_two_carts_is_rejected():
 
 @pytest.fixture(scope='module')
 def bundled():
-    return {a.id: a for a in load_survey().axes()}
+    return {a.id: a for a in load_survey(SAMPLE_SURVEY).axes()}
 
 
 def test_bundled_axis_table(bundled):
@@ -351,7 +351,7 @@ def test_bundled_teams_examples_are_valid(bundled):
     store = SetupStore('/nonexistent', services.SETUP_LIBRARY)
     examples = [s for s in store.list() if s.get('group') == 'MS Teams V5']
     assert len(examples) == 14
-    survey = load_survey()
+    survey = load_survey(SAMPLE_SURVEY)
     centre = stack_of(survey.carts['cameraLift']).top / 2
     mouth = survey.carts['hat'].tracked_point.above[0]
     objects = set(survey.carts)

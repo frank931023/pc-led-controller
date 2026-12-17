@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+from helpers import SAMPLE_SURVEY
 from mcc import speakers
 from mcc.room import load_survey
 from mcc.room.axes import home_needed
@@ -457,7 +458,7 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     preview_js = os.path.join(ROOT, 'static', 'js', 'preview.js')
-    lift = speakers.lift_of(load_survey())
+    lift = speakers.lift_of(load_survey(SAMPLE_SURVEY))
     out = subprocess.run(['node', '-e', NODE_PREVIEW, preview_js, CATALOGS, json.dumps(lift.view())],
                          capture_output=True, text=True, encoding='utf-8', check=True, timeout=60)
     r = json.loads(out.stdout)

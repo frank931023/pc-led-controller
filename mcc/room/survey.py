@@ -17,7 +17,10 @@ horizontally, turning with the rotation axis, and `above` cm higher (TrackedPoin
 .edit_cart() changes those numbers and the rest of a cart's measurements from the 3D room (its
 Settings): it writes them to the first path of the config (data/rig_survey.json), so the bundled
 file is never changed. That file holds only the measurements set there: it goes on top of the
-bundled file, which says what there is (merged).
+bundled file, which says what there is (merged). Each of them notes the bundled number it replaced,
+so a later change of the bundled file under it shows (overrides: "stale"); export() is the
+survey as this machine uses it, laid out as the bundled file is (format_survey), to be committed
+as the new mcc/rig_survey.json.
 
 A position a cart stands at (fixed, or put there by a choice) is measured like a point: cm from
 a wall of its axis ("from", the near wall when not given).
@@ -633,6 +636,12 @@ def _measured(value):
 
 # What a measurement says; anything else in it (label, toward) describes it: the bundled file's
 MEASUREMENT_KEYS = ('value', 'fw', 'cm', 'from', 'estimated', 'basis')
+NUMBER_KEYS = ('value', 'fw', 'cm', 'from')            # what is measured (not how sure, or why)
+
+
+def _numbers(value):
+    """What a measurement measures: a bare number, or its NUMBER_KEYS."""
+    return {k: value[k] for k in NUMBER_KEYS if k in value} if isinstance(value, dict) else {'value': value}
 
 
 def merged(base, over):
@@ -674,6 +683,75 @@ def overlay(base, new):
     return None if new == base else new
 
 
+def remember_replaced(over, base, previous):
+    """`over` (data/rig_survey.json) with each measurement noting the bundled one it replaces
+    ("replaced"), kept from `previous` (the file before this edit) while that measurement is the same."""
+    if _measured(over):
+        keep = _measured(previous) and 'replaced' in previous and _numbers(previous) == _numbers(over)
+        return {**over, 'replaced': previous['replaced'] if keep else _numbers(base)}
+    sub = lambda layer, key: layer[key] if isinstance(layer, dict) and key in layer else None       # noqa: E731
+    item = lambda layer, i: layer[i] if isinstance(layer, list) and i < len(layer) else None        # noqa: E731
+    if isinstance(over, dict):
+        return {k: remember_replaced(v, sub(base, k), sub(previous, k)) for k, v in over.items()}
+    if isinstance(over, list):
+        return [None if o is None else remember_replaced(o, item(base, i), item(previous, i)) for i, o in enumerate(over)]
+    return over
+
+
+def overrides(base, over, path=()):
+    """
+    Each number data/rig_survey.json sets over the bundled survey: [{"path", "value", "basis",
+    "bundled", "stale"}]. stale: the bundled file changed that number since it was set here (it no
+    longer is the one noted as replaced) and this machine still has another one, which wins.
+    """
+    if _measured(over):
+        if over.get('estimated'):
+            return []
+        now, was = _numbers(base), over.get('replaced')
+        return [{'path': '.'.join(map(str, path)), 'value': _numbers(over), 'basis': over.get('basis', ''),
+                 'bundled': now, 'stale': was is not None and was != now and _numbers(over) != now}]
+    if isinstance(base, dict) and isinstance(over, dict):
+        return [o for k, v in over.items() if k in base for o in overrides(base[k], v, path + (k,))]
+    if isinstance(base, list) and isinstance(over, list) and len(base) == len(over):
+        return [o for i, (b, v) in enumerate(zip(base, over)) if v is not None for o in overrides(b, v, path + (i,))]
+    return []
+
+
+# ── the file's layout ─────────────────────────────
+LINE = 110          # what fits in this many characters stays on one line
+
+
+def _inline(value):
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if isinstance(value, dict):
+        return '{ ' + ', '.join(f'{json.dumps(k, ensure_ascii=False)}: {_inline(v)}' for k, v in value.items()) + ' }' if value else '{}'
+    if isinstance(value, list):
+        return '[' + ', '.join(_inline(v) for v in value) + ']'
+    return json.dumps(value, ensure_ascii=False)
+
+
+def _laid_out(value, indent, column, spaced=False):
+    one = _inline(value)
+    if column + len(one) <= LINE or not isinstance(value, (dict, list)) or not value:
+        return one
+    pad, end = ' ' * (indent + 2), '\n' + ' ' * indent
+    joint = ',\n\n' if spaced else ',\n'
+    if isinstance(value, dict):
+        items = []
+        for k, v in value.items():
+            key = f'{pad}{json.dumps(k, ensure_ascii=False)}: '
+            items.append(key + _laid_out(v, indent + 2, len(key), spaced=(k == 'carts')))
+        return '{\n' + joint.join(items) + end + '}'
+    return '[\n' + joint.join(pad + _laid_out(v, indent + 2, len(pad)) for v in value) + end + ']'
+
+
+def format_survey(raw):
+    """The survey as text, laid out as mcc/rig_survey.json is: what fits on a line stays on one,
+    the top-level parts and the carts a blank line apart."""
+    return _laid_out(raw, 0, 0, spaced=True) + '\n'
+
+
 def _position_name(keys):
     """("y",) -> fixed.y; ("choices", c, "options", o, "at", "x") -> places.c.o.x"""
     return f'fixed.{keys[0]}' if len(keys) == 1 else f'places.{keys[1]}.{keys[3]}.{keys[5]}'
@@ -713,6 +791,7 @@ class RoomConfig:
         self._path = None
         self._raw = None
         self._base = None       # the survey under the first path (None: only that path exists)
+        self._over = None       # the first path's own file (data/rig_survey.json), when there is a base
 
     def _reload(self):
         found = [p for p in self._paths if os.path.isfile(p)]
@@ -728,15 +807,18 @@ class RoomConfig:
         self._signature, self._path = signature, found[0]
         where = found[0]
         try:
-            raw = base = None
+            raw = base = over = None
             for where in reversed(found):
                 with open(where, encoding='utf-8') as f:
                     layer = json.load(f)
                 raw = layer if raw is None else merged(raw, layer)
                 if where != self._paths[0]:
                     base = raw
+                elif base is not None:
+                    over = layer
             survey = parse_survey(raw)
-            self._survey, self._axes, self._raw, self._base, self._error = survey, survey.axes(), raw, base, None
+            self._survey, self._axes, self._raw, self._base, self._over, self._error = \
+                survey, survey.axes(), raw, base, over, None
         except (OSError, ValueError) as e:
             self._error = f'{where}: {e}'
             log.error('Rig survey not loaded (%s); keeping the previous one', self._error)
@@ -756,6 +838,19 @@ class RoomConfig:
         with self._lock:
             self._reload()
             return {'path': self._path, 'error': self._error}
+
+    def overrides(self):
+        """The numbers this machine's file sets over the bundled one (see overrides())."""
+        with self._lock:
+            self._reload()
+            return overrides(self._base, self._over) if self._base is not None and self._over else []
+
+    def export(self):
+        """The survey as this machine uses it (bundled + its own numbers), as file text; None before a
+        good one was read."""
+        with self._lock:
+            self._reload()
+            return None if self._raw is None else format_survey(self._raw)
 
     def edit_cart(self, cart_id, changes):
         """
@@ -816,7 +911,10 @@ class RoomConfig:
                 survey = parse_survey(changed)
             except (SurveyError, ValueError, TypeError) as e:
                 raise SurveyError(f'Not saved: {e}') from e
-            write_json_atomic(self._paths[0], changed if self._base is None else overlay(self._base, changed) or {})
+            if self._base is None:
+                write_json_atomic(self._paths[0], changed)
+            else:
+                write_json_atomic(self._paths[0], remember_replaced(overlay(self._base, changed) or {}, self._base, self._over))
             self._signature = None
             self._reload()
             return survey

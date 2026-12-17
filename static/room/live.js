@@ -380,7 +380,8 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
    * As the server does: an option done by another axis keeps that axis's target, an option with
    * its own command (a table folded) drops it. On the real rig, axes not measured yet are left out.
    */
-  async function applySetup(values, label) {
+  /** notes: the setup's problems on the rig as measured now (shown in the confirmation). */
+  async function applySetup(values, label, notes = []) {
     // in axis-table order: the order the server moves them in
     const targets = Object.fromEntries(Object.keys(axes).filter((id) => id in values && controls[id]).map((id) => [id, values[id]]));
     for (const [id, v] of Object.entries(targets)) {
@@ -417,6 +418,7 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
           <span>${r.known ? esc(r.c.format(r.cur)) : '?'} → <b>${esc(r.c.format(r.v))}</b></span>
         </div>`).join('')}</div>
         ${skippedText}
+        ${notes.length ? `<div class="bxnote warn">${notes.map(esc).join('<br>')}</div>` : ''}
         ${snap?.simulation ? '<div class="bxnote">Simulation: nothing is sent to the Pis.</div>'
           : '<div class="bxnote warn">The rig will really move. Make sure nobody is in the room.</div>'}`,
       ok: `Move ${rows.length} axes`, cancel: 'Do not move',

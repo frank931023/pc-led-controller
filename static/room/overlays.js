@@ -11,6 +11,7 @@
  *
  *   view             what this viewer chooses to see (the "Show" panel, viewpanel.js; kept in the
  *                    browser, never saved with a setup):
+ *                    - each cart's key point, a dot labelled with its room coordinates (x, y, z)
  *                    - distances from a reference object to the ticked objects (yellow)
  *                    - while an object is adjusted, its distance to the ticked objects (or, when none
  *                      is ticked, to the reference object only)
@@ -26,7 +27,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { roomToScene } from './roomcoords.js';
-import { length } from './units.js';
+import { length, triple } from './units.js';
 
 export const POINT_STYLES = { dut: 'DUT', ghost: 'Manual prop', point: 'Marker' };
 export const emptyOverlays = () => ({ points: [], circles: [], distances: [] });
@@ -36,9 +37,10 @@ export const itemKey = {
   point: (p) => `p:${p.id}`,
   circle: (c) => `c:${c.id}`,
   distance: (d) => `d:${d.from}>${d.to}`,
+  keyPoint: (key) => `k:${key}`,
 };
 
-const COLORS = { circle: 0xffffff, pinned: 0x3fd0b0, measure: 0xe3b341 };
+const COLORS = { circle: 0xffffff, pinned: 0x3fd0b0, measure: 0xe3b341, key: 0x7ee0ff };
 const MEASURE_HOLD = 2.5;          // seconds the while-adjusting lines stay after the last change
 const VIEW_KEY = 'mccRoomView2';   // "2": room cm and cart ids (the old keys held metres and old object names)
 const CFG_KEY = 'mccRoomOverlays2';
@@ -51,7 +53,7 @@ const defaultView = (from) => ({
   whileAdjusting: true,
   quick: {},                       // object key -> {on, radii (cm)}: quick circles
   pick: {},                        // object key -> which of its key points is used (the camera lift's speaker)
-  hidden: {},                      // itemKey -> true: setup overlay items switched off
+  hidden: {},                      // itemKey -> true: switched off (setup overlay items, key points)
   short: false,                    // numbers-only labels
 });
 
@@ -113,11 +115,13 @@ const MATS = {
   dut: new THREE.MeshStandardMaterial({ color: 0xff9f1a, emissive: 0x552800, roughness: 0.5 }),
   ghost: new THREE.MeshStandardMaterial({ color: 0xb48cff, transparent: true, opacity: 0.45, roughness: 0.6, depthWrite: false }),
   point: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  key: new THREE.MeshBasicMaterial({ color: COLORS.key, depthTest: false }),
 };
 const GEOS = {
   dut: new THREE.BoxGeometry(0.16, 0.05, 0.10),
   ghost: new THREE.SphereGeometry(0.05, 18, 12),
   point: new THREE.SphereGeometry(0.02, 12, 8),
+  key: new THREE.SphereGeometry(0.025, 14, 10),
 };
 
 const storage = {
@@ -172,6 +176,15 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
     setView({ pick: { ...view.pick, [key]: OBJECTS[key].pick } });
   }
   const shown = (key) => !view.hidden[key];
+
+  // ── Key points: a dot and its room coordinates, per cart that has one (on unless switched off) ──
+  const keyMarks = measured.map((key) => {
+    const mesh = new THREE.Mesh(GEOS.key, MATS.key);
+    mesh.renderOrder = 7;
+    const lab = label('kp', 2);
+    root.add(mesh, lab);
+    return { key, mesh, lab };
+  });
 
   // ── Setup overlays ──
   function dropLabel(lab) { lab.element.remove(); }
@@ -298,6 +311,17 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
     clock += dt;
     const mouth = mouthKey ? OBJECTS[mouthKey].at() : null;
     const short = view.short;
+
+    for (const m of keyMarks) {
+      const visible = shown(itemKey.keyPoint(m.key));
+      m.mesh.visible = m.lab.visible = visible;
+      if (!visible) continue;
+      const p = OBJECTS[m.key].at();
+      const at = S(p);
+      m.mesh.position.copy(at);
+      m.lab.position.set(at.x, at.y + 0.08, at.z);
+      setText(m.lab, short ? triple(p) : `${OBJECTS[m.key].label} ${triple(p)}`);
+    }
 
     for (const b of built.points) {
       const p = position(b.def.id);

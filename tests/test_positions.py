@@ -10,11 +10,11 @@ import subprocess
 
 import pytest
 
+from helpers import SAMPLE_SURVEY
 from mcc import pi_client, services
 from mcc.positions import queries, read_answer
 from mcc.room import Room, RoomConfig, RoomState, Simulation
 from mcc.room.axes import CHANNELS, QUERY_KEYS, home_needed, parse_command
-from mcc.room.survey import SURVEY_FILE
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOGS_FILE = os.path.join(ROOT, 'static', 'catalogs.json')
@@ -156,13 +156,13 @@ def test_the_table_height_query_only_says_homed(rig, monkeypatch):
     assert [(a['command'], a['state'], a['reads']) for a in body['axes']] == [('TP', 'known', False), ('SYP', 'known', True)]
 
 
-# ═════════════════════════ what is recorded, on the real rig ═════════════════════════
+# ═════════════════════════ what is recorded, on the sample rig ═════════════════════════
 
 @pytest.fixture
 def real(tmp_path):
-    """The room of the real rig survey; every Pi has reported its Arduino session."""
+    """The room of the sample rig survey; every Pi has reported its Arduino session."""
     path = tmp_path / 'survey.json'
-    path.write_text(open(SURVEY_FILE, encoding='utf-8').read(), encoding='utf-8')
+    path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
     room = Room(RoomConfig([str(path)]), RoomState(str(tmp_path / 'state.json')), Simulation(str(tmp_path / 'sim.json')))
     for device in {a.device for a in room.config.axes()}:
         room.state.note_session(device, 's1')

@@ -1,7 +1,12 @@
 """Small helpers shared by the test files (the fixtures are in conftest.py)."""
 
 import copy
+import os
 import time
+
+# The rig survey the tests use: a frozen copy of mcc/rig_survey.json, so what they expect does not
+# change when the real rig is re-measured (the real file has its own checks: test_bundled_survey.py).
+SAMPLE_SURVEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rig_survey_sample.json')
 
 FINISHED = ('done', 'error', 'aborted')
 

@@ -3,7 +3,9 @@ The 3D room and setups.
 
   GET  /room                       the 3D room page
   GET  /api/room/axes              the axis table (order = move order)
-  GET  /api/room/survey            the rig as measured (rig_survey.json), in room cm: the axis table's source
+  GET  /api/room/survey            the rig as measured (rig_survey.json), in room cm: the axis table's source;
+                                   overrides: the numbers this machine sets over the bundled file
+  GET  /api/room/survey/export     that survey as file text, laid out as mcc/rig_survey.json (to commit it)
   PATCH /api/room/survey/carts/<id>  change a cart's numbers: measured points, fixed position, choice places,
                                    rotation radius, offsets, tracked point (writes data/rig_survey.json)
   GET  /api/room/live              every axis's position, the current job, the devices
@@ -17,7 +19,9 @@ The 3D room and setups.
   GET  /api/room/simulation        simulation settings, and the manual job waiting to be marked done
   POST /api/room/simulation        any of {"on": bool, "mode": "auto" | "manual", "speed": 1 … 100}
   POST /api/room/jobs/<id>/finish  simulation only: {"result": "done"} or {"result": "error", "error"}
-  /api/room/setups[/<id>]          saved setups: list / create, read / update / delete
+  /api/room/setups[/<id>]          saved setups: list / create, read / update / delete; each listed with its
+                                   problems on the rig as measured now (room/review.py), each saved with
+                                   where its key points are (room/keypoints.py)
 
 apply, move and home answer 202 right away with the job; the job runs in the background.
 """
@@ -27,6 +31,8 @@ from flask import Blueprint, render_template, request
 from .. import services
 from ..room import RoomError, SurveyError
 from ..room.jobs import ACTIVE
+from ..room.keypoints import key_points
+from ..room.review import review
 from ..setups import SetupError
 from ..web import BAD_JSON, fail, json_object, ok
 
@@ -59,7 +65,17 @@ def room_survey():
     survey = services.room.config.survey()
     if survey is None:
         return fail(f'rig_survey.json: {services.room.config.info()["error"]}', 500)
-    return ok(survey=survey.view(), config=services.room.config.info())
+    return ok(survey=survey.view(), config=services.room.config.info(), overrides=services.room.config.overrides())
+
+
+@bp.get('/api/room/survey/export')
+def room_survey_export():
+    """The survey as this machine uses it (mcc/rig_survey.json + data/rig_survey.json), as the text of a
+    new mcc/rig_survey.json: commit it, and every control center gets these numbers."""
+    text = services.room.config.export()
+    if text is None:
+        return fail(f'rig_survey.json: {services.room.config.info()["error"]}', 500)
+    return ok(file='rig_survey.json', text=text)
 
 
 @bp.patch('/api/room/survey/carts/<cart_id>')
@@ -206,19 +222,32 @@ def room_finish(job_id):
 
 # ----- saved setups -----
 
+def _listed():
+    """Every setup with its problems on the rig as measured now (checked on each list: the survey may
+    have changed since it was saved)."""
+    survey = services.room.config.survey()
+    return [{**s, 'problems': review(survey, s) if survey else []} for s in services.setups.list()]
+
+
+def _save(data, setup_id=None):
+    """Save with where its key points are on the rig as measured now."""
+    survey = services.room.config.survey()
+    return services.setups.save(data, services.room.axes(), setup_id=setup_id,
+                                key_points=(lambda values: key_points(survey, values)) if survey else None)
+
+
 @bp.route('/api/room/setups', methods=['GET', 'POST'])
 def room_setups():
-    store = services.setups
     if request.method == 'GET':
-        return ok(setups=store.list())
+        return ok(setups=_listed())
     data = json_object()
     if data is None:
         return fail(*BAD_JSON)
     try:
-        setup, dropped = store.save(data, services.room.axes())
+        setup, dropped = _save(data)
     except SetupError as e:
         return fail(str(e), 400)
-    return ok(setup=setup, dropped=dropped, setups=store.list()), 201
+    return ok(setup=setup, dropped=dropped, setups=_listed()), 201
 
 
 @bp.route('/api/room/setups/<setup_id>', methods=['GET', 'POST', 'DELETE'])
@@ -232,7 +261,7 @@ def room_setup(setup_id):
             return fail(str(e), 403)
         if not deleted:
             return fail('Setup not found', 404)
-        return ok(setups=store.list())
+        return ok(setups=_listed())
     if method == 'GET':
         setup = store.get(setup_id)
         return ok(setup=setup) if setup else fail('Setup not found', 404)
@@ -240,8 +269,8 @@ def room_setup(setup_id):
     if data is None:
         return fail(*BAD_JSON)
     try:
-        setup, dropped = store.save(data, services.room.axes(), setup_id=setup_id)
+        setup, dropped = _save(data, setup_id)
     except SetupError as e:
         status = 404 if 'not found' in str(e) else 403 if 'read only' in str(e) else 400
         return fail(str(e), status)
-    return ok(setup=setup, dropped=dropped, setups=store.list())
+    return ok(setup=setup, dropped=dropped, setups=_listed())

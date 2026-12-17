@@ -10,13 +10,14 @@ from dataclasses import replace
 
 import pytest
 
+from helpers import SAMPLE_SURVEY
 from mcc import services, speakers
 from mcc.room import RoomConfig
-from mcc.room.survey import SURVEY_FILE, load_survey
+from mcc.room.survey import load_survey
 from mcc.speakers import SpeakerError
 
 CFG = speakers.settings({})
-LIFT = speakers.lift_of(load_survey())
+LIFT = speakers.lift_of(load_survey(SAMPLE_SURVEY))
 
 
 def test_the_lift_is_the_measured_elevator_line():
@@ -25,7 +26,7 @@ def test_the_lift_is_the_measured_elevator_line():
 
 
 def with_stack(**cm):
-    cart = load_survey().carts['cameraLift']
+    cart = load_survey(SAMPLE_SURVEY).carts['cameraLift']
     return replace(cart, offsets={**cart.offsets, **{k: (v, False, '') for k, v in cm.items()}})
 
 
@@ -33,7 +34,7 @@ def test_the_rows_stack_up_from_a_speaker_height_and_the_gaps():
     """Bottom row: half a speaker up; each row above: one speaker height and the gap below it higher."""
     stack = speakers.stack_of(with_stack(speaker_height=10, gap_12_34=5, gap_34_56=8, gap_56_78=2))
     assert stack.rows_above == (50, 35, 17, 5) and stack.top == 55 and not stack.estimated
-    assert speakers.stack_of(load_survey().carts['cameraLift']).top == 85        # 4 x 13 + 3 x 11
+    assert speakers.stack_of(load_survey(SAMPLE_SURVEY).carts['cameraLift']).top == 85        # 4 x 13 + 3 x 11
 
 
 @pytest.mark.parametrize('cm, message', [
@@ -43,7 +44,7 @@ def test_the_rows_stack_up_from_a_speaker_height_and_the_gaps():
 def test_a_stack_that_cannot_be(cm, message):
     with pytest.raises(SpeakerError, match=message):
         speakers.stack_of(with_stack(**cm))
-    cart = load_survey().carts['cameraLift']
+    cart = load_survey(SAMPLE_SURVEY).carts['cameraLift']
     with pytest.raises(SpeakerError, match="needs the offset 'gap_12_34'"):
         speakers.stack_of(replace(cart, offsets={k: v for k, v in cart.offsets.items() if k != 'gap_12_34'}))
 
@@ -161,7 +162,7 @@ def test_hand_edited_file_falls_back_to_defaults():
 
 @pytest.fixture
 def lift(rig, monkeypatch):
-    monkeypatch.setattr(services.room, 'config', RoomConfig([SURVEY_FILE]))     # the real survey, not the fixture's
+    monkeypatch.setattr(services.room, 'config', RoomConfig([SAMPLE_SURVEY]))     # the sample rig, not the small fixture
     services.store.inventory.set('pi-01', host='pi-01.test', cart='camera-lift')
     services.store.inventory.set('pi-02', host='pi-02.test', cart='ceiling')
     return rig

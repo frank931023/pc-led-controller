@@ -723,7 +723,6 @@ function makeViewBox() {
 let setupCache = [];
 let editing = null;         // the saved setup being edited in setup mode
 let example = null;         // the read-only example loaded last (shown so it is clear why Save makes a copy)
-let loaded = null;          // the setup loaded last (its warnings are shown)
 
 async function refreshSetups() {
   try { setupCache = await listSetups(); } catch { setupCache = []; }
@@ -751,7 +750,8 @@ function setupOptions(selected, { withDefault = true } = {}) {
     opts.push(`<optgroup label="${esc(g)}">`);
     for (const s of list) {
       opts.push(`<option value="${esc(s.id)}"${s.id === selected ? ' selected' : ''}>`
-        + `${esc(shortName(s.name))}${s.source === 'live' ? ' · from rig' : ''}</option>`);
+        + `${esc(shortName(s.name))}${s.source === 'live' ? ' · from rig' : ''}`
+        + `${s.problems?.length ? ` · ⚠ ${s.problems.length}` : ''}</option>`);
     }
     opts.push('</optgroup>');
   }
@@ -765,9 +765,15 @@ const defaultSetup = () => ({
 
 const pickSetup = (id) => (id === DEFAULT_ID ? defaultSetup() : setupCache.find((x) => x.id === id));
 
-/** The warnings a setup carries (values changed when it was converted to room coordinates). */
-const warningsBox = (s) => (s?.warnings?.length ? `<details class="warns"><summary>⚠ ${s.warnings.length}
-  values changed when this setup was converted</summary><ul>${s.warnings.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : '');
+/** What to know about a setup before using it: its problems on the rig as measured now (the server
+ *  checks every setup each time it lists them: mcc/room/review.py) and the notes it carries (values
+ *  changed when it was converted to room coordinates). */
+const notesList = (cls, title, items) => (items?.length ? `<details class="warns ${cls}" open>
+  <summary>${title}</summary><ul>${items.map((w) => `<li>${esc(w)}</li>`).join('')}</ul></details>` : '');
+const notesBox = (s) => notesList('bad', `⛔ ${s?.problems?.length} problems on the rig as measured now`, s?.problems)
+  + notesList('', `⚠ ${s?.warnings?.length} values changed when this setup was converted`, s?.warnings);
+/** The picked setup's notes under a setup picker. */
+const showNotes = (select, box) => { const update = () => { box.innerHTML = notesBox(pickSetup(select.value)); }; select.onchange = update; update(); };
 
 function renderModeBar() {
   const bar = $('#modebar');
@@ -777,11 +783,11 @@ function renderModeBar() {
       ${editing ? `<div class="editing">Editing <b>${esc(editing.name)}</b></div>` : ''}
       ${!editing && example ? `<div class="editing">Example <b>${esc(example.name)}</b> (read only):
         save a copy to keep changes</div>` : ''}
-      ${warningsBox(loaded)}
       <button class="wide primary" id="mb-save">${editing ? 'Update this setup' : 'Save current setup…'}</button>
       ${editing ? '<button class="wide" id="mb-saveas">Save as a new setup…</button>' : ''}
       <label class="lbl">Load positions into the view</label>
       <select id="mb-pick">${setupOptions(editing?.id || example?.id)}</select>
+      <div id="mb-notes"></div>
       <div class="views">
         <button id="mb-load">Load</button>
         ${editing ? '<button id="mb-delete">Delete</button>' : ''}
@@ -790,17 +796,18 @@ function renderModeBar() {
 
     $('#mb-save').onclick = async () => {
       const s = await saveCurrent(snapshotAxes(), { existing: editing, overlays: overlays.getConfig() });
-      if (s) { editing = s; loaded = s; await refreshSetups(); }
+      if (s) { editing = s; await refreshSetups(); }
     };
     const saveas = $('#mb-saveas');
     if (saveas) saveas.onclick = async () => {
       const s = await saveCurrent(snapshotAxes(), { overlays: overlays.getConfig() });
-      if (s) { editing = s; loaded = s; await refreshSetups(); }
+      if (s) { editing = s; await refreshSetups(); }
     };
     const del = $('#mb-delete');
     if (del) del.onclick = async () => {
-      if (await removeSetup(editing)) { editing = null; loaded = null; await refreshSetups(); }
+      if (await removeSetup(editing)) { editing = null; await refreshSetups(); }
     };
+    showNotes($('#mb-pick'), $('#mb-notes'));
     $('#mb-load').onclick = () => {
       const id = $('#mb-pick').value;
       if (!id) { toast('Choose a setup first', 'warn'); return; }
@@ -814,16 +821,18 @@ function renderModeBar() {
   // Live mode: apply a saved setup to the rig, or save where the rig is now.
   bar.innerHTML = `<h2>Apply a setup to the rig</h2>
     <select id="mb-apply-pick">${setupOptions(null)}</select>
+    <div id="mb-notes"></div>
     <button class="wide primary" id="mb-apply">Apply to the rig…</button>
     <button class="wide" id="mb-savelive">Save the rig position as a setup…</button>
     <div class="lim">Axes move one at a time, in the order of the axis table; you see the list first.</div>`;
+  showNotes($('#mb-apply-pick'), $('#mb-notes'));
   $('#mb-apply').onclick = () => {
     const id = $('#mb-apply-pick').value;
     if (!id) { toast('Choose a setup first', 'warn'); return; }
     const s = pickSetup(id);
     if (!s) { toast('Setup not found', 'warn'); return; }
     overlays.setConfig(s.overlays || emptyOverlays());
-    live.applySetup(s.axes || {}, s.name);
+    live.applySetup(s.axes || {}, s.name, s.problems || []);
   };
   $('#mb-savelive').onclick = async () => {
     const s = await saveFromLive(live.positions, overlays.getConfig());
@@ -838,14 +847,14 @@ function loadIntoView(s) {
   // Not a setup that can be overwritten (Home positions, examples): Save creates a new one
   editing = s.id === DEFAULT_ID || s.readonly ? null : s;
   example = s.readonly ? s : null;
-  loaded = s;
   renderModeBar();
   const broken = orderBroken(axisValues());
   toast(`Loaded "${s.name}" (${r.applied.length} axes`
     + (r.absent.length ? `, ${r.absent.length} not in it` : '') + ')'
+    + (s.problems?.length ? `: ${s.problems.length} problems on the rig as measured now` : '')
     + (s.warnings?.length ? `: ${s.warnings.length} values changed when it was converted` : '')
     + (broken.length ? `. It breaks ${broken.join(' and ')}: the rig refuses it` : ''),
-  s.warnings?.length || broken.length ? 'warn' : 'ok', broken.length ? 8000 : 3600);
+  s.problems?.length || s.warnings?.length || broken.length ? 'warn' : 'ok', broken.length ? 8000 : 3600);
 }
 
 // ══════════════════════════════════════════════════
@@ -1118,8 +1127,8 @@ live = createLive({
 
 renderOverlayPanel();
 overlays.onChange(renderOverlayPanel);
-const viewPanel = createViewPanel($('#viewpanel'), overlays);
-createRig({ scene, host: $('#rigpanel'), survey });
+createViewPanel($('#viewpanel'), overlays);
+createRig({ scene, host: $('#rigpanel'), survey, overrides: surveyAnswer.overrides || [] });
 
 onUnits(() => {
   texts.forEach(([el, fn]) => { el.innerHTML = fn(); });
@@ -1170,7 +1179,6 @@ renderer.setAnimationLoop(() => {
   live.tick(dt);            // live mode: ease towards the reported positions
   carts.tick(dt);           // a choice that moves a cart (the camera slider) glides there
   overlays.update(dt);
-  viewPanel.update();       // the key points' coordinates follow the carts
   controls3d.update();
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);

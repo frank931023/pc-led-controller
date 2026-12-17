@@ -355,6 +355,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .ann.ghost { color: #b48cff; border-color: #b48cff66; font-weight: 500; }
 .ann.circ { color: #e6e9ef; border-style: dashed; border-color: #ffffff55; font-weight: 500; }
 .ann.pt { color: var(--muted); font-weight: 500; }
+.ann.kp { color: #7ee0ff; border-color: #7ee0ff66; font-weight: 500; }
 
 .sw { display: inline-block; width: 14px; height: 9px; border-radius: 2px; margin-right: 7px; vertical-align: middle; }
 .sw.dut { background: #ff9f1a; }
@@ -363,6 +364,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .sw.ghost { background: #b48cff88; }
 .sw.circ { border: 1px dashed #ffffffaa; }
 .sw.pt { background: #ffffff; width: 7px; height: 7px; border-radius: 50%; }
+.sw.kp { background: #7ee0ff; width: 7px; height: 7px; border-radius: 50%; }
 
 /* ── Overlays panel ── */
 .ovl .lim { font-size: 10px; color: var(--muted); line-height: 1.6; }
@@ -406,8 +408,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
   background: var(--sunk, #1c2129); color: var(--fg); border: 1px solid var(--border); border-radius: 4px; }
 #viewpanel .vp-q em { color: var(--muted); font-style: normal; }
 #viewpanel .vp-sub { margin: 6px 0 2px; color: var(--muted); font-size: 10px; }
-#viewpanel .vp-kp { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 2px 0; line-height: 1.35; }
-#viewpanel .vp-kp b { font-weight: 600; color: var(--accent); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#viewpanel .vp-kp { display: flex; align-items: center; gap: 6px; }
 #viewpanel .vp-kp select { font: inherit; font-size: 11px; padding: 0 2px; }
 
 /* ── "Measured rig" layer, top right of the 3D view (rig.js) ── */
@@ -437,7 +438,9 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 #rigpanel .rp-list b { color: var(--fg); font-weight: 600; }
 #rigpanel .rp-rules summary { color: #f85149; }
 #rigpanel .rp-est summary { color: #ff9f1a; }
-#rigpanel .rp-err { margin-top: 6px; color: #f85149; }
+#rigpanel .rp-err { margin-top: 6px; color: var(--bad); }
+#rigpanel .rp-stale { color: var(--bad); }
+#rigpanel .rp-export { width: 100%; margin-top: 8px; }
 .ann.rig { font-weight: 500; }
 .ann.rig.cart { color: #f2cc60; border-color: #f2cc6066; }
 .ann.rig.end { color: #58a6ff; border-color: #58a6ff55; }
@@ -538,6 +541,8 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .modebar .warns { font-size: 11px; color: var(--warn); margin: 6px 0 4px; }
 .modebar .warns summary { cursor: pointer; }
 .modebar .warns ul { margin: 4px 0 0; padding-left: 16px; color: #d7c9a4; line-height: 1.5; }
+.modebar .warns.bad { color: var(--bad); }
+.modebar .warns.bad ul { color: #f0b4ae; }
 
 /* ══ Live mode: position unknown, Home, the status (main.js, live.js, carts.js) ══
    A cart whose position is not known is dangerous to move: it glows red in the view (carts.js), its

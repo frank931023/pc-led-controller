@@ -8,7 +8,12 @@ package decides how to get there:
 
   survey.py   RoomConfig: the rig as measured (mcc/rig_survey.json, or data/rig_survey.json when
               it exists) and the axis table built from it: which Pi and firmware axis each axis id
-              is, its travel in the room, where Home leaves it, the move order
+              is, its travel in the room, where Home leaves it, the move order; the numbers this
+              control center changed (overrides) and the merged survey as a file to commit (export)
+  keypoints.py  where each cart's key points are in the room for a set of axis values (the same
+              points the 3D room shows: tracked points, speakers 1-8, table tops)
+  review.py   checks a setup against the rig as measured now: what Apply would refuse, and which
+              key points moved since it was saved
   axes.py     the firmware's axes and commands; Axis: one axis, room value <-> firmware value
   state.py    RoomState: per device, the Arduino's boot session, homed axes, last position
               sent (data/room_state.json). Simulation: the switch and pretend positions

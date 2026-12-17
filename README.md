@@ -56,7 +56,9 @@ mcc/                    應用程式本體
     state.py                歸位 / 位置狀態（RoomState）、模擬設定與假裝位置（Simulation）
     jobs.py                 setup 工作（Room）：送出前全部檢查（歸位、順序規則…）、一次一軸、一台車的 Home、停止、模擬的手動回報
     runners.py              一軸怎麼走：實機（RigRunner）或模擬（SimulatedRunner）
-    survey.py               實測機台：讀 rig_survey.json，建出軸對應表，韌體數值 ↔ 房間絕對座標（cm）；追蹤點、喇叭疊法，3D 房間改的數字存到 data/rig_survey.json
+    survey.py               實測機台：讀 rig_survey.json，建出軸對應表，韌體數值 ↔ 房間絕對座標（cm）；追蹤點、喇叭疊法，3D 房間改的數字存到 data/rig_survey.json；這台改過哪些數字（overrides）、匯出、檔案排版
+    keypoints.py            每台車的關鍵點在房間哪裡（x, y, z cm）：跟 3D 房間算的一樣（追蹤點、喇叭 1–8 正面中心、桌面）
+    review.py               檢查一個 setup 在現在量的機台上會不會被拒絕、關鍵點跟存的時候比移動了多少（列 setup 時每次都跑）
   rig_survey.json         實測機台：房間尺寸、每台車量到的位置（cm）、規則。所有現場數字只寫在這裡（data/rig_survey.json 的量測值疊在它上面）
   scripts/                測試腳本（沒有 Pi 也能測整條 ACQUA → 控制中心）
     runner.py               一次跑一個、記錄 log、可停止；跑完把模擬設定還原
@@ -105,9 +107,9 @@ static/room/            3D 房間（從 ACQUA Automation 的 soundproofroom 移�
   carts.js                                                       7 台車的模型放在哪：軸值（房間 cm）→ 場景，拖曳 → 軸值；追蹤點；位置未知的紅光
   main.js / live.js / setups.js / ui.js                          面板、即時模式、setup 存取、對話框（接本專案 API）
   overlays.js                                                    示意圓、標記點、距離（固定 / 調整時自動量測）
-  viewpanel.js                                                   3D 畫面左上角的 Show 面板：Key points（每台車關鍵點的 x, y, z cm）、距離、示意圓
+  viewpanel.js                                                   3D 畫面左上角的 Show 面板：Key points（勾選哪些關鍵點標在 3D 上）、距離、示意圓
   cartsettings.js                                                車的 Settings 視窗：rig_survey.json 裡這台車的每個數字
-  rig.js / roomcoords.js / units.js                              實測機台圖層、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
+  rig.js / roomcoords.js / units.js                              實測機台圖層（含這台改過的數字、Export）、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
   speakers.js                                                    Camera lift 卡片的 Speakers 區塊（跟 Devices 頁同一份喇叭計畫）
 tests/                  pytest（不需要 Pi 或 Beszel）
 deploy/ansible/         一次部署所有 Pi 並註冊到這裡（見下方「用 Ansible 部署多台 Pi」）
@@ -338,7 +340,14 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     **Save and reload** 只送改過的數字寫進控制中心的 `data/rig_survey.json`（改過的拿掉 `estimated`，依據寫
     `set in the 3D room on <日期>`），然後重新載入頁面：軸對應表、拉桿、3D 模型都是從這些數字建的。什麼都不會動，
     但**之後同一個 cm 的 setup 會送不一樣的韌體值**。有 job 在跑時不能存（`409`）。Cancel / Esc 不存
-  - **Setups**：Setup 模式存 / 載入 setup；Live 模式把 setup 套用到實機、或把實機位置存成 setup
+  - **Setups**：Setup 模式存 / 載入 setup；Live 模式把 setup 套用到實機、或把實機位置存成 setup。
+    **每次列出 setup 時控制中心都會用現在量的機台重新檢查每一個**（`mcc/room/review.py`）：
+    套用時不管車在哪都會被拒絕的原因（到不了、還沒量完的軸、setup 自己設的車最後的位置違反順序規則；
+    中途的順序和歸位要看套用時車在哪，Apply 時才檢查），以及**關鍵點跟存的時候比移動超過 0.5 cm 的**
+    （存 setup 時會一起存下每台車關鍵點的 x, y, z；之後在 Settings 改了數字，同一組軸值的關鍵點就會跑到別的地方，
+    例如 HAT 的 above 57 → 73，嘴就高了 16 cm）。有問題的 setup 在選單後面標 `· ⚠ N`，選到時下方紅字
+    `⛔ N problems on the rig as measured now` 列出來（打開的），轉換舊 setup 時的警告另外一塊 `⚠ N values changed…`；
+    Live 模式 Apply 的確認視窗也會列出
   - **Overlays**：這個 setup 的參考圓、標記點、釘選距離
 - **3D 模型**：Camera lift 按 left / right 時，喇叭陣列會沿著地上的滑軌滑過去；
   桌子 folded 是桌面從中間（左牆到右牆方向的那條線）切成兩半，各往房間的一端（Dixie 牆、elevator 牆）垂下，open 才是平的；
@@ -391,7 +400,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 `model` 是 3D 房間要畫哪一種模型（ceiling / hats / table / display / speakers）。
 
-**只有兩端都量過的軸才會真的動**：還有 `estimated` 的軸（目前 `rearCeiling.y`、`frontTable.y`、`rearTable.y`，都是遠端還沒量）在 3D 房間和模擬模式照常可以用，側欄標 `estimated`，
+**只有兩端都量過的軸才會真的動**：還有 `estimated` 的軸（目前 `frontTable.y`、`rearTable.y`，都是一端還沒量）在 3D 房間和模擬模式照常可以用，側欄標 `estimated`，
 但真的 setup 只要包含它就整個拒絕（`503`，一軸都不動），訊息會列出是哪幾軸；Apply 存好的 setup 時會跳過並註明。
 量到之後在 `rig_survey.json` 改數字、拿掉 `estimated` 就能動。
 
@@ -463,7 +472,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 | 區塊 | 說明 |
 |---|---|
-| Key points | 每台車的關鍵點**現在**在房間的哪裡：`(x, y, z) cm`，x 從左牆、y 從 Dixie 牆、z 從地板，跟著拉桿 / 拖曳 / 實機即時更新，用來在房間裡快速定位要放的東西。Camera lift 的關鍵點是**一顆喇叭的正面中心**，旁邊的選單選 Speaker 1–8（1、2 最上排，單數 = 左欄 = x 比較小那欄；兩欄距離 = 滑台左 / 右兩個位置的 x 差、各排高度 = 喇叭計畫的排列、正面 = 背板背面往房間 `speaker_front`），選哪顆會記住，距離和示意圓也用那一顆。Dixie 沒有關鍵點（螢幕中心不拿來定位；setup 的標記點照樣可以掛在它上面） |
+| Key points | 每台車的關鍵點**直接標在 3D 上**（淺藍點 + `名稱 (x, y, z)`，x 從左牆、y 從 Dixie 牆、z 從地板，單位跟著頁面的 cm / m），跟著拉桿 / 拖曳 / 實機即時更新，用來在房間裡快速定位要放的東西。面板裡每台一個勾選框決定要不要標（預設全部標，記在瀏覽器）。Camera lift 的關鍵點是**一顆喇叭的正面中心**，旁邊的選單選 Speaker 1–8（1、2 最上排，單數 = 左欄 = x 比較小那欄；兩欄距離 = 滑台左 / 右兩個位置的 x 差、各排高度 = 喇叭計畫的排列、正面 = 背板背面往房間 `speaker_front`），選哪顆會記住，距離和示意圓也用那一顆。Dixie 沒有關鍵點（螢幕中心不拿來定位；setup 的標記點照樣可以掛在它上面） |
 | Distances | 選一個基準物件（預設 HATS 嘴），勾選要一直顯示距離的物件（黃色虛線）。「While adjusting」：拖曳 / 拉桿 / 實機移動某個物件時，暫時顯示它到勾選物件的距離；沒勾任何物件時只顯示到基準物件的那一條 |
 | Circles | 每個物件都能勾一個快速示意圓、自己填半徑（例如 `1, 1.5`）；setup 帶的圓也可以個別開關 |
 | Setup marks | setup 帶的固定距離、DUT、人工道具，個別開關 |
@@ -475,6 +484,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 附 DUT 位置、嘴到 DUT 的距離、Talker 1 / 2 圓（1 m / 1.5 m）、Talker 2、HRR 反射板、dummy 螢幕等示意。
 在 3D 房間的選單 **Examples · MS Teams V5** 下，可以直接載入、套用到實機，或另存一份再修改。
 推導過程與待確認事項見那個資料夾的 README（軸值標 `[推估]`、`[我的決定]` 的都還沒對過現場）。
+範例跟存好的 setup 一樣，每次列出時都用現在量的機台檢查（見上面 Setups）。
 
 #### 實測機台與房間絕對座標（`rig_survey.json`）
 
@@ -512,8 +522,8 @@ z = 參考點 z + above
 | 車 | 追蹤點 | `distance` | `above` |
 |---|---|---|---|
 | Front ceiling | 麥克風圓環上的黃點 | 20 cm（旋轉半徑，量的） | 0 |
-| Rear ceiling | 同上 | 20 cm（推估：跟 Front 一樣） | 0 |
-| HAT | 嘴（HATS MRP） | 15 cm（使用者給的：嘴沒有到轉盤最外圈） | 57 cm（推估：B&K 4128） |
+| Rear ceiling | 同上 | 20 cm（量的：兩台天車都在 20 cm 內轉） | 0 |
+| HAT | 嘴（HATS MRP） | 15 cm（使用者給的：嘴沒有到轉盤最外圈） | 73 cm（在 3D 房間設的） |
 
 3D 房間的拉桿、距離量測都用追蹤點；setup 存的、ACQUA 送的還是參考點（舊 setup 的 `hats.mrp` 換算時減掉 `above`）。
 在 3D 房間 **Tracked point** 改的數字、車的 **⚙ Settings** 改的數字（量測點、固定座標、選項位置、`rotation_radius`、offsets，含喇叭疊法）寫進 `data/rig_survey.json`。
@@ -523,16 +533,26 @@ z = 參考點 z + above
 所以更新程式後，內建檔新加的、拿掉的、重新估計的、改名的都會出現，你量過的數字一定保留。
 舊版寫的整份副本也照這個規則讀（裡面的估計值和舊欄位不算數），下次在 Settings 存檔時就只剩量測值。
 
+**哪裡改、怎麼進 git**：數字只在 production 控制中心（.81）的 3D 房間改（Tracked point、⚙ Settings），那裡是唯一要改的地方。
+副本裡每個改過的數字另外記 `replaced`：改的時候內建檔是多少（讀的時候不用它）。之後內建檔（git）的那個數字變了、
+而且跟這台改的不一樣，就代表 **git 的新數字被這台的舊數字蓋住**：Measured rig 面板最上面紅字
+`N numbers set here hide a newer one in mcc/rig_survey.json`，下面清單那幾項寫
+`mcc/rig_survey.json says … now: this control center still uses its own number`。
+要把這台的數字收進 git：Measured rig 面板按 **Export rig_survey.json**（`GET /api/room/survey/export`）下載
+內建檔 + 這台改的合起來的完整檔案（固定排版：放得下 110 字就寫在同一行、最上層和每台車之間空一行），
+放到 `mcc/rig_survey.json` 取代、commit、重新部署；之後副本裡的數字跟內建檔一樣，不會再標出來。
+
 3D 房間右上角 **Measured rig** 面板（`GET /api/room/survey`，每次載入頁面重讀檔案）：
 
 | 項目 | 說明 |
 |---|---|
 | Origin & walls | `(0, 0, 0)` 和 x / y / z 箭頭；四面牆的名字和座標 |
-| Home | 每台車 Home 後參考點在哪（黃點 + 座標） |
+| Home | 每台車 Home 後參考點在哪（黃點 + `車名 home (x, y, z)`） |
 | Travel | 每根軸的行程（藍線；有推估的部分是橘色虛線）、Home 端（黃）和另一端（灰，標韌體位置與座標）；帶位置的選項（Camera lift 滑台）畫兩個位置 |
 | Reach | 參考點到得了的範圍（青色方塊；有推估或一端沒量的是橘色虛線）：方塊外面就是這台車碰不到的地方 |
 | Rotation | 旋轉半徑圓 |
-| Rules | 兩張桌子：紅圈 **Fold before Home (TF)**（桌子打開時 Home 會撞到東西）；不能旋轉的地方畫紅色帶子（在車子到得了的範圍裡；剛好在行程盡頭的是一條線）：HAT 的 X 兩端、Y 盡頭（camera 1），Rear ceiling 的 Y 起點（離 Dixie 牆 20 cm = 推估的旋轉半徑）；Rear table：沒有端點開關，撞到 HAT 才停 |
+| Rules | 兩張桌子：紅圈 **Fold before Home (TF)**（桌子打開時 Home 會撞到東西）；不能旋轉的地方畫紅色帶子（在車子到得了的範圍裡；剛好在行程盡頭的是一條線）：HAT 的 X 兩端、Y 盡頭（camera 1），Rear ceiling 的 Y 起點（離 Dixie 牆 20 cm = 旋轉半徑）；Rear table：沒有端點開關，撞到 HAT 才停 |
+| 這台改過的 | `N numbers set on this control center`：副本裡每個數字、現在用的值和內建檔的值；git 的新數字被蓋住時紅字警告（見上面）；**Export rig_survey.json** 下載合起來的完整檔案 |
 | 面板 | 整層開關、**cm / m** 切換（所有頁共用，預設 cm）；**Show** 勾選要看哪幾項（上面幾列）、**Carts** 勾選要看哪幾台車（All / None），兩者都勾才顯示，都記在瀏覽器；**Carts: Home and reach** 列出每台車的參考點、Home 座標、到得了的範圍，以及沿著它會動的方向離每面牆最近多少（例如 Front ceiling 永遠到不了離左牆 32 cm 以內）；規則全文；還沒量的值 |
 
 3D 模型直接用這套座標：每台車的模型放在它的軸值上（`static/room/carts.js`），參考點和量測時一樣，
@@ -747,9 +767,9 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `data/device_settings.json` | 網頁上設的東西：顯示名稱、停車位置、喇叭設定、Beszel 綁定（以 Device ID 對應） | ✗（`.gitignore`） |
 | `data/alerts.json` | 告警規則與 webhook URL（第一次在網頁上儲存時產生） | ✗（`.gitignore`） |
 | `mcc/rig_survey.json` | 實測機台：房間尺寸、每台車量到的位置（cm）、Home 端、規則；軸對應表（哪根軸在哪台 Pi、行程、移動順序、能不能真的動）也從它算出來（見[實測機台](#實測機台與房間絕對座標rig_surveyjson)） | ✓ |
-| `data/rig_survey.json` | （選用）3D 房間 Settings 設的量測值（只有跟內建檔不一樣的），疊在 `mcc/rig_survey.json` 上；存檔就生效、不用重建 | ✗ |
+| `data/rig_survey.json` | （選用）3D 房間 Settings 設的量測值（只有跟內建檔不一樣的，每個附 `replaced` = 改的時候內建檔的值），疊在 `mcc/rig_survey.json` 上；存檔就生效、不用重建；Export 後 commit 進 `mcc/rig_survey.json` | ✗ |
 | `data/room_state.json` | 每台 Arduino 的開機識別、哪幾軸已歸位、每軸最後送出的位置（重啟控制中心後保留） | ✗ |
-| `data/setups/` | 3D 房間存的 setup，一個檔案一個（含 overlays，房間 cm）；`_old/` 是自動轉換前的舊檔 | ✗ |
+| `data/setups/` | 3D 房間存的 setup，一個檔案一個（含 overlays，房間 cm；`key_points` = 存的時候每台車關鍵點的 x, y, z，用來發現之後改數字讓它移動了）；`_old/` 是自動轉換前的舊檔 | ✗ |
 | `data/simulation.json` | 模擬模式開關，以及模擬中每根軸的「假裝位置」（與真實狀態分開） | ✗ |
 | `mcc/setup_library/` | 內建範例 setup（MS Teams V5 × 14，唯讀；要改請另存一份） | ✓ |
 | `beszel_data/` | Beszel 帳號、系統、歷史數據 | ✗（`.gitignore`） |
@@ -815,8 +835,9 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `POST` | `/api/motion/jobs` | **ACQUA 送擺位**：`{label, targets: {pi: {SZMA: 350}}}`，馬上回 `job_id` |
 | `GET` | `/api/motion/jobs/<id>` | ACQUA 輪詢：`running` / `done` / `error` / `aborted` + `positions` |
 | `GET` | `/api/room/axes` | 軸對應表（順序 = 移動順序） |
-| `GET` | `/api/room/survey` | 實測機台（cm）：每根軸的兩端、Home 端與座標、`scale`、推估標記、規則、追蹤點 |
-| `PATCH` | `/api/room/survey/carts/<id>` | 3D 房間改一台車的數字（都任選）：`{"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30, "offsets": {"speaker_height": 13}, "points": {"x": [{"fw": 0, "cm": 30, "from": "left"}, {"fw": 2808, "cm": 30, "from": "right"}]}, "fixed": {"y": {"cm": 17, "from": "elevator"}}, "places": {"cameras": {"left": {"x": {"cm": 193.5, "from": "left"}}}}}`。cm 0 ~ 500（`above` −500 ~ 500）；`points` 要送那根軸全部的點、cm 不能超出房間、`fw` 在那個 channel 的範圍內（例如 `E` 82 ~ 182）；`fixed` / `places` 是離 `from` 牆幾 cm（`from` 要是那根軸的牆）；`fixed` / `places` / offsets 只能改那台車已經有的、不能超出房間。只把跟內建檔不一樣的量測值寫進 `data/rig_survey.json`，回新的 survey；不合規則回 `400`、有 job 在跑回 `409`，什麼都不存 |
+| `GET` | `/api/room/survey` | 實測機台（cm）：每根軸的兩端、Home 端與座標、`scale`、推估標記、規則、追蹤點；`overrides` = 這台改過的數字（`path`、`value`、`bundled`、`stale` = git 的新數字被蓋住） |
+| `GET` | `/api/room/survey/export` | 內建檔 + 這台改的合起來的完整 `rig_survey.json`（`file`、`text`，固定排版），拿去取代 `mcc/rig_survey.json` 再 commit |
+| `PATCH` | `/api/room/survey/carts/<id>` | 3D 房間改一台車的數字（都任選）：`{"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30, "offsets": {"speaker_height": 13}, "points": {"x": [{"fw": 0, "cm": 30, "from": "left"}, {"fw": 2808, "cm": 30, "from": "right"}]}, "fixed": {"y": {"cm": 17, "from": "elevator"}}, "places": {"cameras": {"left": {"x": {"cm": 193.5, "from": "left"}}}}}`。cm 0 ~ 500（`above` −500 ~ 500）；`points` 要送那根軸全部的點、cm 不能超出房間、`fw` 在那個 channel 的範圍內（例如 `E` 82 ~ 182）；`fixed` / `places` 是離 `from` 牆幾 cm（`from` 要是那根軸的牆）；`fixed` / `places` / offsets 只能改那台車已經有的、不能超出房間。只把跟內建檔不一樣的量測值寫進 `data/rig_survey.json`（附 `replaced` = 改的時候內建檔的值），回新的 survey；不合規則回 `400`、有 job 在跑回 `409`，什麼都不存 |
 | `GET` | `/api/room/carts/<id>/home` | 這台車 Home 會依序送哪些指令（只計算） |
 | `POST` | `/api/room/carts/<id>/home` | **Home this cart**：那台 Pi 的 Home 順序加上規則，一個一個送（job，`202`）；模擬模式只模擬 |
 | `GET` | `/api/room/live` | 每根軸目前位置、目前的 setup 工作、相關裝置狀態 |
@@ -831,7 +852,7 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `POST` | `/api/scripts/<id>/run` | 執行一個腳本 `{"speed": 1 ~ 100}` → `202`；已有腳本在跑或有 setup 在動 → `409` |
 | `GET` | `/api/scripts/runs/<id>` | 一次執行的狀態與 log（`running` / `passed` / `failed` / `stopped` / `error`） |
 | `POST` | `/api/scripts/stop` | 停止正在跑的腳本（它的工作也會停） |
-| `GET`/`POST` | `/api/room/setups` | 存好的 setup：列出 / 新增 |
+| `GET`/`POST` | `/api/room/setups` | 存好的 setup：列出（每個附 `problems`：用現在量的機台檢查，套用會被拒絕的原因 + 關鍵點移動超過 0.5 cm 的）/ 新增（存下 `key_points`） |
 | `GET`/`POST`/`DELETE` | `/api/room/setups/<id>` | 讀 / 更新 / 刪除一個 setup |
 
 ### `GET /api/pis`
@@ -1195,7 +1216,13 @@ pip install -r requirements.txt pytest
 python -m pytest
 ```
 
-不需要 Pi 或 Beszel hub（共用的假 Pi 和小型實測機台 `rig_survey.json` 在 `tests/conftest.py`）：
+不需要 Pi 或 Beszel hub（共用的假 Pi 和小型實測機台 `rig_survey.json` 在 `tests/conftest.py`）。
+
+**重新量機台不會讓測試壞掉**：要用整台機台的測試讀的是 `tests/rig_survey_sample.json`（`helpers.SAMPLE_SURVEY`），
+`mcc/rig_survey.json` 某一版凍結的複本，所以預期的數字固定；程式不讀它。真正的 `mcc/rig_survey.json` 由
+`test_bundled_survey.py` 檢查，只查跟數字無關的事。改 `mcc/rig_survey.json` 的數字不用動任何測試；
+改它的**結構**（加車、加軸、加欄位）時，樣本也要照樣改，否則 `test_bundled_survey.py` 會說哪裡不一樣。
+
 
 | 檔案 | 內容 |
 |---|---|
@@ -1203,13 +1230,15 @@ python -m pytest
 | `test_room.py` | 從 `rig_survey.json` 建出的軸對應表（21 軸、哪幾軸還沒量完、每台車的 Pi 和韌體軸）、移動順序、未歸位就拒絕（不會自動歸位）、Arduino 重開後要重新手動歸位、移動中 / 兩軸之間 Arduino 重開、失敗與停止、送出前的檢查、setup 存取、overlays（cm）、Teams 範例的 HATS 嘴與喇叭高度 |
 | `test_choices.py` | 兩個位置的機構：桌子 folded / open（open = 設定桌面高度，收著時一定送 `TO`）、模擬裡的狀態、Home 在最大那端；舊 setup 轉換（公尺 → 房間 cm、到不了的值改成端點並警告、overlays、存檔前留備份） |
 | `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（校正指令算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致、沒有校正按鈕）、確認視窗（在 node 跑真的前端：5 種車的**每一顆按鈕**都照同一個規則——查詢直接送，其他先問、格式一樣、Cancel 什麼都不送；按鈕名稱寫進視窗；自訂指令、喇叭、Home & park 用同一種視窗逐步列出；先送 Home 的軸不警告、沒 Home 的警告併在同一個視窗）、鎖定（每種問題各自鎖住全部按鈕與輸入欄、寫出原因、按鈕照樣顯示；Busy 只等不鎖；Test 在 Offline / No Arduino 仍可按；鎖住時就算點到也不送）、**Pi page ↗**（有 IP 就能開、任何狀態都能開、新分頁開 `http://<host>:<port>/`、不送任何東西；沒 IP 停用） |
-| `test_positions.py` | Check all positions：讀韌體回答（數字含 `0` = Known、`Rotation: T` / `B` = Known、`needs homing` / `Rotation: U` = Needs Home、`ERROR` = No answer）、5 種車各問哪些軸（從指令表，`ERC` 不算）、位置查詢都不會動也不需要 Home、API 只送查詢、Known 記成已歸位與位置（實機 survey：攝影機滑台 0 = right、最遠 = left、Dixie T / B、HAT 旋轉、天車 X、升降）、桌子 `TP` 只記已歸位、第一個失敗後其餘不問、Pi 連不到時依車種列出全部軸、升降標成絕對位置；面板（在 node 跑真的前端：每台有 IP 的都問、不跳確認不送移動指令、馬上打開再一台台填、`3 of 4 axes know their position · 25% not done`、點名稱開那台、關閉）；Devices 頁、3D 房間、`/preview` 都載入同一個面板 |
-| `test_live.py` | 用真的 `rig_survey.json`：升降、天車未歸位被拒絕 / 手動 Home 後才動、Home 在最大那端、各種失敗訊息、停止、確認視窗的指令 = 實際送出的指令、選項設定誰（在 node 跑 live.js）、選項照檔案順序 |
+| `test_positions.py` | Check all positions：讀韌體回答（數字含 `0` = Known、`Rotation: T` / `B` = Known、`needs homing` / `Rotation: U` = Needs Home、`ERROR` = No answer）、5 種車各問哪些軸（從指令表，`ERC` 不算）、位置查詢都不會動也不需要 Home、API 只送查詢、Known 記成已歸位與位置（樣本機台：攝影機滑台 0 = right、最遠 = left、Dixie T / B、HAT 旋轉、天車 X、升降）、桌子 `TP` 只記已歸位、第一個失敗後其餘不問、Pi 連不到時依車種列出全部軸、升降標成絕對位置；面板（在 node 跑真的前端：每台有 IP 的都問、不跳確認不送移動指令、馬上打開再一台台填、`3 of 4 axes know their position · 25% not done`、點名稱開那台、關閉）；Devices 頁、3D 房間、`/preview` 都載入同一個面板 |
+| `test_live.py` | 用樣本機台：升降、天車未歸位被拒絕 / 手動 Home 後才動、Home 在最大那端、各種失敗訊息、停止、確認視窗的指令 = 實際送出的指令、選項設定誰（在 node 跑 live.js）、選項照檔案順序 |
 | `test_survey.py` | 實測機台：每個量測點都落在量到的位置、直線與來回換算、Front ceiling Z 的 82 / 92 比例、Home 在哪一端、推估標記、沒有 X 滑軌的車在中線、Dixie 不動、Camera lift 的 Y 從 elevator 牆量到背板、位置的 `from` 要是那根軸的牆、Camera lift 滑台的兩個位置與 Home、不能旋轉的區域（四面牆 + camera 1）、壞檔案說出哪裡錯（含規則的 `kind`）；在 node 跑 `roomcoords.js`（房間座標 → 場景、Home 位置、到得了的範圍與離牆距離、還沒量的清單、某個位置能不能轉、追蹤點跟伺服器算的一樣、喇叭各列中心跟伺服器算的一樣（含 Settings 打字中的值）、Camera lift 的關鍵點 = 喇叭 1–8 正面中心、順序規則的上下限）和 `units.js`（cm / m、範圍） |
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、沒歸位就拒絕、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
-| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各角度的座標）、3D 房間改數字（只寫 `data/rig_survey.json`、改過的拿掉 `estimated` 但留著 label 且重讀後也一樣、沒改的保留、壞的不存、喇叭高度與空隙、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、`from` 要是那根軸的牆、Dixie x 沒改就不寫）、有 job 在跑回 409、API）、內建檔是底 data 副本只疊量測值（舊的整份副本：新欄位出現、舊欄位消失、估計值用內建的、名稱用內建的、量過的保留，下次存檔只剩量測值；清單一項一項、`null` = 內建的；只寫差異且讀回一樣）、順序規則（設定檢查、真機台的兩條、最終與途中違反、位置未知、不相關的軸）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
+| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各角度的座標）、3D 房間改數字（只寫 `data/rig_survey.json`、改過的拿掉 `estimated` 但留著 label 且重讀後也一樣、沒改的保留、壞的不存、喇叭高度與空隙、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、`from` 要是那根軸的牆、Dixie x 沒改就不寫）、有 job 在跑回 409、API）、內建檔是底 data 副本只疊量測值（舊的整份副本：新欄位出現、舊欄位消失、估計值用內建的、名稱用內建的、量過的保留，下次存檔只剩量測值；清單一項一項、`null` = 內建的；只寫差異且讀回一樣）、這台改過的數字（`replaced` 記改的時候內建檔的值、之後再改保留最早的、git 改了而且跟這台不一樣才標 `stale`、git 改成跟這台一樣就不標）、Export（合起來的完整檔、固定排版、API）、順序規則（設定檢查、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
+| `test_keypoints.py` | 關鍵點（樣本機台）：Home 時每台在哪、Dixie 沒有、旋轉時追蹤點跟著轉、軸動了跟著動、喇叭 1–8 正面中心和滑台左右、跟 3D 房間（node 跑 `roomcoords.js`）算的一樣；setup 檢查：套用會被拒絕的原因（跟其他問題一起列出最後位置違反順序規則，只比 setup 自己設的車）、關鍵點移動（超過 0.5 cm 才算、存的時候沒記的不檢查）、存 setup 時記下 `key_points`、改了 HAT 的 `above` 後列出 setup 會標出嘴移動了 16 cm |
+| `test_bundled_survey.py` | 真正的 `mcc/rig_survey.json`（不看數字）：結構跟樣本一樣、每根軸的直線通過它的每個量測點、Home 和行程都在房間裡、檔案就是固定排版（`format_survey` 讀進寫出一字不差）、內建範例只用存在的軸和選項 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
 | `test_inventory.py` | 裝置清單 = inventory.yml：讀名稱 / 車種 / IP / port（含 group_vars、`register_host`、Jinja 忽略）、改檔不用重啟、寫錯會列出但不藏起那台、壞檔保留上一份；網頁設定分開存、跟著 ID 走、從舊 `pi_config.json` 只接手設定；No IP yet 不會去連；兩台同 IP 會標出；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動；inventory 的車種跟 Pi 實際跑的不同會標出（`cart_problem`） |
 | `test_speakers.py` | 升降就是 `rig_survey.json` 量到的那條線（`ESP` 82 → 26 cm、182 → 125 cm，每列中心 78.5 / 54.5 / 30.5 / 6.5 cm 標推估）、各列由喇叭高度和空隙疊出來（不等的空隙、高度 0 或負的空隙不行、缺欄位說出哪個）、喇叭編號、130 cm 時 8 顆各送什麼、每個計畫的參考點高度與左右指令（3D 房間用）、四捨五入、升降範圍兩端與 ±1、8 顆共同的高度、對調左右欄、沒有量過的升降就沒有計畫、設定驗證（舊的 `row_offsets_cm` 不收、存檔裡的被略過）、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
@@ -1380,7 +1409,7 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 - **順序規則會擋掉大部分內建範例**：job 照軸對應表的順序一次動一軸（Front ceiling → Rear ceiling → HAT → 桌子…），
   每一步之後都檢查順序。從 Home 套用 14 個 Teams 範例時，12 個會被拒絕（`on the way`：例如 Rear ceiling 先移到 205 cm，
   那時 HAT 還在 105 cm）；`teams-v5-10`、`teams-v5-14` 連最後的位置都違反（HAT Y 140 < 後面的車 205）。
-  範例的數字和移動順序都還沒改。
+  範例的數字和移動順序都還沒改。10、14 在 Setups 選單上標 ⚠（最後位置的那兩條）；中途才違反的要看套用時車在哪，選單上看不出來。
 
 ---
 

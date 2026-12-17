@@ -1,4 +1,4 @@
-"""The rig survey (mcc/rig_survey.json): tape measurements -> absolute room coordinates (cm)."""
+"""The rig survey (here the frozen sample, tests/rig_survey_sample.json): tape measurements -> absolute room coordinates (cm)."""
 import copy
 import json
 import os
@@ -9,18 +9,19 @@ from pathlib import Path
 
 import pytest
 
+from helpers import SAMPLE_SURVEY
 from mcc import services
 from mcc.room import RoomConfig
-from mcc.room.survey import SURVEY_FILE, SurveyError, load_survey, parse_survey
+from mcc.room.survey import SurveyError, load_survey, parse_survey
 from mcc.room.axes import CHANNELS
 from mcc.speakers import stack_of
 
-RAW = json.load(open(SURVEY_FILE, encoding='utf-8'))
+RAW = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
 
 
 @pytest.fixture(scope='module')
 def survey():
-    return load_survey()
+    return load_survey(SAMPLE_SURVEY)
 
 
 def test_the_room_is_the_measured_inside_size(survey):
@@ -174,7 +175,7 @@ def test_a_broken_survey_says_where(change, message):
 
 
 def test_the_api_serves_the_survey_in_cm(rig, monkeypatch):
-    monkeypatch.setattr(services.room, 'config', RoomConfig([SURVEY_FILE]))     # the real one, not the fixture's
+    monkeypatch.setattr(services.room, 'config', RoomConfig([SAMPLE_SURVEY]))     # the sample rig, not the small fixture
     body = rig.client.get("/api/room/survey").get_json()
     assert body['status'] == 'success'
     s = body['survey']

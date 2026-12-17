@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from helpers import apply, finished, simulate
+from helpers import SAMPLE_SURVEY, apply, finished, simulate
 from mcc import services
 from mcc.room import Room, RoomConfig, RoomState, Simulation, load_survey
 from mcc.setups import SetupStore, is_old, migrate
@@ -102,7 +102,7 @@ OLD = {'id': 'old-1', 'name': 'Old near field', 'description': 'From the old roo
 
 @pytest.fixture(scope='module')
 def real():
-    survey = load_survey()
+    survey = load_survey(SAMPLE_SURVEY)
     return survey, survey.axes()
 
 
