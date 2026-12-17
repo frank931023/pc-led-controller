@@ -15,6 +15,7 @@ from mcc.room import Axis, RoomConfig, RoomState, SurveyError, firmware_failure,
 from mcc.room.jobs import check_targets
 from conftest import SURVEY
 from mcc.setups import SetupStore, clean_overlays
+from mcc.speakers import stack_of
 
 
 # ----- axis table (built from the survey) -----
@@ -351,7 +352,7 @@ def test_bundled_teams_examples_are_valid(bundled):
     examples = [s for s in store.list() if s.get('group') == 'MS Teams V5']
     assert len(examples) == 14
     survey = load_survey()
-    centre = survey.carts['cameraLift'].offsets['array_centre_above'][0]
+    centre = stack_of(survey.carts['cameraLift']).top / 2
     mouth = survey.carts['hat'].tracked_point.above[0]
     objects = set(survey.carts)
     for s in examples:

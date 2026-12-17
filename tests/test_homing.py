@@ -127,8 +127,6 @@ vm.runInContext(`
     RESULT['speaker'] = await step(true, () => moveSpeaker('camera-lift', 3));
     RESULT['speaker, cancelled'] = await step(false, () => moveSpeaker('camera-lift', 3));
     RESULT['home & park, cancelled'] = await step(false, () => parkDevice('camera-lift'));
-    RESULT['home all, cancelled'] = await step(false, () => homeAll());
-    RESULT['home all'] = await step(true, () => homeAll());
     // SXMA,200 parks an unhomed axis, but its Home (SXH) is sent just before: no warning
     unhomed = [{ axis: 'X rail', command: 'SXMA,200', home_command: 'SXH' }];
     RESULT['home & park, unhomed'] = await step(false, () => parkDevice('ceiling'));
@@ -209,7 +207,7 @@ def test_a_typed_command_that_is_not_a_query_asks_like_a_button(confirmations):
     assert step['sent'] == [] and '1. Custom command (SXC)' in step['asked'][0]['text']
 
 
-@pytest.mark.parametrize('name', ['speaker, cancelled', 'home & park, cancelled', 'home all, cancelled'])
+@pytest.mark.parametrize('name', ['speaker, cancelled', 'home & park, cancelled'])
 def test_multi_step_actions_ask_once_and_cancel_sends_nothing(confirmations, name):
     step = confirmations[name]
     assert len(step['asked']) == 1 and step['sent'] == [] and step['asked'][0]['okLabel'] == 'Move'
@@ -224,14 +222,6 @@ def test_multi_step_actions_list_every_step_in_the_same_form(confirmations):
     park = confirmations['home & park, cancelled']['asked'][0]
     assert park['title'] == 'Home & park camera-lift cart?'
     assert '1. Camera Slider · Home (SXH)\n2. Elevator · Move to 120 cm (ESP,120)' in park['text']
-
-
-def test_home_all_lists_every_device_then_homes_and_parks_them(confirmations):
-    step = confirmations['home all']
-    text = step['asked'][0]['text']
-    assert all(f'{cart} cart:' in text for cart in ('camera-lift', 'ceiling', 'dixie', 'hat', 'table'))
-    assert 'same time' in text and len(step['asked']) == 1
-    assert 'SXMA,200' in step['sent'] and 'ESP,120' in step['sent']
 
 
 def test_a_home_sent_first_in_the_same_action_counts(confirmations):
@@ -295,12 +285,7 @@ vm.runInContext(`
     state.serverUp = true; state.devices = { p: ready() }; state.devices.p.status = 'offline';
     state.catalogs = { p: CATALOGS.hat }; state.selected = 'p';
     await runOnSelected('SXH', 10);
-    RESULT.raced = { sent, asked }; sent = []; asked = [];
-    // Home all: a device that is not ready is left out, by the same rule, and said so
-    state.devices = { a: ready(), b: { ...ready(), name: 'Dixie cart', cart: 'dixie', status: 'no-arduino' } };
-    state.catalogs = { a: CATALOGS.hat, b: CATALOGS.dixie };
-    await homeAll();
-    RESULT.homeAll = { sent, asked };
+    RESULT.raced = { sent, asked };
   })();
 `, ctx);
 ctx.RUN.then(() => console.log(JSON.stringify(vm.runInContext('RESULT', ctx))),
@@ -355,13 +340,6 @@ def test_test_stays_usable_to_check_again(locks, case, usable):
 
 def test_a_locked_device_sends_nothing_even_if_clicked(locks):
     assert locks['raced'] == {'sent': [], 'asked': []}
-
-
-def test_home_all_leaves_out_a_device_that_is_not_ready_and_says_why(locks):
-    step = locks['homeAll']
-    assert len(step['asked']) == 1
-    assert 'Left out (not ready):\n• Dixie cart: The Pi answers, but its Arduino does not' in step['asked'][0]
-    assert step['sent'] and all(s.startswith('a ') for s in step['sent'])
 
 
 NODE_PI_PAGE = r'''

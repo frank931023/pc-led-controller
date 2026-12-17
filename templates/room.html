@@ -81,6 +81,8 @@
   }
 </script>
 <script src="{{ url_for('static', filename='motion.js') }}?v={{ v }}" data-theme="dark" data-place="top"></script>
+<!-- Check all positions (the button in the side panel): its panel, shared with the Devices page, left of the side panel, below the job dock -->
+<script src="{{ url_for('static', filename='positions.js') }}?v={{ v }}" data-theme="dark" data-right="334px" data-top="52px" data-devices="/"></script>
 <script type="module" src="{{ url_for('static', filename='room/main.js') }}?v={{ v }}"></script>
 </body>
 </html>

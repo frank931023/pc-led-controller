@@ -8,7 +8,7 @@ Why a background thread instead of probing inside each request:
 Why the monitor also owns the command lock:
   Our own probe would only be answered "busy" while our command runs, so busy devices
   are skipped. The lock also refuses a second command from this PC immediately (another
-  tab, "Home all" overlapping a click). Commands sent to the Pi by anyone else (its local
+  tab, "Home & park" overlapping a click). Commands sent to the Pi by anyone else (its local
   page, a script) are refused by the Pi itself with 409 and show up here as status "busy".
 """
 

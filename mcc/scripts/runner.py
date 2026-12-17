@@ -188,7 +188,7 @@ class ScriptRunner:
             room.set_simulation(on=True, mode=script.mode, speed=run['speed'])
             ctx.log(f'Simulation on ({script.mode}, {run["speed"]:g}× speed): no Pi is moved')
             room.home_all_simulated()
-            ctx.log('Every axis homed (simulated), as Home all devices does on the rig before ACQUA runs')
+            ctx.log('Every axis homed (simulated), as someone homes them by hand on the rig before ACQUA runs')
             script.run(ctx)
             state = 'failed' if run['checks']['failed'] else 'passed'
         except ScriptStopped:

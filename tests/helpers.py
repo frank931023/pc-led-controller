@@ -75,7 +75,7 @@ def motion_finished(rig, job_id, timeout=5):
 
 def simulate(rig, homed=True, **settings):
     """Switch simulation on with the given mode / speed (POST /api/room/simulation). homed: every
-    axis homed (simulated), as someone pressing Home all would; nothing moves before that."""
+    axis homed (simulated), as someone homing each by hand would; nothing moves before that."""
     resp = rig.client.post('/api/room/simulation', json={'on': True, **settings})
     assert resp.status_code == 200, resp.get_json()
     if homed:

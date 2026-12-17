@@ -13,6 +13,7 @@ Package layout:
   beszel.py      Pi health from the Beszel hub + two-way sync of the device list
   alerts.py      health alert rules, active alerts, webhook notifications
   dispatch.py    running one firmware command (shared by the command API and setup jobs)
+  positions.py   "Check all positions": asks every axis of a device where it is (homed or not)
   room/          axis table, homed state / positions, setup jobs (one axis at a time),
                  simulation (no Pis needed)
   scripts/       test scripts that play ACQUA against this control center (Scripts page)

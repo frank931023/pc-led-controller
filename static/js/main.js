@@ -110,7 +110,6 @@ document.addEventListener('click', (e) => {
     case 'rename': startRename(); break;
     case 'test': testSelected(); break;
     case 'pi-page': openPiPage(); break;
-    case 'home-all': homeAll(); break;
     case 'test-all': testAll(); break;
     case 'open-monitoring': openMonitoring(); break;
     case 'close-monitoring': closeMonitoring(); break;
@@ -197,8 +196,18 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) refr
 let savedView = 'devices';
 try { savedView = localStorage.getItem(VIEW_KEY) || 'devices'; } catch { /* fine */ }
 // Deep links: #health = Monitoring page, #scripts = Test scripts, #device=<id> = that device's panel.
-const linkedDevice = location.hash.startsWith('#device=') ? decodeURIComponent(location.hash.slice(8)) : null;
+const deviceInHash = () => (location.hash.startsWith('#device=') ? decodeURIComponent(location.hash.slice(8)) : null);
+const linkedDevice = deviceInHash();
 if (linkedDevice) state.selected = linkedDevice;
+// a #device=<id> link on this page (a device's name in the positions panel) opens that device
+window.addEventListener('hashchange', () => {
+  const id = deviceInHash();
+  if (!id || !state.devices[id]) return;
+  state.selected = id;
+  setView('devices');
+  renderList();
+  renderDetail();
+});
 const HASH_VIEWS = { '#health': 'monitoring', '#scripts': 'scripts' };
 setView(HASH_VIEWS[location.hash] || (linkedDevice ? 'devices' : savedView));
 loadCartCatalogs();

@@ -107,6 +107,20 @@ class RoomState:
             e = self._entry(device_id)
             return sorted(e['homed']) if e['session'] else []
 
+    def read(self, device_id, ch, fw=None, last=None):
+        """What a position query answered (Check all positions): the firmware answers a position
+        only once the channel is homed, so it is; fw: where it is (firmware units), last: the
+        command whose place it is at (a choice's option). None leaves that as it was."""
+        with self._lock:
+            e = self._entry(device_id)
+            if CHANNELS[ch].home:
+                e['homed'].add(ch)
+            if fw is not None:
+                e['pos'][ch] = int(round(fw))
+            if last is not None:
+                e['last'][ch] = last
+            self._save()
+
     def observe(self, device_id, command, body, failed, home_fw=0):
         """Update from a command that came back from the Pi (whoever sent it). home_fw: the
         firmware position Home leaves this channel at (some rails home at their far end)."""

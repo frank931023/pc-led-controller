@@ -4,7 +4,8 @@ The 3D room and setups.
   GET  /room                       the 3D room page
   GET  /api/room/axes              the axis table (order = move order)
   GET  /api/room/survey            the rig as measured (rig_survey.json), in room cm: the axis table's source
-  PATCH /api/room/survey/carts/<id>  change a cart's tracked point / rotation radius (writes data/rig_survey.json)
+  PATCH /api/room/survey/carts/<id>  change a cart's numbers: measured points, fixed position, choice places,
+                                   rotation radius, offsets, tracked point (writes data/rig_survey.json)
   GET  /api/room/live              every axis's position, the current job, the devices
   POST /api/room/apply             move to a setup: {"name", "axes": {id: target}} or {"setup_id"}
   POST /api/room/move              move one axis: {"axis", "target"}
@@ -25,6 +26,7 @@ from flask import Blueprint, render_template, request
 
 from .. import services
 from ..room import RoomError, SurveyError
+from ..room.jobs import ACTIVE
 from ..setups import SetupError
 from ..web import BAD_JSON, fail, json_object, ok
 
@@ -63,12 +65,18 @@ def room_survey():
 @bp.patch('/api/room/survey/carts/<cart_id>')
 def room_survey_cart(cart_id):
     """
-    {"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30} (any of them): the side
-    panel's Edit. Written to data/rig_survey.json (see RoomConfig.edit_cart); answers the new survey.
+    Any of {"points": {"x": [{"fw": 0, "cm": 32, "from": "left"}, ...]}, "fixed": {"y": 45},
+    "places": {"cameras": {"left": {"x": 193.5}}}, "rotation_radius": 30, "offsets": {"speaker_height": 13},
+    "tracked_point": {"distance": 15, "above": 57}}: the cart's Settings and the Tracked point block.
+    Written to data/rig_survey.json (see RoomConfig.edit_cart); answers the new survey. Refused (409)
+    while a job runs: the axis table it moves with would change under it.
     """
     data = json_object()
     if data is None:
         return fail(*BAD_JSON)
+    job = services.room.current()
+    if job and job['state'] in ACTIVE:
+        return fail('A job is running: save the numbers when it is over', 409)
     try:
         survey = services.room.config.edit_cart(cart_id, data)
     except SurveyError as e:

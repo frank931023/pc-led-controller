@@ -473,7 +473,7 @@ async function unhomedAxes(id, cmds) {
 
 /**
  * The one confirmation for everything that moves the real rig — a button, a typed command, a
- * speaker, Home & park, Home all — so a slip of the mouse moves nothing. It lists every step of
+ * speaker, Home & park — so a slip of the mouse moves nothing. It lists every step of
  * every device in the words of its buttons, warns about axes that are not homed, and resolves true
  * to go ahead. Steps that only ask something are sent without asking.
  * plan: [{ id, cmds }]; intro: an optional first line saying what the action does.

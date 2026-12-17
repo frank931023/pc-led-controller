@@ -1,6 +1,8 @@
 /**
  * The "Show" panel in the top-left corner of the 3D view: tick what to see.
  *
+ *   Key points   where each cart's key point is now, (x, y, z) from the room's origin, so things can
+ *                be placed by it; the camera lift's is one of its speakers, picked here
  *   Distances    a reference object, and the objects whose distance to it is always shown;
  *                "while adjusting" adds a short-lived line from a moving object
  *   Circles      a quick white dashed circle around any object (own radii), and the circles that
@@ -12,7 +14,7 @@
  */
 import { itemKey, QUICK_RADIUS } from './overlays.js';
 import { esc } from './ui.js';
-import { getUnits, onUnits, toCm, fromCm, length } from './units.js';
+import { getUnits, onUnits, toCm, fromCm, length, triple } from './units.js';
 
 const check = (attrs, checked, text, swatch = '') => `<label class="vp-ck">
   <input type="checkbox" ${attrs}${checked ? ' checked' : ''}>${swatch ? `<i class="sw ${swatch}"></i>` : ''}<span>${text}</span></label>`;
@@ -33,7 +35,17 @@ export function createViewPanel(host, overlays) {
     const targets = refs.filter((r) => r.ref !== v.from && (r.object || r.style === 'dut'))
       .map((r) => check(`data-to="${esc(r.ref)}"`, v.to.includes(r.ref), esc(r.label))).join('');
 
-    const quickRows = Object.entries(OBJECTS).map(([key, o]) => {
+    const keyRows = overlays.measured.map((key) => {
+      const o = OBJECTS[key];
+      const name = o.points.length > 1
+        ? `${esc(o.cart)} · <select data-pick="${key}" title="The point to place things by">${
+          o.points.map((p, i) => `<option value="${i}"${i === o.pick ? ' selected' : ''}>${esc(p)}</option>`).join('')}</select>`
+        : esc(o.label);
+      return `<div class="vp-kp"><span>${name}</span><b data-xyz="${key}">${esc(triple(o.at()))}</b></div>`;
+    }).join('');
+
+    const quickRows = overlays.measured.map((key) => {
+      const o = OBJECTS[key];
       const q = v.quick[key] || { on: false, radii: [QUICK_RADIUS] };
       return `<div class="vp-q">${check(`data-q="${key}"`, q.on, esc(o.label))}
         <input class="vp-r" data-qr="${key}" value="${esc(q.radii.map(fromCm).join(', '))}"
@@ -54,6 +66,11 @@ export function createViewPanel(host, overlays) {
       <button class="vp-head" data-act="toggle" title="Choose what the 3D view shows">
         <b>Show</b><span>${v.open ? '▾' : '▸'}</span></button>
       ${v.open ? `<div class="vp-body">
+        <section>
+          <h4>Key points</h4>
+          <div class="vp-sub">x from the left wall · y from the Dixie wall · z from the floor</div>
+          ${keyRows}
+        </section>
         <section>
           <h4><i class="sw measure"></i>Distances</h4>
           <div class="vp-from">From <select data-v="from">${fromOptions}</select></div>
@@ -82,7 +99,9 @@ export function createViewPanel(host, overlays) {
   host.addEventListener('change', (e) => {
     const el = e.target;
     const v = overlays.getView();
-    if (el.dataset.v === 'from') {
+    if (el.dataset.pick) {
+      overlays.pick(el.dataset.pick, Number(el.value));
+    } else if (el.dataset.v === 'from') {
       overlays.setView({ from: el.value, to: v.to.filter((r) => r !== el.value) });
     } else if (el.dataset.v) {
       overlays.setView({ [el.dataset.v]: el.checked });
@@ -104,8 +123,16 @@ export function createViewPanel(host, overlays) {
   // keep the 3D orbit / zoom from reacting while using the panel
   for (const type of ['pointerdown', 'wheel']) host.addEventListener(type, (e) => e.stopPropagation());
 
+  /** Every frame: the key points follow the carts (only a changed number is written). */
+  function update() {
+    for (const el of host.querySelectorAll('[data-xyz]')) {
+      const text = triple(OBJECTS[el.dataset.xyz].at());
+      if (el.textContent !== text) el.textContent = text;
+    }
+  }
+
   overlays.onChange(render);
   onUnits(render);
   render();
-  return { render };
+  return { render, update };
 }

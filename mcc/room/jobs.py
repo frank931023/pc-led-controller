@@ -102,7 +102,7 @@ def check_homed(by_id, wanted, homed):
     """
     Nothing is homed automatically, on the rig or in simulation: an axis with a home switch moves
     only after someone homed it since its Arduino last restarted (Home this cart in the 3D room,
-    Home on the Devices page, Home & park, Home all devices). Before that its zero is wherever it
+    Home on the Devices page, Home & park). Before that its zero is wherever it
     stood at power-on, so an absolute move could end up anywhere. 409: home them, then send the
     setup again. homed(axis) -> bool.
     """
@@ -297,6 +297,23 @@ class Room:
         self.state.observe(device_id, command, body, failed=firmware_failure(command, body) is not None,
                            home_fw=self._home_fw(device_id, command))
 
+    def read_position(self, device_id, ch, value):
+        """A position query answered (Check all positions, mcc/positions.py): the channel is homed
+        and where the answer says. value: a number in the firmware's units, or the command of the
+        fixed position it is on (Dixie: RT / RB). A choice on that channel is at the option the
+        answer means. A query whose number is not the position (TP) only says it is homed."""
+        channel = CHANNELS[ch]
+        if isinstance(value, (int, float)) and not channel.query_reads:
+            self.state.read(device_id, ch)
+            return
+        last = None
+        for ax in self.config.axes():
+            if ax.device == device_id and ax.ch == ch and ax.is_choice:
+                option = ax.option_at(value)
+                if option:
+                    last = ax.options[option] or channel.move
+        self.state.read(device_id, ch, fw=value if isinstance(value, (int, float)) else None, last=last)
+
     def simulate_command(self, device_id, command):
         """Simulation: what this command does to the pretend positions, as observe() does on the
         rig: Home homes its channel and leaves its axes where Home does, a choice follows its
@@ -319,8 +336,8 @@ class Room:
                 self.sim.forget(ax.id)
 
     def home_all_simulated(self):
-        """Simulation only: every firmware axis homed at once, as Home all devices does on the rig
-        (the test scripts start from there, as ACQUA does once someone pressed Home all)."""
+        """Simulation only: every firmware axis homed at once, as someone homes each one by hand on
+        the rig (the test scripts start from there, as ACQUA does once the rig is homed)."""
         done = set()
         for ax in self.config.axes():
             if ax.needs_home and (ax.device, ax.ch) not in done:

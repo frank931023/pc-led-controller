@@ -13,10 +13,14 @@
  * Where a cart is: its reference point (the point the survey measured) from its fixed position, its
  * axes (the room axis of each axis says which coordinate it sets) and its choices whose options put
  * it somewhere (`at`: the camera slider) or turn its turntable (`turn`: the Dixie camera on top or
- * at the bottom). Such a choice glides the cart there, as the rig does, instead of jumping. Each model also has the point the overlays measure from
- * (`point`: the HATS mouth, the table top, ...), using the cart's offsets from the survey. A cart
- * that turns has a tracked point instead (survey cart.tracked_point: the mic ring's yellow dot, the
- * HATS mouth), which turns with it (trackedOffset in roomcoords.js); the side panel edits it live.
+ * at the bottom). Such a choice glides the cart there, as the rig does, instead of jumping.
+ *
+ * Each model has an anchor (`point` / `at`: the HATS mouth, the table top, the display centre, ...,
+ * from the cart's offsets in the survey): setup marks hang from it. Its key points are what the
+ * overlays measure from and the Key points list shows: the anchor, except where `points` says
+ * otherwise (the camera lift: each speaker; the Dixie: none). A cart that turns has a tracked
+ * point (survey cart.tracked_point: the mic ring's yellow dot, the HATS mouth), which turns with
+ * it (trackedOffset in roomcoords.js); the side panel edits it live.
  *
  * Live mode marks a cart whose position is not known (not homed) with a pulsing red glow and a
  * "Position unknown" tag over it (setAlert).
@@ -25,13 +29,15 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { CONFIG as C } from './config.js';
 import {
-  buildSpeakerRail, buildSpeakerArray, setArrayLift,
+  buildSpeakerRail, buildSpeakerArray, setArrayLift, setArrayRows,
   buildHats, setHatsAngle, setHatsHeight, setHatsCross, setHatsRail,
   buildTable, setTableHeight, setTableFolded,
   buildMicRig, setMicRod, setMicHeight, setMicCross, setMicBridge, setMicRing, setMicAngle,
   buildScreen, setScreenLift, setScreenTurn,
 } from './builders.js';
-import { roomToScene, sceneToRoom, choicePlaces, trackedOffset } from './roomcoords.js';
+import {
+  roomToScene, sceneToRoom, choicePlaces, trackedOffset, speakerStack, speakerColumns, speakerFront,
+} from './roomcoords.js';
 
 const DRAG_STEP = 0.1;        // cm: a dragged value is rounded to the slider's step
 const GLIDE = 3;              // 1/s: how fast a choice's move is drawn (about 1.5 s end to end)
@@ -73,10 +79,10 @@ function alertMaterial(m) {
 }
 
 /**
- * model -> { point: name of the point overlays measure from (a tracked point names its own),
+ * model -> { point: name of its anchor (a tracked point names its own), at(cart) -> the anchor in
+ *            room cm, points(cart) -> its key points [{name, at()}] when they are not the anchor,
  *            build(cart, scene helpers) -> group, dress(cart) what the survey's editable values
- *            draw (again after an edit), place(cart) every time a value changes,
- *            at(cart) -> that point in room cm }
+ *            draw (again after an edit), place(cart) every time a value changes }
  * `cart` here is the context made in createCarts: survey cart, group, values, pos(), point(), off(), s().
  */
 const MODELS = {
@@ -152,10 +158,12 @@ const MODELS = {
     },
     // the display faces the room (+y) from its back plate
     at: (k) => { const p = k.pos(); return { x: p.x, y: p.y + k.off('display_face'), z: k.off('display_centre') }; },
+    // nothing is placed by the display centre: no key point (setup marks still hang from it)
+    points: () => [],
   },
 
   speakers: {
-    point: 'array centre',
+    point: 'speaker front',
     build(k) {
       // the floor rail stays in the middle of where the slider puts the array
       const xs = choicePlaces(k.cart).find(([ax]) => ax === 'x')?.[1] || [k.pos().x];
@@ -167,17 +175,27 @@ const MODELS = {
       g.add(array);
       return g;
     },
+    // the rows as the survey stacks them (speaker height, gaps: the cart Settings, Speakers section),
+    // as deep as from the back plate (the reference point) to the speaker front
+    dress(k) {
+      const st = speakerStack(k.cart);
+      setArrayRows(k.group.getObjectByName('speakerArray'), st.height / 100, st.rows.map((r) => (r - st.top / 2) / 100),
+        k.off('speaker_front') / 100, speakerColumns(k.cart) / 100);
+    },
     place(k) {
       const p = k.pos();
       const s = k.s(p);
       const rail = k.s({ x: k.railX }).x;
-      k.group.position.set(rail, 0, s.z);
       const array = k.group.getObjectByName('speakerArray');
+      k.group.position.set(rail, 0, s.z + (array.userData.back || 0));   // the back plate at the reference point
       array.position.x = s.x - rail;
-      setArrayLift(array, (p.z + k.off('array_centre_above')) / 100);
+      setArrayLift(array, (p.z + speakerStack(k.cart).top / 2) / 100);
     },
-    // the array faces the room (-y) from the cart's reference point
-    at: (k) => { const p = k.pos(); return { x: p.x, y: p.y - k.off('array_front'), z: p.z + k.off('array_centre_above') }; },
+    // the speaker front, in the array's middle: the array faces the room (-y) from its back plate
+    at: (k) => { const p = k.pos(); return { x: p.x, y: p.y - k.off('speaker_front'), z: p.z + speakerStack(k.cart).top / 2 }; },
+    // each speaker's front centre: the one to place things by is picked in the Key points list
+    points: (k) => Array.from({ length: speakerStack(k.cart).rows.length * 2 }, (_, i) => ({
+      name: `Speaker ${i + 1}`, at: () => speakerFront(k.cart, k.pos(), i + 1, k.off('speaker_front')) })),
   },
 };
 
@@ -275,25 +293,29 @@ export function createCarts({ scene, survey, axes, onDrag, onPlace }) {
     const k = carts[cartId];
     if (!k?.group || !!k.alert === on) return;
     k.alert = on;
-    k.alertMats ||= [];
+    k.alertMats = [];
     k.group.traverse((o) => {
       if (!o.isMesh) return;
       if (on && !o.userData.alertMat) {
         o.userData.baseMat = o.material;
         o.userData.alertMat = Array.isArray(o.material) ? o.material.map(alertMaterial) : alertMaterial(o.material);
-        k.alertMats.push(...[o.userData.alertMat].flat());
       }
+      if (on) k.alertMats.push(...[o.userData.alertMat].flat());
       if (o.userData.alertMat) o.material = on ? o.userData.alertMat : o.userData.baseMat;
     });
     k.tag.visible = on;
     if (on) placeTag(k);
   }
 
-  /** Draw a cart again after its survey values were edited (the tracked point, the rotation radius). */
+  /** Draw a cart again after its survey values were edited (the tracked point, the rotation radius,
+   *  the speaker rows). Dressing may build new meshes: a red glow is put on them again. */
   function refresh(cartId) {
     const k = carts[cartId];
     if (!k?.model) return;
+    const alert = !!k.alert;
+    if (alert) setAlert(cartId, false);
     k.model.dress?.(k);
+    if (alert) setAlert(cartId, true);
     place(k);
   }
 
@@ -358,12 +380,32 @@ export function createCarts({ scene, survey, axes, onDrag, onPlace }) {
     });
   }
 
-  /** cart id -> {label, at() -> room cm}: what overlays measure from, following the drawn values. */
-  const objects = Object.fromEntries(Object.values(carts).filter((k) => k.model).map((k) => [k.id, {
-    label: `${k.cart.label} · ${k.cart.tracked_point?.label ?? k.model.point}`,
-    model: k.cart.model,
-    at: () => k.model.at(k),
-  }]));
+  /**
+   * cart id -> what the overlays use, following the drawn values (room cm):
+   *   cart        the cart's name
+ *   points      its key points' names: what distances and circles measure from and the Key points
+   *               list shows (none: the cart is not offered there)
+   *   pick, choose(i)  which key point is used now (the camera lift: which speaker)
+   *   label, at() that key point (a cart without one: its anchor)
+   *   anchorLabel, anchor()  where setup marks hang, whatever is picked, so saved marks stay put
+   */
+  const objects = Object.fromEntries(Object.values(carts).filter((k) => k.model).map((k) => {
+    const anchorName = k.cart.tracked_point?.label ?? k.model.point;
+    const anchor = () => k.model.at(k);
+    const points = k.model.points ? k.model.points(k) : [{ name: anchorName, at: anchor }];
+    let pick = 0;
+    return [k.id, {
+      cart: k.cart.label,
+      model: k.cart.model,
+      points: points.map((p) => p.name),
+      get pick() { return pick; },
+      choose(i) { if (points[i]) pick = i; },
+      get label() { return points.length ? `${k.cart.label} · ${points[pick].name}` : k.cart.label; },
+      at: () => (points.length ? points[pick].at() : anchor()),
+      anchorLabel: `${k.cart.label} · ${anchorName}`,
+      anchor,
+    }];
+  }));
 
   /** cart id -> where its reference point is drawn now, room cm */
   const position = (cartId) => carts[cartId]?.pos();

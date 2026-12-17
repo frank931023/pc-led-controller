@@ -168,7 +168,7 @@ def _clean(info):
         'beszel_system_id': str(info.get('beszel_system_id') or '').strip(),
         # Name both sides agreed on at the last sync; tells which side renamed since.
         'beszel_name': str(info.get('beszel_name') or '').strip(),
-        # Parking position, by absolute-move command: {"SXMA": 200, "RM": 90}. "Home all"
+        # Parking position, by absolute-move command: {"SXMA": 200, "RM": 90}. "Home & park"
         # homes every axis, then moves each listed axis here. Axes left out stay home.
         'park': clean_park(info.get('park')),
         # Camera lift cart only: the speaker buttons' settings (mcc/speakers.py). {} = defaults.

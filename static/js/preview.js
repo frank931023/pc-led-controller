@@ -25,6 +25,11 @@ const PREVIEW_CHANNELS = {
   SX: ['X rail', 'SXH'], SY: ['Y rail', 'SYH'], SZ: ['Z rail', 'SZH'], R: ['Rotation', 'RH'], T: ['Table height', 'TH'],
 };
 const PREVIEW_FIXED = { SXML: 'SX', SXMR: 'SX', RT: 'R', RB: 'R' };
+// The position queries (mcc/room/axes.py CHANNELS[...].query): channel, unit, whether the number is
+// the position (TP's is not). Homed: a number (Dixie's rotation: "Rotation: B"); else what the
+// firmware says. The elevator needs no Home; the camera slider answers 0 or its far end always.
+const PREVIEW_QUERIES = { SXP: ['SX', 'mm', true], SYP: ['SY', 'mm', true], SZP: ['SZ', 'mm', true], RP: ['R', '°', true],
+                          EGP: ['E', 'cm', true], TP: ['T', 'mm', false] };
 
 const preview = { catalogs: null, devices: null, homed: {}, logs: {} };
 
@@ -72,6 +77,25 @@ async function previewSetup() {
     preview.homed[id] = new Set();
     preview.logs[id] = [];
   }
+}
+
+/** What mcc/positions.py answers, from the pretend homed axes (nothing is sent). */
+function previewPositions(id) {
+  const cart = preview.devices[id].cart;
+  const axes = [];
+  for (const g of preview.catalogs[id].groups) {
+    for (const a of g.actions || []) {
+      if (!a.query || !(a.cmd in PREVIEW_QUERIES)) continue;
+      const [ch, unit, reads] = PREVIEW_QUERIES[a.cmd];
+      const homed = ch === 'E' || (cart === 'camera-lift' && ch === 'SX') || preview.homed[id].has(ch);
+      const dixie = cart === 'dixie' && ch === 'R';
+      const answer = homed ? (dixie ? 'Rotation: B' : (ch === 'E' ? '120' : '0'))
+        : (dixie ? 'Rotation: U' : `${ch[0] === 'S' ? `Slider_${ch[1]}` : PREVIEW_CHANNELS[ch][0].split(' ')[0]} needs homing`);
+      axes.push({ axis: g.title, command: a.cmd, channel: ch, unit, absolute: ch === 'E', reads,
+                  state: homed ? 'known' : 'needs_home', answer, value: homed ? (dixie ? 'RB' : Number(answer)) : null });
+    }
+  }
+  return { pi_id: id, cart, axes };
 }
 
 /** Python's round(): halves go to the even neighbour (mcc/speakers.py rounds with it). */
@@ -145,6 +169,10 @@ api = async function previewApi(method, path, body) {
     preview.logs[id].unshift({ id: preview.logs[id].length + 1, command: '?', at: Date.now() / 1000,
       lines: ['Preview: ? was not sent to any Pi', 'OK'], result: 'OK', error: null, seconds: 0, running: false });
     return reply({ pi_id: id, pi_status: 'online', message: 'Connection successful (preview)' });
+  }
+  if (method === 'POST' && what === 'positions') {
+    await previewWait(400);
+    return reply(previewPositions(id));
   }
   if (method === 'POST' && what === 'command') {
     const cmd = String(body.command || '');

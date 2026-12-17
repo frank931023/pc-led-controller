@@ -20,19 +20,31 @@
     "model: which 3D model draws the cart (ceiling, hats, table, display, speakers; static/room/carts.js).",
     "choices: mechanisms with two positions and nothing in between; each option sends its command, or",
     "is done `by` another axis of the cart (a table is opened by setting its height). `at` (optional):",
-    "where the option puts the reference point (room cm); `turn` (optional): how far the option turns the",
+    "where the option puts the reference point (a position, as below); `turn` (optional): how far the option turns the",
     "cart's turntable (degrees; the Dixie camera on top or at the bottom); `home` (optional): the option",
     "Home leaves it in.",
+    "x / y / z of a cart (an axis it does not move along): where it stands, a position. A position is cm",
+    "from a wall of that axis, as taken with a tape: {\"value\": cm, \"from\": wall} (\"from\" left out: the",
+    "left / Dixie wall, the floor), or \"centre\" (the middle of the room).",
     "tracked_point (carts that turn): the point the cart is about, which the 3D room's side panel shows",
     "and sets (the yellow dot on a mic ring, the HATS mouth). It is `distance` cm from the reference",
     "point horizontally, turning with the rotation axis, and `above` cm higher. 0° points at the",
     "Dixie wall, +90° at the right wall (as the 3D model turns), so at rotation a:",
     "  x = ref.x + distance * sin(a),  y = ref.y - distance * cos(a),  z = ref.z + above",
     "The axes (setups, ACQUA, the firmware) still move the reference point: the side panel converts.",
-    "The side panel can change distance, above and rotation_radius (Edit): the change is written to",
-    "data/rig_survey.json on the control center (a copy of this file), never to this file.",
+    "The side panel can change distance and above (Tracked point), and each cart's Settings its measured",
+    "points, fixed position, choice places, rotation_radius and offsets: the change is written to",
+    "data/rig_survey.json on the control center, never to this file. That file holds only those",
+    "measurements and is laid over this one: a number (with its flags) or a point that is not estimated",
+    "replaces this file's; everything else comes from this file, so what it adds, drops or re-estimates",
+    "shows up even where a data copy exists.",
     "offsets: where the other points the 3D room measures from are, relative to the reference point",
-    "(e.g. the speaker array centre above the bottom of speakers 7 and 8). Only the 3D view uses them.",
+    "(`label`: what it is, shown in the cart's Settings; `toward` (optional): the wall it points to from",
+    "the reference point, so the Settings show it with that axis, e.g. the speaker front toward the Dixie wall)",
+    "(e.g. the display centre above the floor). Only the 3D view uses them, except the speaker cart's:",
+    "speaker_height and the empty space between two rows (gap_12_34, gap_34_56, gap_56_78, top first)",
+    "stack the rows above the bottom of speakers 7 and 8, which the speaker buttons need (mcc/speakers.py).",
+    "The 3D room's cart Settings (its Speakers section) change them (written to data/rig_survey.json, as an Edit).",
     "estimated: not measured yet; `basis` says what the number comes from. Measure it and drop the flag.",
     "An axis with an estimated number never moves for real (3D room and simulation only).",
     "motion: nominal speeds (cm or degrees per second) and the time a choice takes, for time estimates",
@@ -162,13 +174,13 @@
       "model": "display",
       "reference": "Display back plate (turntable)",
       "x": { "value": "centre" },
-      "y": { "value": 45 },
+      "y": { "value": 45, "basis": "from the user: Dixie wall to the display back plate (turntable) 45 cm (y position 0)" },
       "choices": {
         "camera": { "label": "Camera", "options": { "top": { "command": "RT", "turn": 0 }, "bottom": { "command": "RB", "turn": 180 } } }
       },
       "offsets": {
-        "display_centre": { "value": 125, "estimated": true, "basis": "3D model: display centre above the floor" },
-        "display_face": { "value": 6, "estimated": true, "basis": "3D model: display face in front of its back plate" }
+        "display_centre": { "label": "Display centre above the floor", "value": 125, "estimated": true, "basis": "3D model: display centre above the floor" },
+        "display_face": { "label": "Display face", "toward": "elevator", "value": 6, "estimated": true, "basis": "3D model: display face in front of its back plate" }
       }
     },
 
@@ -176,8 +188,8 @@
       "device": "pi-01",
       "label": "Camera lift cart",
       "model": "speakers",
-      "reference": "Bottom face of speakers 7 and 8 (the lowest row)",
-      "y": { "value": 490, "estimated": true, "basis": "the old room drawing: 30 cm from the elevator wall" },
+      "reference": "Back of the back plate, in its middle, level with the bottom of speakers 7 and 8 (the lowest row)",
+      "y": { "value": 17, "from": "elevator", "estimated": true, "basis": "3D model: the back of the back plate is 13 cm behind the speakers' middle, which the old room drawing put 30 cm from the elevator wall" },
       "axes": {
         "z": { "ch": "E", "label": "Height",
                "points": [ { "fw": 82, "from": "floor", "cm": 26 }, { "fw": 182, "from": "floor", "cm": 125 } ] }
@@ -193,10 +205,11 @@
                                                  "basis": "the slider moves the array half its column spacing (3D model: 46 cm) towards the left wall" } } } } }
       },
       "offsets": {
-        "array_centre_above": { "value": 42.5, "estimated": true,
-                                "basis": "3D model: 4 rows 24 cm apart, speakers 13 cm tall" },
-        "row_spacing": { "value": 24, "estimated": true, "basis": "3D model: centre to centre of two rows" },
-        "array_front": { "value": 23, "estimated": true, "basis": "3D model: front edge of the cart base" }
+        "speaker_height": { "label": "Speaker height", "value": 13, "estimated": true, "basis": "3D model: speakers 13 cm tall" },
+        "gap_12_34": { "label": "Gap between rows 1-2 and 3-4", "value": 11, "estimated": true, "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall" },
+        "gap_34_56": { "label": "Gap between rows 3-4 and 5-6", "value": 11, "estimated": true, "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall" },
+        "gap_56_78": { "label": "Gap between rows 5-6 and 7-8", "value": 11, "estimated": true, "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall" },
+        "speaker_front": { "label": "Speaker front", "toward": "dixie", "value": 21, "estimated": true, "basis": "3D model: back plate 4 cm, 1 cm space, speakers 16 cm deep" }
       }
     }
   },

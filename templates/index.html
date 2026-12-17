@@ -60,8 +60,8 @@
       </div>
       <div class="grow" id="list"><div class="empty">Loading…</div></div>
       <div class="foot">
-        <button id="btn-home-all" data-action="home-all"
-          title="Every device: home all axes (SXH → SYH → SZH → RH), then move to its parking position if one is set">Home all devices</button>
+        <button id="btn-check-positions" data-check-positions
+          title="Ask every device where each axis is: a position means it is homed. Nothing moves.">Check all positions</button>
         <button id="btn-test-all" data-action="test-all">Test all connections</button>
       </div>
     </div>
@@ -213,6 +213,8 @@
 {% for name in ['core'] + (['preview'] if preview else []) + ['devices', 'health', 'charts', 'monitoring', 'park', 'speakers', 'scripts', 'main'] %}
 <script src="{{ url_for('static', filename='js/' ~ name ~ '.js') }}?v={{ v }}"></script>
 {% endfor %}
+{# Check all positions: its panel, shared with the 3D room; on /preview it asks through preview.js's api() #}
+<script src="{{ url_for('static', filename='positions.js') }}?v={{ v }}" data-theme="light"></script>
 {% if not preview %}{# the job window acts on real jobs (Stop, simulation): not on the preview #}
 <script src="{{ url_for('static', filename='motion.js') }}?v={{ v }}" data-theme="light" data-place="bottom"></script>
 {% endif %}

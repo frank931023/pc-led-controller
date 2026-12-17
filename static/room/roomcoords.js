@@ -35,6 +35,51 @@ export function trackedOffset(tp, degrees) {
   return { x: d * Math.sin(a), y: -d * Math.cos(a), z: tp.above.value };
 }
 
+/** The speaker cart's offsets that stack its rows: a speaker's height, then the empty space
+ *  between two rows, top first (as STACK in mcc/speakers.py). */
+export const SPEAKER_GAPS = ['gap_12_34', 'gap_34_56', 'gap_56_78'];
+
+/**
+ * How the speaker rows are stacked above the cart's reference point (the bottom of speakers 7 and
+ * 8), room cm, as mcc/speakers.py stack_of: the bottom row's centre is half a speaker up, each row
+ * above is one speaker height and the gap between them higher. values: {offset name: cm} to use
+ * instead of the cart's (the Settings dialog while typing).
+ * Returns {height, gaps (top first), rows (each row's centre, top first), top, estimated}.
+ */
+export function speakerStack(cart, values = {}) {
+  const get = (k) => values[k] ?? cart.offsets[k]?.value ?? 0;
+  const height = get('speaker_height');
+  const gaps = SPEAKER_GAPS.map(get);
+  const centres = [height / 2];
+  for (const g of [...gaps].reverse()) centres.push(centres[centres.length - 1] + height + g);
+  const round = (v) => Math.round(v * 100) / 100;
+  const highest = centres[centres.length - 1];
+  return {
+    height, gaps,
+    rows: [...centres].reverse().map(round),
+    top: round(highest + height / 2),
+    estimated: ['speaker_height', ...SPEAKER_GAPS].some((k) => cart.offsets[k]?.estimated),
+  };
+}
+
+/** How far apart the speaker columns are, cm: as far as the slider moves the array between its left
+ *  and right places (each brings one column to the middle). 0 without a slider. */
+export function speakerColumns(cart) {
+  const xs = choicePlaces(cart).find(([ax]) => ax === 'x')?.[1] || [];
+  return xs.length > 1 ? Math.max(...xs) - Math.min(...xs) : 0;
+}
+
+/**
+ * Speaker n's front centre (1 … 8), room cm, from the array's reference point p (the back of the
+ * back plate, between the columns, level with the bottom of speakers 7 and 8) and the depth to the
+ * speaker front: 1-2 is the top row, odd numbers the left column (nearer the left wall: the
+ * slider's "left" brings it to the middle).
+ */
+export function speakerFront(cart, p, n, front) {
+  const { rows } = speakerStack(cart);
+  return { x: p.x + (n % 2 ? -1 : 1) * speakerColumns(cart) / 2, y: p.y - front, z: p.z + rows[Math.floor((n - 1) / 2)] };
+}
+
 /** An order rule's axis ids (survey rule kind "order"), the cart that must be furthest along first:
  *  each cart's axis along the rule's room axis (as Survey.order_axes). */
 export const orderAxes = (survey, rule) => rule.carts

@@ -137,7 +137,6 @@ export function buildSpeakerArray() {
   const post = new THREE.Mesh(
     new THREE.BoxGeometry(T.post.size, 1, T.post.size), metal(T.post.color, 0.5, 0.4));
   post.name = 'speakerPost';
-  post.position.z = -(S.speaker.depth / 2 + S.frame.backOffset + S.frame.thickness);
   g.add(post);
 
   // -- Array body (moves up/down with the column) --
@@ -145,48 +144,70 @@ export function buildSpeakerArray() {
   arrayGroup.name = 'arrayGroup';
   g.add(arrayGroup);
 
-  const totalH = (S.rows - 1) * S.spacingY;
-  const totalW = (S.cols - 1) * S.spacingX;
+  // evenly spaced until setArrayRows() gets the survey's rows
+  const rows = Array.from({ length: S.rows }, (_, r) => ((S.rows - 1) / 2 - r) * S.spacingY);
+  setArrayRows(g, S.speaker.height, rows, S.frame.thickness / 2 + S.frame.backOffset + S.speaker.depth);
+  return g;
+}
+
+/**
+ * The speaker rows (rig_survey.json: speaker_height and the gaps between rows, speakerStack in
+ * roomcoords.js): a driver's height and each row's centre from the array's centre, top first (m);
+ * `front`: from the back of the back panel to the speakers' front (speaker_front, m), which sets
+ * how deep the drivers are; `columns`: how far apart the two columns are (m, speakerColumns in
+ * roomcoords.js: as far as the slider moves the array). Redraws the drivers and the back panel around them, and keeps in
+ * group.userData.back how far the back of the panel is behind the group's origin (the drivers'
+ * middle), for placing the cart by its reference point.
+ */
+export function setArrayRows(group, height, rows, front, columns) {
+  const arrayGroup = group.getObjectByName('arrayGroup');
+  if (!arrayGroup) return;
+  for (const child of [...arrayGroup.children]) {
+    child.geometry?.dispose();
+    child.material?.dispose();
+    arrayGroup.remove(child);
+  }
+  const S = C.speakerArray;
+  const spacingX = columns || S.spacingX;
+  const totalW = (S.cols - 1) * spacingX;
+  const totalH = Math.max(...rows) - Math.min(...rows);
+  const depth = Math.max(0.04, front - S.frame.thickness / 2 - S.frame.backOffset);
+  const back = depth / 2 + S.frame.backOffset + S.frame.thickness / 2;
+  group.userData.back = back;
+  const post = group.getObjectByName('speakerPost');
+  if (post) post.position.z = -(back + C.speakerStand.post.size / 2 - 0.025);   // behind the panel
 
   // Back panel: size derived from the driver grid outline, so changing spacing needs no manual panel resize
-  const back = new THREE.Mesh(
+  const panel = new THREE.Mesh(
     new THREE.BoxGeometry(
       totalW + S.speaker.width + S.frame.marginX * 2,
-      totalH + S.speaker.height + S.frame.marginY * 2,
+      totalH + height + S.frame.marginY * 2,
       S.frame.thickness),
     metal(S.frame.color, 0.6, 0.35));
-  back.position.set(0, 0, -S.speaker.depth / 2 - S.frame.backOffset);
-  arrayGroup.add(back);
+  panel.position.set(0, (Math.max(...rows) + Math.min(...rows)) / 2, -depth / 2 - S.frame.backOffset);
+  arrayGroup.add(panel);
 
   // Drivers: cylinder axis turned to X -> wide; scale.z makes depth independent
-  const spkGeo = new THREE.CylinderGeometry(
-    S.speaker.height / 2, S.speaker.height / 2, S.speaker.width, 24);
-  const spkMat = metal(S.speaker.color, 0.7, 0.2);
-  const coneGeo = new THREE.CircleGeometry(0.5, 28);   // unit circle, scaled into an ellipse
-  const coneMat = matte(S.speaker.coneColor, 0.95);
-
-  for (let r = 0; r < S.rows; r++) {
+  for (const y of rows) {
     for (let c = 0; c < S.cols; c++) {
-      const x = -totalW / 2 + c * S.spacingX;
-      const y = totalH / 2 - r * S.spacingY;
+      const x = -totalW / 2 + c * spacingX;
 
-      const spk = new THREE.Mesh(spkGeo, spkMat);
+      const spk = new THREE.Mesh(
+        new THREE.CylinderGeometry(height / 2, height / 2, S.speaker.width, 24),
+        metal(S.speaker.color, 0.7, 0.2));
       spk.rotation.z = Math.PI / 2;                       // axis Y -> X, lying down
-      spk.scale.z = S.speaker.depth / S.speaker.height;   // depth independent of height
+      spk.scale.z = depth / height;                       // depth independent of height
       spk.position.set(x, y, 0);
       spk.castShadow = true;
       arrayGroup.add(spk);
 
       // Front cone: becomes an ellipse following the bar proportions
-      const cone = new THREE.Mesh(coneGeo, coneMat);
-      cone.scale.set(S.speaker.width * S.speaker.coneRatio,
-                     S.speaker.height * S.speaker.coneRatio, 1);
-      cone.position.set(x, y, S.speaker.depth / 2 + 0.002);
+      const cone = new THREE.Mesh(new THREE.CircleGeometry(0.5, 28), matte(S.speaker.coneColor, 0.95));
+      cone.scale.set(S.speaker.width * S.speaker.coneRatio, height * S.speaker.coneRatio, 1);
+      cone.position.set(x, y, depth / 2 + 0.002);
       arrayGroup.add(cone);
     }
   }
-
-  return g;
 }
 
 /** Array centre height above floor; the column telescopes to match */

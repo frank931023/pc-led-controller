@@ -50,6 +50,7 @@ const defaultView = (from) => ({
   to: [],                          // ticked objects / points: always show their distance to `from`
   whileAdjusting: true,
   quick: {},                       // object key -> {on, radii (cm)}: quick circles
+  pick: {},                        // object key -> which of its key points is used (the camera lift's speaker)
   hidden: {},                      // itemKey -> true: setup overlay items switched off
   short: false,                    // numbers-only labels
 });
@@ -134,7 +135,8 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
   const root = new THREE.Group();
   scene.add(root);
   const mouthKey = Object.keys(OBJECTS).find((k) => OBJECTS[k].model === 'hats') || null;
-  const firstKey = mouthKey || Object.keys(OBJECTS)[0] || null;
+  const measured = Object.keys(OBJECTS).filter((k) => OBJECTS[k].points.length);   // has a key point
+  const firstKey = mouthKey || measured[0] || null;
   const S = (p) => { const v = roomToScene(p, room); return new THREE.Vector3(v.x, v.y, v.z); };
 
   let cfg = emptyOverlays();
@@ -142,25 +144,33 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
   const quick = new Map();           // object key -> {group, lab, radii}
   const lines = new Map();           // "from>to" -> {line, lab}: reference + while-adjusting lines
   let view = { ...defaultView(firstKey), ...storage.get(VIEW_KEY, {}) };
+  for (const [key, i] of Object.entries(view.pick)) OBJECTS[key]?.choose(i);
   let measuring = null;              // {key, until}
   let clock = 0;
   const listeners = new Set();
   const notify = () => listeners.forEach((fn) => fn());
 
   // ── References (room cm) ──
+  // An object is measured from its key point (the one picked); a setup's point hangs from the
+  // object's anchor, so it stays where the setup put it whatever is picked.
   const plus = (p, [dx, dy, dz] = [0, 0, 0]) => ({ x: p.x + dx, y: p.y + dy, z: p.z + dz });
   function position(ref) {
     if (OBJECTS[ref]) return OBJECTS[ref].at();
     const p = cfg.points.find((x) => x.id === ref);
     if (!p || !OBJECTS[p.on]) return null;
-    return plus(OBJECTS[p.on].at(), p.offset);
+    return plus(OBJECTS[p.on].anchor(), p.offset);
   }
   const refLabel = (ref) => OBJECTS[ref]?.label || cfg.points.find((x) => x.id === ref)?.label || ref;
-  /** Objects, then the setup's points: everything a circle or distance can use */
+  /** Objects with a key point, then the setup's points: everything a circle or distance can use */
   const refs = () => [
-    ...Object.entries(OBJECTS).map(([key, o]) => ({ ref: key, label: o.label, object: true })),
+    ...measured.map((key) => ({ ref: key, label: OBJECTS[key].label, object: true })),
     ...cfg.points.map((p) => ({ ref: p.id, label: p.label || p.id, style: p.style, on: p.on })),
   ];
+  /** Measure an object from another of its key points (the camera lift: speaker i + 1). */
+  function pick(key, i) {
+    OBJECTS[key].choose(i);
+    setView({ pick: { ...view.pick, [key]: OBJECTS[key].pick } });
+  }
   const shown = (key) => !view.hidden[key];
 
   // ── Setup overlays ──
@@ -202,14 +212,21 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
       distances: [...(next?.distances || [])],
     };
     storage.set(CFG_KEY, cfg);
-    // view.to may name points of the previous setup: keep only what still exists
-    const known = new Set(refs().map((r) => r.ref));
-    view.to = view.to.filter((ref) => known.has(ref));
-    if (!known.has(view.from)) view.from = firstKey;
+    tidyView();
     rebuild();
     notify();
   }
   const getConfig = () => JSON.parse(JSON.stringify(cfg));
+
+  /** The view may name points of the previous setup, or an object no longer measured from (the
+   *  Dixie display centre): keep only what can be measured now. */
+  function tidyView() {
+    const known = new Set(refs().map((r) => r.ref));
+    view.to = view.to.filter((ref) => known.has(ref));
+    if (!known.has(view.from)) view.from = firstKey;
+    view.quick = Object.fromEntries(Object.entries(view.quick).filter(([key]) => measured.includes(key)));
+  }
+  tidyView();
 
   const uniqueId = (base, list) => {
     const slug = (base || 'item').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 24) || 'item';
@@ -402,6 +419,6 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
 
   return {
     setConfig, getConfig, add, remove, refs, refLabel, update, layout, adjusting,
-    setView, getView, onChange: (fn) => listeners.add(fn), objects: OBJECTS,
+    setView, getView, pick, onChange: (fn) => listeners.add(fn), objects: OBJECTS, measured,
   };
 }

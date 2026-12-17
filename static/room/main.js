@@ -17,8 +17,12 @@
  *             choices, a row of buttons) and Limits (travel, Home, what is estimated, the cart's
  *             rules; a no-rotation rule lights up, and the header says so, while the cart is where
  *             it must not turn). The camera lift cart adds Speakers: the Devices page's speaker
- *             buttons (speakers.js), a speaker's centre to the middle at a height. No firmware
+ *             buttons (speakers.js), a speaker's centre to a height above the floor. No firmware
  *             commands here: the move dialog of live mode says which one is sent.
+ *             Every card's header has ⚙ Settings (cartsettings.js): the cart's numbers as measured
+ *             (each axis's firmware position <-> cm from a wall, fixed positions, rotation radius,
+ *             the speaker rows, other points), drawn to scale; Save writes them to data/rig_survey.json
+ *             and reloads the page.
  *             A cart that turns with a tracked point (the mic ring's yellow dot, the HATS mouth;
  *             survey cart.tracked_point) adds Tracked point: its numbers, edited live in the view and
  *             saved to the control center (PATCH /api/room/survey/carts/<id>, data/rig_survey.json).
@@ -52,6 +56,7 @@ import { createCarts } from './carts.js';
 import { getUnits, onUnits, length, lengthRange, toCm, fromCm, triple } from './units.js';
 import { rotationStops, trackedOffset, orderAxes, orderBounds } from './roomcoords.js';
 import { createSpeakers } from './speakers.js';
+import { openCartSettings } from './cartsettings.js';
 
 const $ = (s) => document.querySelector(s);
 const storage = {
@@ -243,6 +248,8 @@ function buildPanel() {
         <button data-mode="live">Live</button>
         <button data-mode="setup">Setup</button>
       </div>
+      <button class="wide chkpos" data-check-positions
+        title="Ask every device where each axis is: a position means it is homed. Nothing moves.">Check all positions</button>
       <div id="livestatus"></div>
       <div id="livecarts"></div>
       <div class="tabs" role="tablist">${Object.entries(TABS).map(([k, l]) =>
@@ -294,7 +301,8 @@ function makeCard(cartId, list) {
   card.innerHTML = `
     <summary>
       <div class="chead"><span class="ctitle">${esc(cart.label)}</span><span class="cdev">${esc(cart.device)}</span>
-        <button class="chome" hidden title="Home this cart: its position becomes known">⌂ Home</button></div>
+        <button class="chome" hidden title="Home this cart: its position becomes known">⌂ Home</button>
+        <button class="cset" title="This cart's numbers: distances to the walls, firmware positions, rotation radius, …">⚙ Settings</button></div>
       <div class="cflags">
         <span class="cflag unknown" hidden>⚠ Position unknown</span>
         <span class="cflag stop" hidden>⛔ No rotation here</span>
@@ -310,6 +318,10 @@ function makeCard(cartId, list) {
   cards[cartId].home.onclick = (e) => {
     e.preventDefault();                  // a button in the summary: do not fold the card
     live.homeCart(cartId, cart.label);
+  };
+  card.querySelector('.cset').onclick = (e) => {
+    e.preventDefault();
+    openCartSettings({ cart, survey });
   };
   card.addEventListener('toggle', () => {
     if (card.open) openCards.add(cartId); else openCards.delete(cartId);
@@ -349,7 +361,9 @@ function makeCard(cartId, list) {
   }
 
   if (cart.model === 'speakers') {
-    const speakers = createSpeakers({ cart, go: goTo });
+    const speakers = createSpeakers({
+      cart, go: goTo, settings: (height) => openCartSettings({ cart, survey, focus: 'speakers', height }),
+    });
     block('Speakers').appendChild(speakers.el);
     redraws.push(speakers.render);
   }
@@ -561,16 +575,6 @@ const POINT_FIELDS = {
     get: (c) => c.tracked_point.above.value,
     put: (c, v) => { c.tracked_point.above.value = v; },
     est: (c) => c.tracked_point.above.estimated, basis: (c) => c.tracked_point.above.basis,
-  },
-  rotation_radius: {
-    label: 'Rotation radius', min: 0, hint: 'how close to a wall it may turn',
-    get: (c) => c.rotation_radius,
-    put: (c, v) => {
-      c.rotation_radius = v;
-      // the no-rotation zones "at the rotation radius from every wall" follow it at once
-      for (const z of c.no_rotation || []) if (survey.rules.find((r) => r.id === z.rule)?.from === 'walls') z.cm = v;
-    },
-    est: (c) => c.rotation_estimated, basis: () => '',
   },
 };
 const POINT_MAX = 500;
@@ -916,8 +920,9 @@ function snapshotAxes() {
 //  Overlays panel: circles, distances, marker points (room cm, typed in the page's units)
 // ══════════════════════════════════════════════════
 const OBJECTS = carts.objects;
+// a setup's point hangs from an object's anchor, whatever key point is picked to measure from
 const OBJECT_OPTIONS = () => Object.entries(OBJECTS)
-  .map(([k, o]) => `<option value="${k}">${esc(o.label)}</option>`).join('');
+  .map(([k, o]) => `<option value="${k}">${esc(o.anchorLabel)}</option>`).join('');
 const REF_OPTIONS = () => overlays.refs()
   .map((r) => `<option value="${esc(r.ref)}">${esc(r.label)}</option>`).join('');
 const num = (sel) => parseFloat($(sel).value);
@@ -944,7 +949,7 @@ function renderOverlayPanel() {
       ${cfg.distances.map((d, i) => row('distances', i,
         `${esc(overlays.refLabel(d.from))} → ${esc(overlays.refLabel(d.to))}`)).join('') || '<div class="ovnone">None</div>'}
       <div class="ovh">Points</div>
-      ${cfg.points.map((p, i) => row('points', i, `${esc(p.label || p.id)} · on ${esc(OBJECTS[p.on]?.label || p.on)}
+      ${cfg.points.map((p, i) => row('points', i, `${esc(p.label || p.id)} · on ${esc(OBJECTS[p.on]?.anchorLabel || p.on)}
         (${p.offset.map(fromCm).join(', ')} ${u})`)).join('') || '<div class="ovnone">None</div>'}
     </div>
 
@@ -1113,7 +1118,7 @@ live = createLive({
 
 renderOverlayPanel();
 overlays.onChange(renderOverlayPanel);
-createViewPanel($('#viewpanel'), overlays);
+const viewPanel = createViewPanel($('#viewpanel'), overlays);
 createRig({ scene, host: $('#rigpanel'), survey });
 
 onUnits(() => {
@@ -1165,6 +1170,7 @@ renderer.setAnimationLoop(() => {
   live.tick(dt);            // live mode: ease towards the reported positions
   carts.tick(dt);           // a choice that moves a cart (the camera slider) glides there
   overlays.update(dt);
+  viewPanel.update();       // the key points' coordinates follow the carts
   controls3d.update();
   renderer.render(scene, camera);
   labelRenderer.render(scene, camera);

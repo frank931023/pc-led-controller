@@ -13,6 +13,7 @@ from mcc import services
 from mcc.room import RoomConfig
 from mcc.room.survey import SURVEY_FILE, SurveyError, load_survey, parse_survey
 from mcc.room.axes import CHANNELS
+from mcc.speakers import stack_of
 
 RAW = json.load(open(SURVEY_FILE, encoding='utf-8'))
 
@@ -78,7 +79,7 @@ def test_one_measurement_goes_away_from_its_wall_at_the_firmware_unit():
 
 
 def test_the_dixie_cart_does_not_move_along_the_room(survey):
-    assert survey.carts['dixie'].axes == {} and survey.carts['dixie'].fixed['y'] == (45, False)
+    assert survey.carts['dixie'].axes == {} and survey.carts['dixie'].fixed['y'][:2] == (45, False)
 
 
 def test_the_dixie_camera_turns_the_display_half_a_turn(survey):
@@ -89,12 +90,13 @@ def test_estimates_are_flagged_and_measurements_are_not(survey):
     estimated = {a.id for c in survey.carts.values() for a in c.axes.values() if a.estimated}
     assert estimated == {'rearCeiling.y', 'frontTable.y', 'rearTable.y'}
     assert survey.carts['rearCeiling'].rotation_estimated and not survey.carts['hat'].rotation_estimated
-    assert survey.carts['cameraLift'].fixed['y'] == (490, True)
+    lift = survey.carts['cameraLift'].fixed['y']
+    assert lift[:2] == (503, True) and (lift.cm, lift.wall) == (17, 'elevator')     # the back plate, from the elevator wall
 
 
 def test_carts_without_an_x_rail_stand_on_the_centre_line(survey):
     for cart in ('frontTable', 'rearTable', 'dixie'):
-        assert survey.carts[cart].fixed['x'] == (341 / 2, False)
+        assert survey.carts[cart].fixed['x'][:2] == (341 / 2, False)
 
 
 def test_the_camera_slider_puts_the_camera_lift_left_or_right_and_homes_right(survey):
@@ -152,6 +154,8 @@ def _broken(change):
     (lambda r: r['carts']['hat'].update({'x': {'value': 10}}), 'both moves and is fixed'),
     (lambda r: r['carts']['cameraLift'].update({'x': {'value': 10}}), 'is set by a choice and fixed'),
     (lambda r: r['carts']['cameraLift']['choices']['cameras']['options']['left'].update({'at': {'w': 1}}), 'not a room axis'),
+    (lambda r: r['carts']['cameraLift']['y'].update({'from': 'left'}), 'carts.cameraLift.y.from: along y a position is measured from the dixie or elevator wall'),
+    (lambda r: r['carts']['cameraLift']['offsets']['speaker_front'].update({'toward': 'up'}), 'carts.cameraLift.offsets.speaker_front.toward: one of'),
     (lambda r: r['carts']['cameraLift']['choices']['cameras']['options']['left'].pop('at'), 'every option the same room axes'),
     (lambda r: r['carts']['cameraLift']['choices']['cameras'].update({'home': 'up'}), 'must be one of its options'),
     (lambda r: r['carts']['dixie']['choices']['camera']['options']['bottom'].pop('turn'), '"turn" must be given for every option'),
@@ -229,7 +233,7 @@ console.log(JSON.stringify({{
     assert homes['frontCeiling'] == pytest.approx({'x': 32, 'y': 452, 'z': 71})     # Y homes at its far end
     assert homes['hat'] == pytest.approx({'x': 311, 'y': 105, 'z': 47})            # X homes at its far end
     assert homes['frontTable'] == pytest.approx({'x': 170.5, 'y': 436, 'z': 72})   # top at its lowest open height
-    assert homes['cameraLift'] == pytest.approx({'x': 147.5, 'y': 490, 'z': 26})   # slider: Home = right; no homing: lowest
+    assert homes['cameraLift'] == pytest.approx({'x': 147.5, 'y': 503, 'z': 26})   # slider: Home = right; no homing: lowest
     r = got['reach']
     # a ceiling cart never gets closer to a wall than its measured ends: that strip is out of reach
     assert (r['frontCeiling']['x'], r['frontCeiling']['y'], r['frontCeiling']['z']) == ([32, 305], [55, 452], [71, 153])
@@ -247,6 +251,25 @@ console.log(JSON.stringify({{
     assert any(e.startswith('Camera lift cart Cameras in the middle left x') for e in est)
     assert sum('Rear ceiling' in e for e in est) == 2                       # its far Y end and its rotation radius
     assert not any('far end not measured' in e for e in est)
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+def test_each_speaker_is_a_key_point_of_the_camera_lift(survey_view):
+    """The 3D room's Key points: speaker n's front centre. Columns as far apart as the slider moves
+    the array (193.5 - 147.5 = 46 cm), rows as the Speakers section stacks them (13 cm speakers,
+    11 cm gaps: 78.5 / 54.5 / 30.5 / 6.5 cm above the bottom of speakers 7 and 8), 21 cm in front
+    of the back plate."""
+    got = _node(f'''
+import {{ homePose, speakerColumns, speakerFront }} from '{_module('roomcoords.js')}';
+const s = JSON.parse(await new Promise((r) => {{ let t = ''; process.stdin.on('data', (c) => t += c).on('end', () => r(t)); }}));
+const cart = s.carts.cameraLift;
+const p = homePose(cart, s.room);
+console.log(JSON.stringify({{ columns: speakerColumns(cart), p,
+  speakers: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => speakerFront(cart, p, n, cart.offsets.speaker_front.value)) }}));''', survey_view)
+    assert got['columns'] == 46 and got['p'] == {'x': 147.5, 'y': 503, 'z': 26}      # slider at Home: right
+    left, right = 124.5, 170.5                     # right: its column in the middle of the room (341 / 2)
+    assert got['speakers'] == [{'x': x, 'y': 482, 'z': 26 + z}
+                               for z in (78.5, 54.5, 30.5, 6.5) for x in (left, right)]
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
@@ -294,6 +317,22 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(s.carts).map(([k, c
     for cart_id, cart in survey.carts.items():
         want = cart.tracked_point.at(origin, degrees) if cart.tracked_point else origin
         assert got[cart_id] == pytest.approx(want, abs=1e-9), cart_id
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+def test_the_page_stacks_the_speaker_rows_as_the_server_does(survey, survey_view):
+    """speakerStack (the 3D array, the Settings drawing) and stack_of (the buttons' ESP) agree,
+    also with numbers typed in Settings."""
+    typed = {'speaker_height': 10, 'gap_12_34': 5, 'gap_34_56': 8, 'gap_56_78': 2}
+    got = _node(f'''
+import {{ speakerStack }} from '{_module('roomcoords.js')}';
+const s = JSON.parse(await new Promise((r) => {{ let t = ''; process.stdin.on('data', (c) => t += c).on('end', () => r(t)); }}));
+console.log(JSON.stringify([speakerStack(s.carts.cameraLift), speakerStack(s.carts.cameraLift, {json.dumps(typed)})]));''',
+                survey_view)
+    stack = stack_of(survey.carts['cameraLift'])
+    assert got[0]['rows'] == list(stack.rows_above) and got[0]['top'] == stack.top and got[0]['estimated']
+    assert got[0]['height'] == 13 and got[0]['gaps'] == [11, 11, 11]
+    assert got[1]['rows'] == [50, 35, 17, 5] and got[1]['top'] == 55
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')

@@ -11,6 +11,7 @@ from helpers import apply, finished, simulate
 from mcc import services
 from mcc.room import Room, RoomConfig, RoomState, Simulation, load_survey
 from mcc.setups import SetupStore, is_old, migrate
+from mcc.speakers import stack_of
 
 from conftest import SURVEY, short_sleep
 
@@ -110,7 +111,7 @@ def test_an_old_setup_lands_in_room_coordinates(real):
     assert is_old(OLD)
     new = migrate(OLD, *real)
     a = new['axes']
-    centre = survey.carts['cameraLift'].offsets['array_centre_above'][0]
+    centre = stack_of(survey.carts['cameraLift']).top / 2
     mouth = survey.carts['hat'].tracked_point.above[0]
     assert a['cameraLift.z'] == pytest.approx(130 - centre)          # same array centre height
     assert a['hat.x'] == pytest.approx(341 / 2) and a['hat.y'] == pytest.approx(260 + 30)

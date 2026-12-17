@@ -14,8 +14,13 @@ is not known. A rotation (ch R) needs no measurement: -180 … 180 degrees, and 
 A cart that turns may name its tracked point (the yellow dot on a mic ring, the HATS mouth): the
 point the 3D room's side panel shows and sets. It is `distance` cm from the reference point
 horizontally, turning with the rotation axis, and `above` cm higher (TrackedPoint.at). RoomConfig
-.edit_cart() changes those numbers (and the rotation radius) from the side panel: it writes the
-first path of the config (data/rig_survey.json), so the bundled file is never changed.
+.edit_cart() changes those numbers and the rest of a cart's measurements from the 3D room (its
+Settings): it writes them to the first path of the config (data/rig_survey.json), so the bundled
+file is never changed. That file holds only the measurements set there: it goes on top of the
+bundled file, which says what there is (merged).
+
+A position a cart stands at (fixed, or put there by a choice) is measured like a point: cm from
+a wall of its axis ("from", the near wall when not given).
 
 Nothing here moves anything.
 """
@@ -27,6 +32,7 @@ import math
 import os
 import threading
 from dataclasses import dataclass, field
+from typing import NamedTuple
 from datetime import date
 
 from ..storage import write_json_atomic
@@ -44,6 +50,7 @@ WALLS = {
     'floor': ('z', False),
 }
 SIDE_WALLS = ('left', 'right', 'dixie', 'elevator')
+NEAR_WALL = {'x': 'left', 'y': 'dixie', 'z': 'floor'}     # a position's wall when it names none
 HOME_ENDS = ('min', 'max')
 ANGLE = 'R'
 LABELS = {'x': 'X', 'y': 'Y', 'z': 'Z', 'top': 'Table height', 'rot': 'Rotation'}
@@ -54,7 +61,7 @@ LABELS = {'x': 'X', 'y': 'Y', 'z': 'Z', 'top': 'Table height', 'rot': 'Rotation'
 #   order        along room axis `axis`, `carts` stay in this order: each at least as far as the next
 #                (Front ceiling Y >= HAT Y >= Rear ceiling Y); checked before every job, on every step
 RULE_KINDS = ('before-home', 'no-rotation', 'note', 'order')
-EDIT_LIMITS = (0, 500)      # cm: what the side panel may set a tracked point or rotation radius to
+EDIT_LIMITS = (0, 500)      # cm: what the side panel may set a tracked point, rotation radius or offset to
 
 
 def rule_carts(rule):
@@ -73,6 +80,18 @@ class Point:
     cm: float               # as measured: distance from the wall
     estimated: bool = False
     basis: str = ''
+
+
+class Position(NamedTuple):
+    """Where a cart stands along a room axis it does not move along (fixed, or a choice's place)."""
+    at: float               # room coordinate, cm
+    estimated: bool
+    basis: str
+    wall: str               # measured from
+    cm: float               # as measured: distance from that wall
+
+    def view(self):
+        return {'at': self.at, 'cm': self.cm, 'from': self.wall, 'estimated': self.estimated, 'basis': self.basis}
 
 
 @dataclass(frozen=True)
@@ -166,7 +185,7 @@ class Choice:
     ch: str
     options: dict           # option -> command, or None when `by` another axis
     by: dict                # option -> axis id of the same cart that does it
-    at: dict = field(default_factory=dict)      # option -> {room axis: (cm, estimated, basis)}: where it puts the cart
+    at: dict = field(default_factory=dict)      # option -> {room axis: Position}: where it puts the cart
     turn: dict = field(default_factory=dict)    # option -> degrees its turntable turns to (the Dixie camera)
     home: str | None = None                     # the option Home leaves it in (None: not known)
 
@@ -181,8 +200,7 @@ class Choice:
     def view(self):
         return {'id': self.id, 'name': self.name, 'label': self.label, 'ch': self.ch,
                 'options': self.options, 'by': self.by, 'home': self.home, 'turn': self.turn,
-                'at': {o: {k: {'at': v, 'estimated': est, 'basis': basis} for k, (v, est, basis) in place.items()}
-                       for o, place in self.at.items()}}
+                'at': {o: {k: p.view() for k, p in place.items()} for o, place in self.at.items()}}
 
 
 @dataclass(frozen=True)
@@ -218,10 +236,12 @@ class Cart:
     reference: str
     rotation_radius: float | None
     rotation_estimated: bool
-    fixed: dict             # room axis -> (cm, estimated) for the axes the cart cannot move along
+    fixed: dict             # room axis -> Position, for the axes the cart cannot move along
     axes: dict = field(default_factory=dict)        # name -> SurveyAxis
     choices: dict = field(default_factory=dict)     # name -> Choice
     offsets: dict = field(default_factory=dict)     # name -> (cm, estimated, basis)
+    offset_labels: dict = field(default_factory=dict)   # name -> what it is, for the 3D room (optional)
+    offset_toward: dict = field(default_factory=dict)   # name -> the wall it points to from the reference point (optional)
     tracked_point: TrackedPoint | None = None
 
     def view(self):
@@ -230,10 +250,11 @@ class Cart:
             'reference': self.reference,
             'tracked_point': self.tracked_point.view() if self.tracked_point else None,
             'rotation_radius': self.rotation_radius, 'rotation_estimated': self.rotation_estimated,
-            'fixed': {k: {'at': v, 'estimated': est} for k, (v, est) in self.fixed.items()},
+            'fixed': {k: p.view() for k, p in self.fixed.items()},
             'axes': {name: a.view() for name, a in self.axes.items()},
             'choices': {name: c.view() for name, c in self.choices.items()},
-            'offsets': {k: {'value': v, 'estimated': est, 'basis': basis} for k, (v, est, basis) in self.offsets.items()},
+            'offsets': {k: {'value': v, 'estimated': est, 'basis': basis, 'label': self.offset_labels.get(k, ''),
+                            'toward': self.offset_toward.get(k)} for k, (v, est, basis) in self.offsets.items()},
         }
 
 
@@ -354,23 +375,36 @@ def _axis(cart, name, raw, room, where):
                       home=home, slope=slope, offset=points[0].at - slope * points[0].fw)
 
 
-def _place(raw, where):
-    """An option's `at`: {room axis: cm or {"value": cm, "estimated": true, "basis": ...}}."""
+def _position(value, axis, room, where):
+    """cm, "centre", or {"value": cm or "centre", "from": wall, "estimated": true, "basis": ...}
+    along room axis `axis` -> Position. "from" is a wall of that axis (the near one when not given)."""
+    v, est, basis = _maybe_estimated(value)
+    wall = (value.get('from') if isinstance(value, dict) else None) or NEAR_WALL[axis]
+    if WALLS.get(wall, (None,))[0] != axis:
+        walls = ' or '.join(w for w, (a, _) in WALLS.items() if a == axis)
+        raise SurveyError(f'{where}.from: along {axis} a position is measured from the {walls} wall, got {wall!r}')
+    if v == 'centre':
+        v, wall, basis = room[axis] / 2, NEAR_WALL[axis], basis or 'the middle of the room'
+    cm = _number(v, where)
+    return Position(at=room[axis] - cm if WALLS[wall][1] else cm, estimated=est, basis=basis, wall=wall, cm=cm)
+
+
+def _place(raw, room, where):
+    """An option's `at`: {room axis: a position (_position)}."""
     out = {}
     for k, value in (raw or {}).items():
         if k not in ROOM_AXES:
             raise SurveyError(f'{where}: {k!r} is not a room axis (x, y, z)')
-        v, est, basis = _maybe_estimated(value)
-        out[k] = (_number(v, f'{where}.{k}'), est, basis)
+        out[k] = _position(value, k, room, f'{where}.{k}')
     return out
 
 
-def _choice(cart, name, raw, axes, where):
+def _choice(cart, name, raw, axes, room, where):
     options, by, channels, at, turn = {}, {}, set(), {}, {}
     for option, o in (raw.get('options') or {}).items():
         o = o if isinstance(o, dict) else {}
         if o.get('at'):
-            at[option] = _place(o['at'], f'{where}.options.{option}.at')
+            at[option] = _place(o['at'], room, f'{where}.options.{option}.at')
         if 'turn' in o:
             turn[option] = _number(o['turn'], f'{where}.options.{option}.turn')
         if o.get('by'):
@@ -425,20 +459,22 @@ def _cart(cart_id, raw, room):
         if a.ch in used:
             raise SurveyError(f'{where}: firmware axis {a.ch} is used by {used[a.ch]} and {name}')
         used[a.ch] = name
-    choices = {name: _choice(cart_id, name, c, axes, f'{where}.choices.{name}')
+    choices = {name: _choice(cart_id, name, c, axes, room, f'{where}.choices.{name}')
                for name, c in (raw.get('choices') or {}).items()}
     if set(axes) & set(choices):
         raise SurveyError(f'{where}: {sorted(set(axes) & set(choices))} is both an axis and a choice')
-    offsets = {}
+    offsets, offset_labels, offset_toward = {}, {}, {}
     for name, value in (raw.get('offsets') or {}).items():
         v, est, basis = _maybe_estimated(value)
         offsets[name] = (_number(v, f'{where}.offsets.{name}'), est, basis)
-    fixed = {}
-    for k in ROOM_AXES:
-        if k not in raw:
-            continue
-        value, est, _ = _maybe_estimated(raw[k])
-        fixed[k] = (room[k] / 2 if value == 'centre' else _number(value, f'{where}.{k}'), est)
+        described = value if isinstance(value, dict) else {}
+        if described.get('label'):
+            offset_labels[name] = str(described['label'])
+        if described.get('toward') is not None:
+            if described['toward'] not in WALLS:
+                raise SurveyError(f'{where}.offsets.{name}.toward: one of {", ".join(WALLS)}, got {described["toward"]!r}')
+            offset_toward[name] = described['toward']
+    fixed = {k: _position(raw[k], k, room, f'{where}.{k}') for k in ROOM_AXES if k in raw}
     moving = {a.room_axis for a in axes.values() if a.name != 'top' and a.room_axis}
     placed = {k for c in choices.values() for p in c.at.values() for k in p}
     for what, both in (('both moves and is fixed', moving & set(fixed)), ('is set by a choice and fixed', placed & set(fixed)),
@@ -449,6 +485,7 @@ def _cart(cart_id, raw, room):
                 model=str(raw.get('model') or ''), reference=raw.get('reference', ''),
                 rotation_radius=None if rot is None else _number(rot, f'{where}.rotation_radius'),
                 rotation_estimated=rot_est, fixed=fixed, axes=axes, choices=choices, offsets=offsets,
+                offset_labels=offset_labels, offset_toward=offset_toward,
                 tracked_point=_tracked_point(raw.get('tracked_point'), axes, f'{where}.tracked_point'))
 
 
@@ -516,37 +553,154 @@ def load_survey(path=SURVEY_FILE):
         return parse_survey(json.load(f))
 
 
-def _edit_number(value, name, low):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
-            or not low <= value <= EDIT_LIMITS[1]:
-        raise SurveyError(f'{name} must be a number {low:g} … {EDIT_LIMITS[1]:g} cm')
+def _edit_number(value, name, low, high=EDIT_LIMITS[1], unit=' cm'):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)             or not low <= value <= high:
+        raise SurveyError(f'{name} must be a number {low:g} … {high:g}{unit}')
     return int(value) if float(value).is_integer() else float(value)
 
 
+def _object(value, name, what):
+    if not isinstance(value, dict) or not value:
+        raise SurveyError(f'{name}: send {what}')
+    return value
+
+
+def _edit_position(value, name, axis):
+    """{"cm", "from"}: a position along room axis `axis`, measured from one of its walls -> (cm, wall)."""
+    if axis not in ROOM_AXES:
+        raise SurveyError(f'{name}: {axis!r} is not a room axis (x, y, z)')
+    walls = [w for w, (a, _) in WALLS.items() if a == axis]
+    if not isinstance(value, dict) or set(value) != {'cm', 'from'}:
+        raise SurveyError(f'{name}: send {{"cm", "from"}} ("from": {" or ".join(walls)})')
+    if value['from'] not in walls:
+        raise SurveyError(f'{name}.from: along {axis} it is measured from the {" or ".join(walls)} wall')
+    return _edit_number(value['cm'], f'{name}.cm', 0, math.inf), value['from']
+
+
+EDITABLE = ('points', 'fixed', 'places', 'rotation_radius', 'offsets', 'tracked_point')
+
+
 def cart_edits(changes):
-    """What the side panel may change on a cart -> [(keys, cm)]. Raises SurveyError."""
+    """
+    What the side panel may change on a cart (each part optional):
+      points         {axis: [{"fw", "cm", "from"}, ...]}   an axis's measured points, all of them
+      fixed          {room axis: {"cm", "from"}}           where it stands along an axis it cannot move
+      places         {choice: {option: {room axis: {"cm", "from"}}}}   where a choice's option puts it
+      rotation_radius cm
+      offsets        {name: cm}                            the other points it measures from
+      tracked_point  {"distance", "above"}
+    -> (numbers [(keys, value, wall it is measured from or None)], points {axis: [points]}).
+    Only the shape and the numbers are checked here; edit_cart() checks them against the cart.
+    Raises SurveyError.
+    """
     if not isinstance(changes, dict) or not changes:
-        raise SurveyError('Nothing to change: send "tracked_point" ({"distance", "above"}) and / or "rotation_radius"')
-    unknown = sorted(set(changes) - {'tracked_point', 'rotation_radius'})
+        raise SurveyError(f'Nothing to change: send any of {", ".join(EDITABLE)}')
+    unknown = sorted(set(changes) - set(EDITABLE))
     if unknown:
-        raise SurveyError(f'Cannot change {", ".join(unknown)} here (only tracked_point and rotation_radius)')
-    out = []
-    point = changes.get('tracked_point')
-    if point is not None:
-        if not isinstance(point, dict) or not point or set(point) - {'distance', 'above'}:
+        raise SurveyError(f'Cannot change {", ".join(unknown)} here (only {", ".join(EDITABLE)})')
+    numbers, points = [], {}
+    if 'tracked_point' in changes:
+        point = _object(changes['tracked_point'], 'tracked_point', '"distance" and / or "above" (cm)')
+        if set(point) - {'distance', 'above'}:
             raise SurveyError('tracked_point: send "distance" and / or "above" (cm)')
         low = {'distance': EDIT_LIMITS[0], 'above': -EDIT_LIMITS[1]}
-        out += [(('tracked_point', k), _edit_number(v, f'tracked_point.{k}', low[k])) for k, v in point.items()]
+        numbers += [(('tracked_point', k), _edit_number(v, f'tracked_point.{k}', low[k]), None) for k, v in point.items()]
     if 'rotation_radius' in changes:
-        out.append((('rotation_radius',), _edit_number(changes['rotation_radius'], 'rotation_radius', EDIT_LIMITS[0])))
-    return out
+        numbers.append((('rotation_radius',), _edit_number(changes['rotation_radius'], 'rotation_radius', EDIT_LIMITS[0]), None))
+    for k, v in _object(changes['offsets'], 'offsets', '{name: cm} for offsets the cart has').items()             if 'offsets' in changes else ():
+        numbers.append((('offsets', str(k)), _edit_number(v, f'offsets.{k}', EDIT_LIMITS[0]), None))
+    for k, v in _object(changes['fixed'], 'fixed', '{room axis: {"cm", "from"}}').items() if 'fixed' in changes else ():
+        numbers.append(((str(k),), *_edit_position(v, f'fixed.{k}', k)))
+    for choice, options in _object(changes['places'], 'places', '{choice: {option: {room axis: {"cm", "from"}}}}').items()             if 'places' in changes else ():
+        for option, place in _object(options, f'places.{choice}', '{option: {room axis: {"cm", "from"}}}').items():
+            for k, v in _object(place, f'places.{choice}.{option}', '{room axis: {"cm", "from"}}').items():
+                numbers.append((('choices', str(choice), 'options', str(option), 'at', str(k)),
+                                *_edit_position(v, f'places.{choice}.{option}.{k}', k)))
+    for axis, given in _object(changes['points'], 'points', '{axis: [{"fw", "cm", "from"}, ...]}').items()             if 'points' in changes else ():
+        if not isinstance(given, list) or not given or not all(isinstance(p, dict) for p in given):
+            raise SurveyError(f'points.{axis}: send a list of {{"fw", "cm", "from"}}')
+        points[str(axis)] = [{'fw': _edit_number(p.get('fw'), f'points.{axis}[{i}].fw', -math.inf, math.inf, ''),
+                              'from': p.get('from'),
+                              'cm': _edit_number(p.get('cm'), f'points.{axis}[{i}].cm', 0, math.inf)}
+                             for i, p in enumerate(given)]
+    return numbers, points
+
+
+def _measured(value):
+    """A number with its flags ({"value", "estimated", "basis"}) or a measured point ({"fw", "cm", "from"})."""
+    return isinstance(value, dict) and ('value' in value or 'fw' in value)
+
+
+# What a measurement says; anything else in it (label, toward) describes it: the bundled file's
+MEASUREMENT_KEYS = ('value', 'fw', 'cm', 'from', 'estimated', 'basis')
+
+
+def merged(base, over):
+    """
+    The bundled survey `base` with the measurements of `over` (data/rig_survey.json) on top.
+    The bundled file says what there is: an object keeps its keys (a key only `over` has is from
+    an older bundled file and is dropped), a list its length (`over` goes item by item, null =
+    the bundled item). From `over` only a measurement counts: a number with its flags, or a point,
+    that is not estimated replaces the bundled one's measurement (MEASUREMENT_KEYS); what describes
+    it (label, toward) stays the bundled file's. An estimate in `over` is an old copy of a bundled
+    one, so the bundled one (maybe newer) stays.
+    """
+    if _measured(over):
+        if over.get('estimated'):
+            return copy.deepcopy(base)
+        described = {k: v for k, v in base.items() if k not in MEASUREMENT_KEYS} if isinstance(base, dict) else {}
+        return copy.deepcopy({**described, **{k: v for k, v in over.items() if k in MEASUREMENT_KEYS}})
+    if isinstance(base, dict) and isinstance(over, dict):
+        return {k: merged(v, over[k]) if k in over else copy.deepcopy(v) for k, v in base.items()}
+    if isinstance(base, list) and isinstance(over, list) and len(base) == len(over):
+        return [copy.deepcopy(b) if o is None else merged(b, o) for b, o in zip(base, over)]
+    return copy.deepcopy(base)
+
+
+def overlay(base, new):
+    """
+    What `new` (the survey changed in the 3D room) changes on `base` (the bundled one): the
+    measurements that differ, for data/rig_survey.json, so merged(base, overlay(base, new)) == new.
+    None: nothing.
+    """
+    if _measured(base) or _measured(new):
+        return None if new == base else new
+    if isinstance(base, dict) and isinstance(new, dict):
+        out = {k: d for k, v in new.items() if k in base for d in (overlay(base[k], v),) if d is not None}
+        return out or None
+    if isinstance(base, list) and isinstance(new, list) and len(base) == len(new):
+        items = [overlay(b, n) for b, n in zip(base, new)]
+        return None if all(i is None for i in items) else items
+    return None if new == base else new
+
+
+def _position_name(keys):
+    """("y",) -> fixed.y; ("choices", c, "options", o, "at", "x") -> places.c.o.x"""
+    return f'fixed.{keys[0]}' if len(keys) == 1 else f'places.{keys[1]}.{keys[3]}.{keys[5]}'
+
+
+def _check_edit_target(cart_id, cart, keys):
+    """A number edit must change something the cart has (an offset, a fixed position, a place)."""
+    kind = keys[0]
+    if kind == 'offsets' and keys[1] not in (cart.get('offsets') or {}):
+        raise SurveyError(f'{cart_id} has no offset {keys[1]}')
+    if kind in ROOM_AXES and kind not in cart:
+        raise SurveyError(f'{cart_id} is not fixed along {kind}: it moves there, or a choice puts it there')
+    if kind == 'choices':
+        _, choice, _, option, _, axis = keys
+        at = ((((cart.get('choices') or {}).get(choice) or {}).get('options') or {}).get(option) or {}).get('at') or {}
+        if axis not in at:
+            raise SurveyError(f'{cart_id}: {choice} {option} has no place along {axis}')
 
 
 class RoomConfig:
     """
-    The survey and the axis table built from it, reloaded when its file changes. The first
-    existing path wins (data/rig_survey.json overrides the bundled mcc/rig_survey.json). A broken
-    edit keeps the last good survey and reports the error instead of taking the room down.
+    The survey and the axis table built from it, reloaded when one of its files changes. The last
+    path is the base (the bundled mcc/rig_survey.json); each existing path before it brings its
+    measurements on top (merged: data/rig_survey.json, where the 3D room's edits are written, and
+    only they: overlay). So what the bundled file adds or re-estimates shows up even when a data
+    copy exists, what it drops goes, and a measured number stays. A broken edit keeps the last
+    good survey and reports the error instead of taking the room down.
     """
 
     def __init__(self, paths):
@@ -557,24 +711,34 @@ class RoomConfig:
         self._error = None
         self._signature = None
         self._path = None
+        self._raw = None
+        self._base = None       # the survey under the first path (None: only that path exists)
 
     def _reload(self):
-        path = next((p for p in self._paths if os.path.isfile(p)), None)
-        if path is None:
+        found = [p for p in self._paths if os.path.isfile(p)]
+        if not found:
             self._error, self._signature = f'No rig survey at {" or ".join(self._paths)}', None
             return
         try:
-            signature = (path, os.path.getmtime(path))
+            signature = tuple((p, os.path.getmtime(p)) for p in found)
         except OSError:
             return
         if signature == self._signature:
             return
-        self._signature, self._path = signature, path
+        self._signature, self._path = signature, found[0]
+        where = found[0]
         try:
-            survey = load_survey(path)
-            self._survey, self._axes, self._error = survey, survey.axes(), None
+            raw = base = None
+            for where in reversed(found):
+                with open(where, encoding='utf-8') as f:
+                    layer = json.load(f)
+                raw = layer if raw is None else merged(raw, layer)
+                if where != self._paths[0]:
+                    base = raw
+            survey = parse_survey(raw)
+            self._survey, self._axes, self._raw, self._base, self._error = survey, survey.axes(), raw, base, None
         except (OSError, ValueError) as e:
-            self._error = f'{path}: {e}'
+            self._error = f'{where}: {e}'
             log.error('Rig survey not loaded (%s); keeping the previous one', self._error)
 
     def axes(self):
@@ -595,36 +759,64 @@ class RoomConfig:
 
     def edit_cart(self, cart_id, changes):
         """
-        Change a cart's tracked point (distance / above) and rotation radius, e.g.
-        {"tracked_point": {"distance": 15}, "rotation_radius": 30}. A number typed in is a
-        measurement: it loses its "estimated" flag and its basis says where it was set (a value
-        that does not change keeps both). Written to the first path (data/rig_survey.json, a copy of
-        the file in use the first time) after the changed survey is checked. Returns the survey.
-        Raises SurveyError (nothing written).
+        Change a cart's numbers from the 3D room (cart_edits: measured points, fixed position,
+        choice places, rotation radius, offsets, tracked point), e.g.
+        {"points": {"x": [{"fw": 0, "cm": 32, "from": "left"}, {"fw": 2746, "cm": 36, "from": "right"}]},
+         "rotation_radius": 30, "offsets": {"speaker_height": 13}}.
+        A number typed in is a measurement: it loses its "estimated" flag and its basis says where
+        it was set (a value, or a point, that does not change keeps both). After the changed survey
+        is checked, the measurements that differ from the bundled file are written to the first
+        path (data/rig_survey.json, overlay). Returns the survey. Raises SurveyError (nothing written).
         """
-        edits = cart_edits(changes)
+        numbers, points = cart_edits(changes)
         with self._lock:
             self._reload()
-            if self._path is None:
+            if self._raw is None:
                 raise SurveyError(self._error or 'No rig survey to change')
-            with open(self._path, encoding='utf-8') as f:
-                raw = json.load(f)
-            cart = (raw.get('carts') or {}).get(cart_id)
+            cart = (self._raw.get('carts') or {}).get(cart_id)
             if not isinstance(cart, dict):
-                raise SurveyError(f'No cart {cart_id!r} in {self._path}')
-            changed = copy.deepcopy(raw)
+                raise SurveyError(f'No cart {cart_id!r} in the rig survey')
+            changed = copy.deepcopy(self._raw)
+            room = changed.get('room') or {}
+            host_cart = changed['carts'][cart_id]
             basis = f'set in the 3D room on {date.today().isoformat()}'
-            for keys, value in edits:
-                host = changed['carts'][cart_id]
+            for keys, value, wall in numbers:
+                _check_edit_target(cart_id, cart, keys)
+                host = host_cart
                 for key in keys[:-1]:
                     host = host.setdefault(key, {})
-                if _maybe_estimated(host.get(keys[-1]))[0] != value:
-                    host[keys[-1]] = {'value': value, 'basis': basis}
+                prev = host.get(keys[-1])
+                if wall is None:
+                    same, number = _maybe_estimated(prev)[0] == value, {'value': value}
+                else:                           # a position: cm from a wall of its axis
+                    axis, name = keys[-1], _position_name(keys)
+                    if value > room.get(axis, 0):
+                        raise SurveyError(f'{name}: {value:g} cm from the {wall} wall is outside the room (0 … {room.get(axis, 0):g} cm)')
+                    old = _position(prev, axis, room, name)
+                    same, number = (old.cm, old.wall) == (value, wall), {'value': value, 'from': wall}
+                if not same:      # a measurement now: keeps its label, loses "estimated" and the old basis
+                    keep = {k: v for k, v in prev.items() if k not in ('value', 'from', 'estimated', 'basis')} \
+                        if isinstance(prev, dict) else {}
+                    host[keys[-1]] = {**keep, **number, 'basis': basis}
+            for name, new in points.items():
+                axis = (host_cart.get('axes') or {}).get(name)
+                if not isinstance(axis, dict) or not axis.get('points'):
+                    raise SurveyError(f'{cart_id} has no measured axis {name!r}')
+                if len(new) != len(axis['points']):
+                    raise SurveyError(f'points.{name}: send all {len(axis["points"])} of its points')
+                limits = CHANNELS[axis['ch']].limits if axis.get('ch') in CHANNELS else None
+                for i, p in enumerate(new):
+                    if p['from'] in WALLS and p['cm'] > room.get(WALLS[p['from']][0], 0):
+                        raise SurveyError(f'points.{name}[{i}]: {p["cm"]:g} cm from the {p["from"]} wall is outside the room')
+                    if limits and not limits[0] <= p['fw'] <= limits[1]:
+                        raise SurveyError(f'points.{name}[{i}].fw: {CHANNELS[axis["ch"]].move} takes {limits[0]} … {limits[1]}')
+                axis['points'] = [old if (old.get('fw'), old.get('cm'), old.get('from')) == (p['fw'], p['cm'], p['from'])
+                                  else {**p, 'basis': basis} for old, p in zip(axis['points'], new)]
             try:
                 survey = parse_survey(changed)
             except (SurveyError, ValueError, TypeError) as e:
                 raise SurveyError(f'Not saved: {e}') from e
-            write_json_atomic(self._paths[0], changed)
+            write_json_atomic(self._paths[0], changed if self._base is None else overlay(self._base, changed) or {})
             self._signature = None
             self._reload()
             return survey

@@ -3,8 +3,9 @@ What the 3D room's side panel and Live mode rely on beyond moving one axis:
 
   - a cart that turns names its tracked point (the yellow dot on a mic ring, the HATS mouth):
     distance from the reference point, turning with the rotation, and height above it
-  - the side panel changes those numbers (and the rotation radius): written to
-    data/rig_survey.json, never to the bundled file; a typed number is a measurement
+  - the side panel changes those numbers (and the rotation radius, and the speaker rows from the
+    Speakers Settings): written to data/rig_survey.json, never to the bundled file; a typed number
+    is a measurement; the bundled file stays the base under an older data copy
   - order rules: along an axis the carts stay in order (Front ceiling Y >= HAT Y >= Rear ceiling Y),
     checked after every step of a job
   - Home of one cart: its device's Home sequence with the before-home rules applied, on the rig
@@ -18,10 +19,10 @@ import math
 import pytest
 
 from helpers import apply, finished, simulate
-from mcc import pi_client, services
+from mcc import pi_client, services, speakers
 from mcc.room import RoomConfig, SurveyError, load_survey, parse_survey
 from mcc.room.jobs import home_plan
-from mcc.room.survey import SURVEY_FILE
+from mcc.room.survey import SURVEY_FILE, merged, overlay
 
 from conftest import SURVEY
 
@@ -106,6 +107,7 @@ def test_an_edit_goes_to_the_data_copy_and_is_a_measurement(config):
     before = (tmp / 'bundled.json').read_text(encoding='utf-8')
     survey = cfg.edit_cart('hat', {'tracked_point': {'above': 60}})
     assert survey.carts['hat'].tracked_point.above[:2] == (60, False)                 # no longer estimated
+    assert cfg.survey().carts['hat'].tracked_point.above[:2] == (60, False)           # also read back
     assert 'set in the 3D room on' in survey.carts['hat'].tracked_point.above[2]
     assert survey.carts['hat'].tracked_point.distance[2] == "from the user: the mouth is not at the turntable's edge"
     assert (tmp / 'bundled.json').read_text(encoding='utf-8') == before
@@ -128,12 +130,139 @@ def test_an_unchanged_number_keeps_its_flag(config):
     ({'tracked_point': {'above': True}}, 'tracked_point.above must be a number -500 … 500 cm'),
     ({'rotation_radius': 501}, 'rotation_radius must be a number 0 … 500 cm'),
     ({'rotation_radius': math.nan}, 'rotation_radius must be a number'),
+    ({'offsets': {}}, 'offsets: send'),
+    ({'offsets': {'speaker_height': -1}}, 'offsets.speaker_height must be a number 0 … 500 cm'),
+    ({'offsets': {'display_face': 3}}, 'hat has no offset display_face'),
 ])
 def test_bad_edits_are_refused_and_nothing_is_written(config, changes, message):
     cfg, tmp = config
     with pytest.raises(SurveyError, match=message):
         cfg.edit_cart('hat', changes)
     assert not (tmp / 'data' / 'rig_survey.json').exists()
+
+
+def test_the_speaker_rows_are_edited_like_the_tracked_point(config):
+    """The Speakers Settings: a speaker's height and the gaps between rows (offsets of the cart)."""
+    cfg, _ = config
+    survey = cfg.edit_cart('cameraLift', {'offsets': {'speaker_height': 14, 'gap_56_78': 11}})
+    for off in (survey.carts['cameraLift'].offsets, cfg.survey().carts['cameraLift'].offsets):   # also read back
+        assert off['speaker_height'][:2] == (14, False)                  # typed: a measurement
+        assert off['gap_56_78'][:2] == (11, True)                        # unchanged: still estimated
+    assert speakers.lift_of(survey).rows_above == (82, 57, 32, 7)        # 7 + 14 + 11, ...
+    assert speakers.lift_of(cfg.survey()).rows_above == (82, 57, 32, 7)
+    assert cfg.survey().carts['cameraLift'].offset_labels['speaker_height'] == 'Speaker height'   # the label stays
+
+
+def test_an_older_data_copy_keeps_only_its_measurements(config):
+    """data/rig_survey.json as older versions wrote it (the whole survey): what the bundled file
+    adds, drops, re-estimates or names shows up; the numbers set in the 3D room stay."""
+    cfg, tmp = config
+    raw = json.load(open(SURVEY_FILE, encoding='utf-8'))
+    lift = raw['carts']['cameraLift']
+    raw['carts']['hat']['tracked_point']['above'] = {'value': 73, 'basis': 'set in the 3D room'}   # edited
+    del lift['offsets']['gap_34_56']                                     # not in the file back then
+    lift['offsets']['row_spacing'] = {'value': 24, 'estimated': True, 'basis': '3D model'}   # dropped since
+    lift['offsets']['speaker_height'] = {'value': 12, 'estimated': True, 'basis': 'an older guess'}
+    lift['offsets']['speaker_front'] = {'value': 25, 'basis': 'set in the 3D room'}   # measured before it had a label / toward
+    lift['y'] = {'value': 490, 'estimated': True, 'basis': 'the old room drawing'}
+    lift['reference'] = 'an older reference'
+    (tmp / 'data').mkdir()
+    (tmp / 'data' / 'rig_survey.json').write_text(json.dumps(raw), encoding='utf-8')
+    survey = cfg.survey()
+    c = survey.carts['cameraLift']
+    assert survey.carts['hat'].tracked_point.above == (73, False, 'set in the 3D room')   # not estimated again
+    assert c.offsets['gap_34_56'][0] == 11 and 'row_spacing' not in c.offsets
+    assert c.offsets['speaker_height'][0] == 13                         # an estimate: the bundled one
+    assert c.offsets['speaker_front'][:2] == (25, False)                 # measured: stays,
+    assert (c.offset_labels['speaker_front'], c.offset_toward['speaker_front']) == ('Speaker front', 'dixie')   # described by the bundled file
+    assert (c.fixed['y'].cm, c.fixed['y'].wall) == (17, 'elevator') and c.reference.startswith('Back of the back plate')
+    assert cfg.info() == {'path': str(tmp / 'data' / 'rig_survey.json'), 'error': None}
+    cfg.edit_cart('cameraLift', {'offsets': {'speaker_height': 14}})    # the next save keeps only measurements
+    kept = json.loads((tmp / 'data' / 'rig_survey.json').read_text(encoding='utf-8'))
+    assert kept == {'carts': {'hat': {'tracked_point': {'above': {'value': 73, 'basis': 'set in the 3D room'}}},
+                              'cameraLift': {'offsets': {
+                                  'speaker_height': {'label': 'Speaker height', 'value': 14,
+                                                     'basis': kept['carts']['cameraLift']['offsets']['speaker_height']['basis']},
+                                  'speaker_front': {'label': 'Speaker front', 'toward': 'dixie', 'value': 25, 'basis': 'set in the 3D room'}}}}}
+
+
+def test_the_data_copy_lays_measurements_over_the_bundled_file():
+    base = {'a': {'b': 1, 'c': [1, 2]}, 'd': 'x', 'n': {'label': 'N', 'toward': 'dixie', 'value': 57, 'estimated': True, 'basis': 'a guess'},
+            'pts': [{'fw': 0, 'cm': 1, 'estimated': True}, {'fw': 9, 'cm': 2}]}
+    over = {'a': {'b': 2, 'c': [3]}, 'd': 'y', 'e': 1, 'n': {'label': 'old', 'value': 60, 'basis': 'typed'},
+            'pts': [{'fw': 0, 'cm': 5}, None]}
+    assert merged(base, over) == {'a': {'b': 1, 'c': [1, 2]}, 'd': 'x',                # not measurements: bundled
+                                  'n': {'value': 60, 'basis': 'typed', 'label': 'N', 'toward': 'dixie'},   # measured; described by base
+                                  'pts': [{'fw': 0, 'cm': 5}, {'fw': 9, 'cm': 2}]}      # item by item, null = bundled
+    assert base['n']['value'] == 57                                       # untouched
+    assert merged(base, {'n': {'value': 50, 'estimated': True}})['n']['value'] == 57    # an old estimate: bundled
+    new = merged(base, over)
+    assert overlay(base, new) == {'n': new['n'], 'pts': [{'fw': 0, 'cm': 5}, None]}   # only what was measured
+    assert merged(base, overlay(base, new)) == new and overlay(base, base) is None
+
+
+def test_a_measured_point_is_edited_like_a_tape_measurement(config):
+    """The cart's Settings: "at firmware fw the reference point is cm from wall W", per point."""
+    cfg, tmp = config
+    survey = cfg.edit_cart('rearCeiling', {'points': {'y': [{'fw': 0, 'cm': 21, 'from': 'dixie'},
+                                                           {'fw': 3975, 'cm': 102.5, 'from': 'elevator'}]}})
+    a = survey.axis('rearCeiling.y')
+    assert a.to_room(0) == 21 and a.points[0].basis.startswith('set in the 3D room on') and not a.points[0].estimated
+    assert a.points[1].estimated                                          # the far end did not change: still estimated
+    assert cfg.survey().axis('rearCeiling.y').to_room(0) == 21              # read back
+    survey = cfg.edit_cart('rearCeiling', {'points': {'y': [{'fw': 0, 'cm': 21, 'from': 'dixie'},
+                                                           {'fw': 3975, 'cm': 100, 'from': 'elevator'}]}})
+    assert survey.axis('rearCeiling.y').measured                           # both ends measured: it moves for real now
+
+
+def test_fixed_positions_and_choice_places_are_edited(config):
+    """A position is cm from a wall of its axis, as a point is."""
+    cfg, tmp = config
+    survey = cfg.edit_cart('dixie', {'fixed': {'y': {'cm': 46, 'from': 'dixie'}, 'x': {'cm': 170.5, 'from': 'left'}}})
+    assert survey.carts['dixie'].fixed['y'][:2] == (46, False)
+    raw = json.loads((tmp / 'data' / 'rig_survey.json').read_text(encoding='utf-8'))
+    assert set(raw['carts']['dixie']) == {'y'}                            # x the middle as before: not written
+    survey = cfg.edit_cart('cameraLift', {'fixed': {'y': {'cm': 20, 'from': 'elevator'}}})
+    y = survey.carts['cameraLift'].fixed['y']
+    assert (y.at, y.cm, y.wall, y.estimated) == (500, 20, 'elevator', False)
+    assert cfg.survey().carts['cameraLift'].fixed['y'].at == 500           # read back
+    survey = cfg.edit_cart('cameraLift', {'places': {'cameras': {'left': {'x': {'cm': 151, 'from': 'right'}}}}})
+    at = survey.carts['cameraLift'].choices['cameras'].at
+    assert at['left']['x'][:2] == (190, False) and at['left']['x'].wall == 'right' and at['right']['x'].estimated
+
+
+@pytest.mark.parametrize('cart, changes, message', [
+    ('hat', {'points': {'x': [{'fw': 0, 'cm': 30, 'from': 'left'}]}}, 'send all 2 of its points'),
+    ('hat', {'points': {'x': [{'fw': 0, 'cm': 342, 'from': 'left'}, {'fw': 2808, 'cm': 30, 'from': 'right'}]}},
+     '342 cm from the left wall is outside the room'),
+    ('cameraLift', {'points': {'z': [{'fw': 80, 'cm': 26, 'from': 'floor'}, {'fw': 182, 'cm': 125, 'from': 'floor'}]}},
+     r'points.z\[0\].fw: ESP takes 82 … 182'),
+    ('hat', {'points': {'x': [{'fw': 0, 'cm': 30, 'from': 'floor'}, {'fw': 2808, 'cm': 30, 'from': 'right'}]}},
+     'Not saved: .*same room axis'),
+    ('hat', {'points': {'x': [{'fw': 'a', 'cm': 30, 'from': 'left'}]}}, r'points.x\[0\].fw must be a number'),
+    ('hat', {'points': {'rot': [{'fw': 0, 'cm': 0, 'from': 'left'}]}}, "hat has no measured axis 'rot'"),
+    ('hat', {'fixed': {'x': {'cm': 100, 'from': 'left'}}}, 'hat is not fixed along x'),
+    ('dixie', {'fixed': {'y': {'cm': 600, 'from': 'dixie'}}}, 'fixed.y: 600 cm from the dixie wall is outside the room'),
+    ('dixie', {'fixed': {'y': 46}}, r'fixed.y: send \{"cm", "from"\}'),
+    ('dixie', {'fixed': {'y': {'cm': 46, 'from': 'left'}}}, 'fixed.y.from: along y it is measured from the dixie or elevator wall'),
+    ('cameraLift', {'places': {'cameras': {'left': {'y': {'cm': 100, 'from': 'dixie'}}}}}, 'cameras left has no place along y'),
+    ('hat', {'room': {}}, 'Cannot change room here'),
+])
+def test_bad_number_edits_are_refused(config, cart, changes, message):
+    cfg, tmp = config
+    with pytest.raises(SurveyError, match=message):
+        cfg.edit_cart(cart, changes)
+    assert not (tmp / 'data' / 'rig_survey.json').exists()
+
+
+def test_no_edit_while_a_job_runs(rig, monkeypatch, tmp_path):
+    bundled = tmp_path / 'bundled.json'
+    bundled.write_text(open(SURVEY_FILE, encoding='utf-8').read(), encoding='utf-8')
+    monkeypatch.setattr(services.room, 'config', RoomConfig([str(tmp_path / 'data.json'), str(bundled)]))
+    monkeypatch.setattr(services.room, 'current', lambda: {'state': 'running'})
+    resp = rig.client.patch('/api/room/survey/carts/dixie', json={'fixed': {'y': 46}})
+    assert resp.status_code == 409 and 'job is running' in resp.get_json()['error']
+    assert not (tmp_path / 'data.json').exists()
 
 
 def test_a_cart_without_rotation_cannot_get_a_tracked_point(config):

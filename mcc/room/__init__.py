@@ -24,10 +24,13 @@ reconnect all make the Arduino forget every position, silently. The Pi reports a
 `arduino_session` that changes on every restart; when it changes, every axis on that
 device counts as not homed. Nothing is homed automatically: a setup that needs an axis that
 is not homed is refused (409) until someone homes it by hand (Home on the Devices page,
-Home & park, Home all devices), and the Devices page asks before an absolute move on it.
+Home & park), and the Devices page asks before an absolute move on it.
 
 Positions are what we last *sent*, not measured: the steppers are open loop, and asking
-the firmware (SXP...) would just echo its own step count back.
+the firmware (SXP...) just echoes its own step count back. The answer still tells that the axis
+is homed and where the firmware thinks it is: "Check all positions" (Devices page and 3D room,
+mcc/positions.py) asks every axis and records each answer (Room.read_position), so an axis homed
+on the Pi page counts as homed here after a check. TP is the exception: it only says homed.
 
 Simulation (no Pis yet)
 -----------------------

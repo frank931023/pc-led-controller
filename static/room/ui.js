@@ -94,6 +94,20 @@ export function confirmBox({ title, html = '', ok = 'OK', cancel = 'Cancel', dan
   });
 }
 
+/**
+ * A dialog the caller fills and wires up itself (a form with a drawing). `cls` is added to the box.
+ * Escape closes it (a click outside does not: typed numbers would be lost). Returns {box, close}.
+ */
+export function openBox(inner, cls = '') {
+  const ov = shell(inner);
+  const box = ov.querySelector('.bx');
+  if (cls) box.classList.add(cls);
+  const close = () => teardown(ov, onKey);
+  const onKey = (e) => { if (e.key === 'Escape') close(); };
+  document.addEventListener('keydown', onKey);
+  return { box, close };
+}
+
 /** A dialog with one button: why something cannot be done. Resolves when closed. `html` must already be escaped. */
 export function alertBox({ title, html = '', ok = 'OK' } = {}) {
   return new Promise((resolve) => {

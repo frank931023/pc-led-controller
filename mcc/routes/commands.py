@@ -1,11 +1,13 @@
-"""Talking to one Pi: connection test, its command catalog and log, sending a command."""
+"""Talking to one Pi: connection test, its command catalog and log, sending a command, asking
+where its axes are."""
 
 import time
 
 from flask import Blueprint, request
 
-from .. import pi_client, services
+from .. import pi_client, positions, services
 from ..dispatch import CommandError, resolve_timeout, run
+from ..room import RoomError
 from ..room.axes import CHANNELS, home_needed
 from ..web import BAD_JSON, fail, json_object, ok
 
@@ -91,6 +93,19 @@ def home_check(pi_id):
             unhomed.append({'command': cmd, 'channel': ch, 'axis': CHANNELS[ch].title,
                             'home_command': CHANNELS[ch].home})
     return ok(pi_id=pi_id, unhomed=unhomed)
+
+
+@bp.post('/api/pi/<pi_id>/positions')
+def check_positions(pi_id):
+    """
+    Ask every axis of this device where it is (SXP, RP, EGP, TP...): a position means it is
+    homed, and the room records it (homed + that position). Nothing moves. Each axis is known,
+    needs_home or no_answer: see mcc/positions.py.
+    """
+    try:
+        return ok(**positions.check(pi_id))
+    except RoomError as e:
+        return fail(str(e), e.http_status)
 
 
 @bp.post('/api/pi/<pi_id>/command')

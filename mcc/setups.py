@@ -38,6 +38,7 @@ import shutil
 import threading
 from datetime import datetime
 
+from .speakers import stack_of
 from .storage import write_json_atomic
 
 SETUP_ID_RE = re.compile(r'^[A-Za-z0-9_.-]{1,64}$')
@@ -139,10 +140,9 @@ def _old_axes(survey):
     room = survey.room
     x = lambda v: v * 100 + room['x'] / 2               # noqa: E731
     y = lambda v: room['y'] / 2 - v * 100               # noqa: E731
-    offset = lambda cart, name: survey.carts[cart].offsets[name][0]      # noqa: E731
     table_top = lambda v: (v + OLD_TABLE_THICKNESS) * 100                # noqa: E731
     return {
-        'speakers.lift': ('cameraLift.z', lambda v: v * 100 - offset('cameraLift', 'array_centre_above')),
+        'speakers.lift': ('cameraLift.z', lambda v: v * 100 - stack_of(survey.carts['cameraLift']).top / 2),
         'hats.x': ('hat.x', x), 'hats.z': ('hat.y', y),
         'hats.mrp': ('hat.z', lambda v: v * 100 - survey.carts['hat'].tracked_point.above[0]),     # the mouth
         'hats.rot': ('hat.rot', float),

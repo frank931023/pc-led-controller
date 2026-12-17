@@ -4,8 +4,10 @@ which column command and which ESP bring each speaker's centre to the chosen hei
 
 The elevator comes from rig_survey.json: ESP 82 puts the bottom of speakers 7 and 8 26 cm above
 the floor, ESP 182 125 cm (0.99 cm per ESP); the rows' centres are 78.5 / 54.5 / 30.5 / 6.5 cm
-above that point (array centre 42.5 cm, rows 24 cm apart).
+above that point (speakers 13 cm tall, 11 cm apart: the offsets speaker_height and gap_*).
 """
+from dataclasses import replace
+
 import pytest
 
 from mcc import services, speakers
@@ -20,6 +22,30 @@ LIFT = speakers.lift_of(load_survey())
 def test_the_lift_is_the_measured_elevator_line():
     assert LIFT.esp == (82, 182) and LIFT.to_cm(82) == pytest.approx(26) and LIFT.to_cm(182) == pytest.approx(125)
     assert LIFT.rows_above == (78.5, 54.5, 30.5, 6.5) and LIFT.estimated
+
+
+def with_stack(**cm):
+    cart = load_survey().carts['cameraLift']
+    return replace(cart, offsets={**cart.offsets, **{k: (v, False, '') for k, v in cm.items()}})
+
+
+def test_the_rows_stack_up_from_a_speaker_height_and_the_gaps():
+    """Bottom row: half a speaker up; each row above: one speaker height and the gap below it higher."""
+    stack = speakers.stack_of(with_stack(speaker_height=10, gap_12_34=5, gap_34_56=8, gap_56_78=2))
+    assert stack.rows_above == (50, 35, 17, 5) and stack.top == 55 and not stack.estimated
+    assert speakers.stack_of(load_survey().carts['cameraLift']).top == 85        # 4 x 13 + 3 x 11
+
+
+@pytest.mark.parametrize('cm, message', [
+    ({'speaker_height': 0}, 'a speaker height above 0'),
+    ({'gap_34_56': -1}, 'no gap below 0'),
+])
+def test_a_stack_that_cannot_be(cm, message):
+    with pytest.raises(SpeakerError, match=message):
+        speakers.stack_of(with_stack(**cm))
+    cart = load_survey().carts['cameraLift']
+    with pytest.raises(SpeakerError, match="needs the offset 'gap_12_34'"):
+        speakers.stack_of(replace(cart, offsets={k: v for k, v in cart.offsets.items() if k != 'gap_12_34'}))
 
 
 # ════════════════════════════════════════════════════════════════════════════

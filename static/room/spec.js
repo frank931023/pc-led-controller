@@ -53,7 +53,7 @@ export const SPEC = {
   speakerArray: {
     cols: 2,              // [drawing]
     rows: 4,              // [drawing]
-    spacingX: 0.46,       // [guess] column centre distance <- controls how far apart left/right are
+    spacingX: 0.46,       // [guess] column centre distance until the survey says (the slider's left / right places)
     spacingY: 0.24,       // [guess] row centre distance
     /** Each driver is a bar wider than it is tall, not round */
     speaker: {

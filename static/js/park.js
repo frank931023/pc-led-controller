@@ -1,6 +1,6 @@
 'use strict';
 
-// Parking position per device, "Home & park" and "Home all devices".
+// Parking position per device and "Home & park" (one device at a time: there is no Home all).
 
 // ===== Parking position =====
 
@@ -104,39 +104,4 @@ async function parkDevice(id) {
   if (result === 'ok') toast(`${label(id)}: homed${Object.keys(state.devices[id].park || {}).length ? ' and parked' : ''}`);
   else if (result === 'skipped') toast(`${label(id)} is busy`, 'error');
   else toast(`${label(id)}: stopped — see the command log`, 'error');
-}
-
-async function homeAll() {
-  const ids = deployedIds();                    // a Pi without an IP is not deployed yet: skip it
-  if (!ids.length) { toast('No Pi has an IP address yet', 'error'); return; }
-  // The question lists exactly what will run: a device whose controls are locked is left out,
-  // by the same rule as its own panel (controlsLock).
-  await Promise.all(ids.map(loadCatalog));
-  const plan = [];
-  const leftOut = [];
-  for (const id of ids) {
-    const lock = controlsLock(id);
-    if (lock) leftOut.push(`• ${label(id)}: ${lock}`);
-    else plan.push({ id, cmds: parkSteps(state.catalogs[id], state.devices[id]).map((s) => s.cmd) });
-  }
-  if (!plan.length) { toast('No device is ready: see each device\'s panel', 'error'); return; }
-  const intro = `${PARK_INTRO} All devices move at the same time.`
-    + (leftOut.length ? `\n\nLeft out (not ready):\n${leftOut.join('\n')}` : '');
-  if (!(await confirmMoves(`Home all ${plan.length} devices?`, plan, intro))) return;
-  const btn = $('#btn-home-all');
-  btn.disabled = true;
-  btn.textContent = 'Homing…';
-
-  // Devices run in parallel; inside one device the steps go one after another — home
-  // sequence from that Pi's catalog, then its parking position — and stop at the first failure.
-  const results = await Promise.all(plan.map((p) => homeAndPark(p.id)));
-
-  btn.disabled = false;
-  btn.textContent = 'Home all devices';
-  const n = (k) => results.filter((r) => r === k).length;
-  const parts = [`${n('ok')} done`];
-  if (n('failed')) parts.push(`${n('failed')} failed`);
-  if (n('skipped')) parts.push(`${n('skipped')} busy, skipped`);
-  if (leftOut.length) parts.push(`${leftOut.length} not ready, left out`);
-  toast(`Home all: ${parts.join(', ')}`, n('failed') ? 'error' : 'info');
 }
