@@ -247,6 +247,34 @@ class Cart:
     offset_toward: dict = field(default_factory=dict)   # name -> the wall it points to from the reference point (optional)
     tracked_point: TrackedPoint | None = None
 
+    def reach_along(self, axis, room):
+        """(lowest, highest) room cm the reference point can be at along a room axis: where it stands,
+        its travel, or its choice's places; else the middle of the room (the floor along z)."""
+        if axis in self.fixed:
+            return self.fixed[axis].at, self.fixed[axis].at
+        for a in self.axes.values():
+            if a.room_axis == axis:
+                return a.span
+        places = [p[axis].at for c in self.choices.values() for p in c.at.values() if axis in p]
+        if places:
+            return min(places), max(places)
+        middle = 0.0 if axis == 'z' else room[axis] / 2
+        return middle, middle
+
+    def offsets_beyond_walls(self, room):
+        """Each offset that points to a wall (toward) and, from somewhere the reference point can be,
+        ends beyond that wall: a number measured from the wrong wall, or too big."""
+        out = []
+        for name, wall in self.offset_toward.items():
+            axis, far = WALLS[wall]
+            low, high = self.reach_along(axis, room)
+            gap = room[axis] - high if far else low
+            value = self.offsets[name][0]
+            if value > gap + 1e-9:
+                out.append(f'{self.offset_labels.get(name) or name}: the reference point can be {gap:g} cm from the '
+                           f'{wall} wall, so {value:g} cm toward it ends {value - gap:g} cm beyond the wall')
+        return out
+
     def view(self):
         return {
             'id': self.id, 'device': self.device, 'label': self.label, 'model': self.model,
@@ -911,6 +939,9 @@ class RoomConfig:
                 survey = parse_survey(changed)
             except (SurveyError, ValueError, TypeError) as e:
                 raise SurveyError(f'Not saved: {e}') from e
+            beyond = survey.carts[cart_id].offsets_beyond_walls(survey.room)
+            if beyond:
+                raise SurveyError('Not saved: ' + '; '.join(beyond))
             if self._base is None:
                 write_json_atomic(self._paths[0], changed)
             else:

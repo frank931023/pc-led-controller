@@ -14,7 +14,9 @@
  *   Speakers               how the rows are stacked (speakers.js stackView: the drawing)
  *   Other points           the cart's other offsets (the display centre, ...)
  * An offset that points to a wall from the reference point (survey offset.toward: the speaker
- * front, the display face) is shown and drawn with the section of that wall's axis instead.
+ * front, the display face) is shown and drawn with the section of that wall's axis instead; it is
+ * marked red when, from somewhere the reference point can be, it ends beyond that wall (as the
+ * server refuses it: Cart.offsets_beyond_walls).
  * The tracked point (distance, above) stays in its own block of the card, where typing moves the
  * model at once.
  */
@@ -205,6 +207,7 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
         wall: p.from, cm: p.cm, est: a.points[i].estimated && same(p, a.points[i]) }));
       const at = ats[Math.max(0, fws.indexOf(homeFw))];         // offsets drawn from Home (or the first point)
       draw(`axis:${name}`, ax, [...marks, ...offsetMarks(`axis:${name}`, at)], [Math.min(...ats), Math.max(...ats)], ax === 'z' ? [] : zones(ax));
+      markBeyond(`axis:${name}`, ax, ats);
       pts.forEach((p, i) => {
         const el = box.querySelector(`[data-home="${name}.${i}"]`);
         if (el) el.textContent = p.fw === homeFw ? '⌂ Home' : '';
@@ -221,6 +224,7 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
       const at = atOf(room, k, p.from, p.cm);
       draw(`fixed:${k}`, k, [{ at, label: 'here', wall: p.from, cm: p.cm, est: f.estimated && samePos(p, saved.fixed[k]) },
         ...offsetMarks(`fixed:${k}`, at)], null, []);
+      markBeyond(`fixed:${k}`, k, [at]);
       box.querySelector(`[data-note="fixed:${k}"]`).innerHTML = k === 'z' ? ''
         : [`It stands ${bothWalls(k, at)}`, ...offsetNotes(`fixed:${k}`, k, at)].join('<br>');
     }
@@ -245,11 +249,20 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
   const offsetMarks = (key, at) => onStrip[key].map((k) => {
     const v = typed.offsets[k];
     return { at: at + (FAR.has(cart.offsets[k].toward) ? v : -v), label: cart.offsets[k].label || k, dimAt: at, cm: v,
-             est: cart.offsets[k].estimated && v === saved.offsets[k] };
+             toward: cart.offsets[k].toward, est: cart.offsets[k].estimated && v === saved.offsets[k] };
   });
+  /** How far an offset typed `v` toward `wall` ends beyond that wall from the reference point at `ats` (> 0: beyond). */
+  const beyondWall = (ax, wall, v, ats) => v - (FAR.has(wall) ? room[ax] - Math.max(...ats) : Math.min(...ats));
+  /** The offsets of a strip that end beyond their wall from anywhere in `ats` (room cm): marked red, not saved. */
+  const markBeyond = (key, ax, ats) => onStrip[key].forEach((k) => box.querySelector(`[data-k="offsets.${k}"]`)
+    .classList.toggle('beyond', beyondWall(ax, cart.offsets[k].toward, typed.offsets[k], ats) > 1e-9));
   const bothWalls = (ax, at) => `${esc(length(at))} from the ${WALL[ENDS[ax][0]]} · ${esc(length(room[ax] - at))} from the ${WALL[ENDS[ax][1]]}`;
-  const offsetNotes = (key, ax, at, where = '') => offsetMarks(key, at).map((m) =>
-    `${esc(m.label)}${where ? ` ${where}` : ''}: ${bothWalls(ax, m.at)}`);
+  const offsetNotes = (key, ax, at, where = '') => offsetMarks(key, at).map((m) => {
+    const beyond = beyondWall(ax, m.toward, m.cm, [at]);
+    const name = `${esc(m.label)}${where ? ` ${where}` : ''}`;
+    return beyond > 1e-9 ? `<span class="bad">${name}: ${esc(length(beyond))} beyond the ${WALL[m.toward]}</span>`
+      : `${name}: ${bothWalls(ax, m.at)}`;
+  });
   const samePos = (p, q) => p.cm === q.cm && p.from === q.from;
   const same = (p, q) => p.fw === q.fw && samePos(p, q);
 
@@ -319,7 +332,7 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
 
   box.querySelector('[data-a=no]').onclick = close;
   box.querySelector('[data-a=yes]').onclick = async () => {
-    if (box.querySelector('.bad')) { err.textContent = 'Fix the numbers marked red first'; err.hidden = false; return; }
+    if (box.querySelector('.bad, .beyond')) { err.textContent = 'Fix the numbers marked red first'; err.hidden = false; return; }
     const body = changes();
     if (!Object.keys(body).length) { close(); return; }
     let r;

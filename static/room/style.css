@@ -639,7 +639,7 @@ body[data-mode=live] #panel { box-shadow: inset 3px 0 0 var(--warn); }
 .csrow input { width: 76px; }
 .csrow select { width: auto; flex: none; }
 .csrow input:focus, .csrow select:focus { outline: none; border-color: var(--accent); }
-.csrow input.bad { border-color: var(--bad); }
+.csrow input.bad, .csrow input.beyond { border-color: var(--bad); }
 .csrow i { font-style: normal; color: var(--muted); font-size: 11px; }
 .csrow .est { color: var(--warn); font-size: 10px; }
 .csrow .cshome { color: var(--accent); font-size: 11px; }

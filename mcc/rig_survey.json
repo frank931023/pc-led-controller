@@ -202,11 +202,10 @@
           "points": [
             { "fw": 0, "from": "dixie", "cm": 67 },
             {
-              "fw": 2856,
-              "from": "dixie",
-              "cm": 352.6,
-              "estimated": true,
-              "basis": "no end switch before the HAT cart: travel as the Front table cart (2856), 1 mm per firmware unit"
+              "fw": 2750,
+              "from": "elevator",
+              "cm": 182,
+              "basis": "from the user on 2026-12-18: the Rear table cart at its max y"
             }
           ]
         },
@@ -257,10 +256,9 @@
       "model": "speakers",
       "reference": "Back of the back plate, in its middle, level with the bottom of speakers 7 and 8 (the lowest row)",
       "y": {
-        "value": 17,
+        "value": 12,
         "from": "elevator",
-        "estimated": true,
-        "basis": "3D model: the back of the back plate is 13 cm behind the speakers' middle, which the old room drawing put 30 cm from the elevator wall"
+        "basis": "from the user on 2026-12-18: elevator wall to the back plate"
       },
       "axes": {
         "z": {
@@ -325,8 +323,8 @@
         "speaker_front": {
           "label": "Speaker front",
           "toward": "dixie",
-          "value": 22,
-          "basis": "set in the 3D room on 2026-12-16"
+          "value": 18,
+          "basis": "from the user on 2026-12-18: back plate to the speaker front"
         }
       }
     }

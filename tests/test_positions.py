@@ -254,7 +254,13 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
   docListeners.click[0]({ target: { closest: (s) => (s === '[data-check-positions]' ? button : null) } });
   const during = button.textContent;
   await new Promise((r) => setTimeout(r, 50));
-  const out = { calls, before, during, first: seen[1], panel: panel().innerHTML, hidden: panel().hidden, button: button.textContent };
+  const out = { calls: [...calls], before, during, first: seen[1], panel: panel().innerHTML, hidden: panel().hidden, button: button.textContent };
+  // Check again with every axis answering a position
+  ANSWERS.a.data.axes[1] = ax('Y Axis', 'SYP', 'known', '40');
+  ANSWERS.c = { ok: true, data: { axes: [ax('Z Axis', 'SZP', 'known', '7')] } };
+  panel().listeners.click[0]({ target: { closest: () => ({ dataset: { pos: 'again' } }) } });
+  await new Promise((r) => setTimeout(r, 50));
+  out.allKnown = panel().innerHTML;
   panel().listeners.click[0]({ target: { closest: () => ({ dataset: { pos: 'close' } }) } });
   out.closed = panel().hidden;
   console.log(JSON.stringify(out));
@@ -284,13 +290,19 @@ def test_the_panel_opens_at_once_and_fills_in(panel):
     assert panel['button'] == 'Check all positions'
 
 
-def test_the_panel_says_how_much_is_not_done(panel):
+def test_the_panel_says_only_how_much_is_not_done(panel):
+    """One line to take in at a glance; what each axis answered is in its device's list."""
     html = panel['panel']
-    assert '3 of 4 axes know their position · 25% not done' in html
-    assert '1 needs a Home · 1 device not checked' in html
+    assert '<div class="p-sum">25% not done</div>' in html
+    for gone in ('know their position</div>', 'needs a Home', 'not checked', 'Nothing moves here'):
+        assert gone not in html
     assert 'Slider_Y needs homing' in html and '500 mm' in html and 'c is not in inventory.yml' in html
     assert '1 <small>homed (TP does not say where)</small>' in html              # not "1 mm"
     assert 'href="#device=a"' in html and 'Front table' in html
+
+
+def test_with_every_axis_known_it_is_0_percent_in_green(panel):
+    assert '<div class="p-sum ok">0% not done</div>' in panel['allKnown']
 
 
 @pytest.mark.parametrize('page', ['/', '/room', '/preview'])

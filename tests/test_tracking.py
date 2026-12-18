@@ -250,12 +250,40 @@ def test_fixed_positions_and_choice_places_are_edited(config):
     ('dixie', {'fixed': {'y': {'cm': 46, 'from': 'left'}}}, 'fixed.y.from: along y it is measured from the dixie or elevator wall'),
     ('cameraLift', {'places': {'cameras': {'left': {'y': {'cm': 100, 'from': 'dixie'}}}}}, 'cameras left has no place along y'),
     ('hat', {'room': {}}, 'Cannot change room here'),
+    # measured from the wrong wall: the camera lift drawn at the Dixie end, its speaker front through that wall
+    ('cameraLift', {'fixed': {'y': {'cm': 12, 'from': 'dixie'}}, 'offsets': {'speaker_front': 30}},
+     'Not saved: Speaker front: the reference point can be 12 cm from the dixie wall, '
+     'so 30 cm toward it ends 18 cm beyond the wall'),
+    ('dixie', {'offsets': {'display_face': 480}},
+     'Not saved: Display face: the reference point can be 475 cm from the elevator wall, '
+     'so 480 cm toward it ends 5 cm beyond the wall'),
 ])
 def test_bad_number_edits_are_refused(config, cart, changes, message):
     cfg, tmp = config
     with pytest.raises(SurveyError, match=message):
         cfg.edit_cart(cart, changes)
     assert not (tmp / 'data' / 'rig_survey.json').exists()
+
+
+def test_the_camera_lift_as_measured_from_the_elevator_wall(config):
+    """Elevator wall to the back of the back plate 12 cm, back plate to the speaker front 18 cm."""
+    cfg, _ = config
+    survey = cfg.edit_cart('cameraLift', {'fixed': {'y': {'cm': 12, 'from': 'elevator'}}, 'offsets': {'speaker_front': 18}})
+    lift = survey.carts['cameraLift']
+    assert lift.fixed['y'].at == 508 and lift.offsets['speaker_front'][:2] == (18, False)
+    assert lift.offsets_beyond_walls(survey.room) == []
+
+
+def test_an_offset_is_checked_from_every_place_the_cart_reaches():
+    """Along an axis it moves: from the end of its travel nearest the wall it points to."""
+    raw = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
+    raw['carts']['hat']['offsets'] = {'arm': {'label': 'Arm', 'toward': 'elevator', 'value': 150}}
+    survey = parse_survey(raw)                                      # HAT y 105 … 397 of 520
+    assert survey.carts['hat'].offsets_beyond_walls(survey.room) == [
+        'Arm: the reference point can be 123 cm from the elevator wall, so 150 cm toward it ends 27 cm beyond the wall']
+    raw['carts']['hat']['offsets']['arm'].update(toward='dixie', value=105)
+    survey = parse_survey(raw)
+    assert survey.carts['hat'].offsets_beyond_walls(survey.room) == []      # exactly at the Dixie wall
 
 
 def test_no_edit_while_a_job_runs(rig, monkeypatch, tmp_path):

@@ -5,7 +5,8 @@
  * other answer means it still needs a Home. Nothing moves.
  *
  * The answers fill a panel that stays open beside the page, not a dialog: everything else stays
- * usable while the devices answer. Any element with data-check-positions starts a check (each
+ * usable while the devices answer. Its top says one thing to take in at a glance, "n% not done"
+ * (green at 0%), with a bar; each device's axes and answers are listed below. Any element with data-check-positions starts a check (each
  * page's button) and says "Checking…" meanwhile.
  *
  * Plain script (no modules) so both pages can include it. The <script> tag's data-theme="dark|light"
@@ -139,12 +140,7 @@
     if (ui.error) headline = ui.error;
     else if (ui.running && !ui.ids.length) headline = 'Asking the control server…';
     else if (waiting) headline = `Asking ${waiting} of ${ui.ids.length} devices…`;
-    else if (done) headline = `All ${c.total} axes know their position`;
-    else headline = `${c.known} of ${c.total} axes know their position · ${notDone}% not done`;
-    const parts = [];
-    if (c.needs_home) parts.push(`${c.needs_home} need${c.needs_home === 1 ? 's' : ''} a Home`);
-    if (c.no_answer) parts.push(`${c.no_answer} no answer`);
-    if (failed) parts.push(`${failed} device${failed === 1 ? '' : 's'} not checked`);
+    else headline = `${notDone}% not done`;
 
     root.innerHTML = `
       <div class="p-top">
@@ -153,10 +149,7 @@
         <button class="p-x" data-pos="close" title="Close">×</button>
       </div>
       <div class="p-sum${done ? ' ok' : ''}">${esc(headline)}</div>
-      <div class="p-bar" title="${c.known} of ${c.total} known"><i style="width:${c.total ? (c.known / c.total) * 100 : 0}%"></i></div>
-      ${parts.length ? `<div class="p-parts">${esc(parts.join(' · '))}</div>` : ''}
-      <p class="p-note">A position means the axis is homed, and the control center records it.
-        Homing is done by hand on each device. Nothing moves here.</p>
+      <div class="p-bar" title="${c.known} of ${c.total} axes know their position"><i style="width:${c.total ? (c.known / c.total) * 100 : 0}%"></i></div>
       <div class="p-list">${ui.ids.map(deviceBlock).join('')}</div>`;
   }
 
@@ -202,8 +195,6 @@
   .mpos .p-sum.ok{color:var(--br)}
   .mpos .p-bar{margin-top:6px;height:6px;border-radius:3px;background:color-mix(in srgb,var(--bad) 18%,transparent);overflow:hidden}
   .mpos .p-bar i{display:block;height:100%;background:var(--br);transition:width .2s}
-  .mpos .p-parts{margin-top:5px;font-size:12px;color:var(--mu)}
-  .mpos .p-note{margin:8px 0 0;font-size:11px;color:var(--fa)}
   .mpos .p-list{margin-top:8px;overflow:auto;min-height:0}
   .mpos .p-dev{gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--ln)}
   .mpos .p-nm{font:inherit;color:var(--br);font-weight:600;text-decoration:none}

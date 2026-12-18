@@ -5,7 +5,8 @@ none of what they expect; these check that the real file is still something the 
 
   - it is read without an error, and has the shape of the sample (the same carts, axes, choices,
     offsets): what the tests check on the sample holds for it
-  - each axis goes through its own measurements; Home and the travel are inside the room
+  - each axis goes through its own measurements; Home, the travel and every offset that points to a
+    wall are inside the room
   - the file is laid out as the export writes it (format_survey), so committing an export shows
     only the numbers that changed
   - the shipped example setups only use axes and options it has
@@ -58,6 +59,11 @@ def test_home_and_the_travel_are_inside_the_room(real):
             continue
         room_axis = real.axis(ax.id).room_axis
         assert 0 <= ax.min <= ax.default <= ax.max <= real.room[room_axis], ax.id
+
+
+def test_every_offset_pointing_to_a_wall_ends_inside_the_room(real):
+    for cart in real.carts.values():
+        assert cart.offsets_beyond_walls(real.room) == [], cart.id
 
 
 def test_it_is_laid_out_as_the_export_writes_it():
