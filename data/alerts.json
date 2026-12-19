@@ -1,0 +1,24 @@
+{
+  "rules": {
+    "agent_down": {
+      "enabled": true
+    },
+    "cpu": {
+      "enabled": true,
+      "threshold": 80.0
+    },
+    "mem": {
+      "enabled": true,
+      "threshold": 90.0
+    },
+    "disk": {
+      "enabled": true,
+      "threshold": 90.0
+    },
+    "temp": {
+      "enabled": true,
+      "threshold": 80.0
+    }
+  },
+  "webhook_url": ""
+}

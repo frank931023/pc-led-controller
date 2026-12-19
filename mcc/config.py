@@ -3,6 +3,8 @@
 import os
 from dataclasses import dataclass
 
+from .room.survey import SURVEY_FILE
+
 
 @dataclass
 class Settings:
@@ -17,8 +19,9 @@ class Settings:
     legacy_config_file: str
     # Alert rules (same data/ directory, same Docker mount).
     alerts_file: str
-    # The 3D room / setups: data/rig_survey.json (optional local rig survey, overrides the bundled
-    # mcc/rig_survey.json), data/room_state.json (homed axes, positions), data/setups/ (saved setups).
+    # The 3D room / setups: mcc/rig_survey.json (the rig as measured, in git; Docker mounts this one
+    # file, so the 3D room's Settings change the checkout's copy), data/room_state.json (homed axes,
+    # positions), data/setups/ (saved setups).
     survey_file: str
     room_state_file: str
     setups_dir: str
@@ -52,7 +55,7 @@ def load_settings():
         settings_file=os.path.join(data_dir, 'device_settings.json'),
         legacy_config_file=os.path.join(data_dir, 'pi_config.json'),
         alerts_file=os.getenv('ALERTS_FILE', os.path.join(data_dir, 'alerts.json')),
-        survey_file=os.getenv('SURVEY_FILE', os.path.join(data_dir, 'rig_survey.json')),
+        survey_file=os.getenv('SURVEY_FILE', SURVEY_FILE),
         room_state_file=os.path.join(data_dir, 'room_state.json'),
         setups_dir=os.path.join(data_dir, 'setups'),
         simulation_file=os.path.join(data_dir, 'simulation.json'),

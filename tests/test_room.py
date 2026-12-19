@@ -87,7 +87,7 @@ def test_bundled_travel_stays_inside_firmware_limits(bundled):
 def test_broken_edit_keeps_the_last_good_table(tmp_path):
     path = tmp_path / 'rig_survey.json'
     path.write_text(json.dumps(SURVEY), encoding='utf-8')
-    config = RoomConfig([str(path)])
+    config = RoomConfig(str(path))
     assert len(config.axes()) == 5
     path.write_text('{ broken', encoding='utf-8')
     os.utime(path, (time.time() + 5, time.time() + 5))

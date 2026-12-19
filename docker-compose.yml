@@ -13,6 +13,9 @@ services:
       - ./data:/app/data
       # 裝置清單 = Ansible 的 inventory.yml（唯讀）。改了檔案幾秒內就生效，不用重建。
       - ./deploy/ansible:/app/deploy/ansible:ro
+      # 實測機台 = git 裡的 mcc/rig_survey.json。3D 房間的 Settings 直接改這份（git diff 看得到，看過再 commit）；
+      # git pull 進來的新數字也馬上生效。這個檔案在 git 裡一定存在，所以可以只掛單一檔案。
+      - ./mcc/rig_survey.json:/app/mcc/rig_survey.json
 
     # 設定放在 .env（見 .env.example），不進版控
     environment:

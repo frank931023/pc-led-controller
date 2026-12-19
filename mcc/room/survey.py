@@ -15,12 +15,8 @@ A cart that turns may name its tracked point (the yellow dot on a mic ring, the 
 point the 3D room's side panel shows and sets. It is `distance` cm from the reference point
 horizontally, turning with the rotation axis, and `above` cm higher (TrackedPoint.at). RoomConfig
 .edit_cart() changes those numbers and the rest of a cart's measurements from the 3D room (its
-Settings): it writes them to the first path of the config (data/rig_survey.json), so the bundled
-file is never changed. That file holds only the measurements set there: it goes on top of the
-bundled file, which says what there is (merged). Each of them notes the bundled number it replaced,
-so a later change of the bundled file under it shows (overrides: "stale"); export() is the
-survey as this machine uses it, laid out as the bundled file is (format_survey), to be committed
-as the new mcc/rig_survey.json.
+Settings) in mcc/rig_survey.json itself, laid out as the file is (format_survey): git diff shows
+what changed, and committing it gives every control center the new numbers.
 
 A position a cart stands at (fixed, or put there by a choice) is measured like a point: cm from
 a wall of its axis ("from", the near wall when not given).
@@ -38,7 +34,7 @@ from dataclasses import dataclass, field
 from typing import NamedTuple
 from datetime import date
 
-from ..storage import write_json_atomic
+from ..speakers import SpeakerError, stack_of
 from .axes import CHANNELS, CHOICE_COMMANDS, Axis
 
 log = logging.getLogger('mcc.room')
@@ -657,94 +653,6 @@ def cart_edits(changes):
     return numbers, points
 
 
-def _measured(value):
-    """A number with its flags ({"value", "estimated", "basis"}) or a measured point ({"fw", "cm", "from"})."""
-    return isinstance(value, dict) and ('value' in value or 'fw' in value)
-
-
-# What a measurement says; anything else in it (label, toward) describes it: the bundled file's
-MEASUREMENT_KEYS = ('value', 'fw', 'cm', 'from', 'estimated', 'basis')
-NUMBER_KEYS = ('value', 'fw', 'cm', 'from')            # what is measured (not how sure, or why)
-
-
-def _numbers(value):
-    """What a measurement measures: a bare number, or its NUMBER_KEYS."""
-    return {k: value[k] for k in NUMBER_KEYS if k in value} if isinstance(value, dict) else {'value': value}
-
-
-def merged(base, over):
-    """
-    The bundled survey `base` with the measurements of `over` (data/rig_survey.json) on top.
-    The bundled file says what there is: an object keeps its keys (a key only `over` has is from
-    an older bundled file and is dropped), a list its length (`over` goes item by item, null =
-    the bundled item). From `over` only a measurement counts: a number with its flags, or a point,
-    that is not estimated replaces the bundled one's measurement (MEASUREMENT_KEYS); what describes
-    it (label, toward) stays the bundled file's. An estimate in `over` is an old copy of a bundled
-    one, so the bundled one (maybe newer) stays.
-    """
-    if _measured(over):
-        if over.get('estimated'):
-            return copy.deepcopy(base)
-        described = {k: v for k, v in base.items() if k not in MEASUREMENT_KEYS} if isinstance(base, dict) else {}
-        return copy.deepcopy({**described, **{k: v for k, v in over.items() if k in MEASUREMENT_KEYS}})
-    if isinstance(base, dict) and isinstance(over, dict):
-        return {k: merged(v, over[k]) if k in over else copy.deepcopy(v) for k, v in base.items()}
-    if isinstance(base, list) and isinstance(over, list) and len(base) == len(over):
-        return [copy.deepcopy(b) if o is None else merged(b, o) for b, o in zip(base, over)]
-    return copy.deepcopy(base)
-
-
-def overlay(base, new):
-    """
-    What `new` (the survey changed in the 3D room) changes on `base` (the bundled one): the
-    measurements that differ, for data/rig_survey.json, so merged(base, overlay(base, new)) == new.
-    None: nothing.
-    """
-    if _measured(base) or _measured(new):
-        return None if new == base else new
-    if isinstance(base, dict) and isinstance(new, dict):
-        out = {k: d for k, v in new.items() if k in base for d in (overlay(base[k], v),) if d is not None}
-        return out or None
-    if isinstance(base, list) and isinstance(new, list) and len(base) == len(new):
-        items = [overlay(b, n) for b, n in zip(base, new)]
-        return None if all(i is None for i in items) else items
-    return None if new == base else new
-
-
-def remember_replaced(over, base, previous):
-    """`over` (data/rig_survey.json) with each measurement noting the bundled one it replaces
-    ("replaced"), kept from `previous` (the file before this edit) while that measurement is the same."""
-    if _measured(over):
-        keep = _measured(previous) and 'replaced' in previous and _numbers(previous) == _numbers(over)
-        return {**over, 'replaced': previous['replaced'] if keep else _numbers(base)}
-    sub = lambda layer, key: layer[key] if isinstance(layer, dict) and key in layer else None       # noqa: E731
-    item = lambda layer, i: layer[i] if isinstance(layer, list) and i < len(layer) else None        # noqa: E731
-    if isinstance(over, dict):
-        return {k: remember_replaced(v, sub(base, k), sub(previous, k)) for k, v in over.items()}
-    if isinstance(over, list):
-        return [None if o is None else remember_replaced(o, item(base, i), item(previous, i)) for i, o in enumerate(over)]
-    return over
-
-
-def overrides(base, over, path=()):
-    """
-    Each number data/rig_survey.json sets over the bundled survey: [{"path", "value", "basis",
-    "bundled", "stale"}]. stale: the bundled file changed that number since it was set here (it no
-    longer is the one noted as replaced) and this machine still has another one, which wins.
-    """
-    if _measured(over):
-        if over.get('estimated'):
-            return []
-        now, was = _numbers(base), over.get('replaced')
-        return [{'path': '.'.join(map(str, path)), 'value': _numbers(over), 'basis': over.get('basis', ''),
-                 'bundled': now, 'stale': was is not None and was != now and _numbers(over) != now}]
-    if isinstance(base, dict) and isinstance(over, dict):
-        return [o for k, v in over.items() if k in base for o in overrides(base[k], v, path + (k,))]
-    if isinstance(base, list) and isinstance(over, list) and len(base) == len(over):
-        return [o for i, (b, v) in enumerate(zip(base, over)) if v is not None for o in overrides(b, v, path + (i,))]
-    return []
-
-
 # ── the file's layout ─────────────────────────────
 LINE = 110          # what fits in this many characters stays on one line
 
@@ -799,56 +707,53 @@ def _check_edit_target(cart_id, cart, keys):
             raise SurveyError(f'{cart_id}: {choice} {option} has no place along {axis}')
 
 
+def write_in_place(path, text):
+    """Write `text` over the file at `path`, in place and with the file's own line endings (a
+    Windows checkout has CRLF), so git diff shows only the numbers that changed. In place, not
+    through a temp file: Docker mounts this one file, and a mounted file cannot be replaced from
+    inside the container. The text is built before the file is opened."""
+    with open(path, 'rb') as f:
+        crlf = b'\r\n' in f.read()
+    with open(path, 'w', encoding='utf-8', newline='\r\n' if crlf else '\n') as f:
+        f.write(text)
+        f.flush()
+        os.fsync(f.fileno())
+
+
 class RoomConfig:
     """
-    The survey and the axis table built from it, reloaded when one of its files changes. The last
-    path is the base (the bundled mcc/rig_survey.json); each existing path before it brings its
-    measurements on top (merged: data/rig_survey.json, where the 3D room's edits are written, and
-    only they: overlay). So what the bundled file adds or re-estimates shows up even when a data
-    copy exists, what it drops goes, and a measured number stays. A broken edit keeps the last
-    good survey and reports the error instead of taking the room down.
+    The survey (mcc/rig_survey.json) and the axis table built from it, reloaded when the file
+    changes. The 3D room's Settings change the numbers in that same file (edit_cart), laid out
+    as it is (format_survey): git diff shows what changed, a commit gives every control center
+    the new numbers. A broken file keeps the last good survey and reports the error instead of
+    taking the room down.
     """
 
-    def __init__(self, paths):
-        self._paths = list(paths)
+    def __init__(self, path):
+        self._path = path
         self._lock = threading.Lock()
         self._survey = None
         self._axes = []
         self._error = None
         self._signature = None
-        self._path = None
         self._raw = None
-        self._base = None       # the survey under the first path (None: only that path exists)
-        self._over = None       # the first path's own file (data/rig_survey.json), when there is a base
 
     def _reload(self):
-        found = [p for p in self._paths if os.path.isfile(p)]
-        if not found:
-            self._error, self._signature = f'No rig survey at {" or ".join(self._paths)}', None
-            return
         try:
-            signature = tuple((p, os.path.getmtime(p)) for p in found)
+            signature = os.path.getmtime(self._path)
         except OSError:
+            self._error, self._signature = f'No rig survey at {self._path}', None
             return
         if signature == self._signature:
             return
-        self._signature, self._path = signature, found[0]
-        where = found[0]
+        self._signature = signature
         try:
-            raw = base = over = None
-            for where in reversed(found):
-                with open(where, encoding='utf-8') as f:
-                    layer = json.load(f)
-                raw = layer if raw is None else merged(raw, layer)
-                if where != self._paths[0]:
-                    base = raw
-                elif base is not None:
-                    over = layer
+            with open(self._path, encoding='utf-8') as f:
+                raw = json.load(f)
             survey = parse_survey(raw)
-            self._survey, self._axes, self._raw, self._base, self._over, self._error = \
-                survey, survey.axes(), raw, base, over, None
+            self._survey, self._axes, self._raw, self._error = survey, survey.axes(), raw, None
         except (OSError, ValueError) as e:
-            self._error = f'{where}: {e}'
+            self._error = f'{self._path}: {e}'
             log.error('Rig survey not loaded (%s); keeping the previous one', self._error)
 
     def axes(self):
@@ -867,19 +772,6 @@ class RoomConfig:
             self._reload()
             return {'path': self._path, 'error': self._error}
 
-    def overrides(self):
-        """The numbers this machine's file sets over the bundled one (see overrides())."""
-        with self._lock:
-            self._reload()
-            return overrides(self._base, self._over) if self._base is not None and self._over else []
-
-    def export(self):
-        """The survey as this machine uses it (bundled + its own numbers), as file text; None before a
-        good one was read."""
-        with self._lock:
-            self._reload()
-            return None if self._raw is None else format_survey(self._raw)
-
     def edit_cart(self, cart_id, changes):
         """
         Change a cart's numbers from the 3D room (cart_edits: measured points, fixed position,
@@ -888,8 +780,8 @@ class RoomConfig:
          "rotation_radius": 30, "offsets": {"speaker_height": 13}}.
         A number typed in is a measurement: it loses its "estimated" flag and its basis says where
         it was set (a value, or a point, that does not change keeps both). After the changed survey
-        is checked, the measurements that differ from the bundled file are written to the first
-        path (data/rig_survey.json, overlay). Returns the survey. Raises SurveyError (nothing written).
+        is checked, it is written to the file (write_in_place). Returns the survey. Raises
+        SurveyError (nothing written).
         """
         numbers, points = cart_edits(changes)
         with self._lock:
@@ -939,13 +831,16 @@ class RoomConfig:
                 survey = parse_survey(changed)
             except (SurveyError, ValueError, TypeError) as e:
                 raise SurveyError(f'Not saved: {e}') from e
-            beyond = survey.carts[cart_id].offsets_beyond_walls(survey.room)
-            if beyond:
-                raise SurveyError('Not saved: ' + '; '.join(beyond))
-            if self._base is None:
-                write_json_atomic(self._paths[0], changed)
-            else:
-                write_json_atomic(self._paths[0], remember_replaced(overlay(self._base, changed) or {}, self._base, self._over))
+            edited = survey.carts[cart_id]
+            problems = edited.offsets_beyond_walls(survey.room)
+            if edited.model == 'speakers':
+                try:
+                    stack_of(edited)
+                except SpeakerError as e:
+                    problems.append(str(e))
+            if problems:
+                raise SurveyError('Not saved: ' + '; '.join(problems))
+            write_in_place(self._path, format_survey(changed))
             self._signature = None
             self._reload()
             return survey

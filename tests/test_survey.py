@@ -175,7 +175,7 @@ def test_a_broken_survey_says_where(change, message):
 
 
 def test_the_api_serves_the_survey_in_cm(rig, monkeypatch):
-    monkeypatch.setattr(services.room, 'config', RoomConfig([SAMPLE_SURVEY]))     # the sample rig, not the small fixture
+    monkeypatch.setattr(services.room, 'config', RoomConfig(SAMPLE_SURVEY))     # the sample rig, not the small fixture
     body = rig.client.get("/api/room/survey").get_json()
     assert body['status'] == 'success'
     s = body['survey']
@@ -324,7 +324,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(s.carts).map(([k, c
 def test_the_page_stacks_the_speaker_rows_as_the_server_does(survey, survey_view):
     """speakerStack (the 3D array, the Settings drawing) and stack_of (the buttons' ESP) agree,
     also with numbers typed in Settings."""
-    typed = {'speaker_height': 10, 'gap_12_34': 5, 'gap_34_56': 8, 'gap_56_78': 2}
+    typed = {'speaker_height': 10, 'pitch_12_34': 24, 'pitch_34_56': 29, 'pitch_56_78': 32}
     got = _node(f'''
 import {{ speakerStack }} from '{_module('roomcoords.js')}';
 const s = JSON.parse(await new Promise((r) => {{ let t = ''; process.stdin.on('data', (c) => t += c).on('end', () => r(t)); }}));
@@ -332,8 +332,8 @@ console.log(JSON.stringify([speakerStack(s.carts.cameraLift), speakerStack(s.car
                 survey_view)
     stack = stack_of(survey.carts['cameraLift'])
     assert got[0]['rows'] == list(stack.rows_above) and got[0]['top'] == stack.top and got[0]['estimated']
-    assert got[0]['height'] == 13 and got[0]['gaps'] == [11, 11, 11]
-    assert got[1]['rows'] == [50, 35, 17, 5] and got[1]['top'] == 55
+    assert got[0]['height'] == 13 and got[0]['pitches'] == [24, 24, 24]
+    assert got[1]['rows'] == [90, 66, 37, 5] and got[1]['top'] == 95
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')

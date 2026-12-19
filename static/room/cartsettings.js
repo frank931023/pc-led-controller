@@ -1,8 +1,8 @@
 /**
  * A cart's Settings: every number rig_survey.json holds about it, as measured with a tape, each
  * axis drawn to scale between its two walls. Save writes the changes to the control center
- * (PATCH /api/room/survey/carts/<id>, data/rig_survey.json) and reloads the page: the axis table,
- * the sliders and the 3D model are all built from these numbers.
+ * (PATCH /api/room/survey/carts/<id>, mcc/rig_survey.json: git diff shows them, commit them) and
+ * reloads the page: the axis table, the sliders and the 3D model are all built from these numbers.
  *
  *   Each axis that moves   its measured points: "at firmware fw the reference point is cm from
  *                          wall W" (the user's notes), where Home drives to, its travel; along X
@@ -11,7 +11,8 @@
  *                          from the wall it is measured from
  *   A choice's places      where each option puts it (the camera slider's left / right), the same
  *   Rotation radius        how close to a wall it may turn
- *   Speakers               how the rows are stacked (speakers.js stackView: the drawing)
+ *   Speakers               how the rows are stacked (speakers.js stackView: the drawing); a pitch
+ *                          (bottom to bottom) less than the speaker height is marked red
  *   Other points           the cart's other offsets (the display centre, ...)
  * An offset that points to a wall from the reference point (survey offset.toward: the speaker
  * front, the display face) is shown and drawn with the section of that wall's axis instead; it is
@@ -22,7 +23,7 @@
  */
 import { esc, jsonFetch, isOk, errorText, openBox, toast } from './ui.js';
 import { getUnits, length, toCm, fromCm } from './units.js';
-import { STACK_FIELDS, stackView } from './speakers.js';
+import { STACK_FIELDS, stackView, stackOverlaps } from './speakers.js';
 
 const WALL = { left: 'left wall', right: 'right wall', dixie: 'Dixie wall', elevator: 'elevator wall',
                floor: 'floor', ceiling: 'ceiling' };
@@ -151,8 +152,8 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
     <div class="csref">${esc(cart.device)} · reference point: <b>${esc(cart.reference)}</b>. Every distance below is
       to that point, as measured with a tape.</div>
     ${sections.map((s) => `<section class="cssec" data-sec="${s.id}">${s.html}</section>`).join('')}
-    <div class="bxnote warn">Save writes these numbers to <code>data/rig_survey.json</code> on the control center and
-      reloads the page. They decide where every axis goes for real: after a change, a setup at the same cm sends a
+    <div class="bxnote warn">Save writes these numbers to <code>mcc/rig_survey.json</code> on the control center
+      (commit it to keep them) and reloads the page. They decide where every axis goes for real: after a change, a setup at the same cm sends a
       different firmware position. A changed number is no longer marked estimated. Nothing moves now.</div>
     <div class="err" hidden></div>
     <div class="acts">
@@ -239,6 +240,8 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
       }
     }
     if (stack.length) {
+      const overlaps = stackOverlaps(cart, typed.offsets);
+      stack.forEach((k) => box.querySelector(`[data-k="offsets.${k}"]`).classList.toggle('overlap', overlaps.includes(k)));
       const view = stackView(cart, typed.offsets, height ?? 130);
       box.querySelector('.spkdia').innerHTML = view.svg;
       box.querySelector('.spkcalc').innerHTML = view.calc;
@@ -332,7 +335,7 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
 
   box.querySelector('[data-a=no]').onclick = close;
   box.querySelector('[data-a=yes]').onclick = async () => {
-    if (box.querySelector('.bad, .beyond')) { err.textContent = 'Fix the numbers marked red first'; err.hidden = false; return; }
+    if (box.querySelector('.bad, .beyond, .overlap')) { err.textContent = 'Fix the numbers marked red first'; err.hidden = false; return; }
     const body = changes();
     if (!Object.keys(body).length) { close(); return; }
     let r;

@@ -14,17 +14,12 @@
  *   rules      by kind: before-home (a ring at the Home place), no-rotation (red bands where the
  *              reference point must not turn), note (a label at the far end of its axis)
  *
- * The panel also lists the numbers this control center sets over the bundled mcc/rig_survey.json
- * (data/rig_survey.json, from the carts' Settings), says when the bundled file changed one of them
- * since (this control center still uses its own), and exports the survey in use as a new
- * mcc/rig_survey.json to commit.
- *
  * Room coordinates (cm) and the scene: see roomcoords.js. Every number comes from the survey;
  * the sizes below only draw markers.
  */
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { esc, errorText, isOk, jsonFetch, toast } from './ui.js';
+import { esc } from './ui.js';
 import { getUnits, setUnits, onUnits, length, lengthRange, triple } from './units.js';
 import { roomToScene, homePose, reach, estimates, choiceHome, wallAxis, WALLS } from './roomcoords.js';
 
@@ -104,9 +99,8 @@ function box(a, b, color, dashed) {
   return g;
 }
 
-/** survey: the survey, or null when it could not be loaded (error says why); overrides: the numbers
- *  this control center sets over the bundled file (GET /api/room/survey). */
-export function createRig({ scene, host, survey, overrides = [], error = null }) {
+/** survey: the survey (GET /api/room/survey), or null when it could not be loaded (error says why). */
+export function createRig({ scene, host, survey, error = null }) {
   const group = new THREE.Group();
   group.name = 'measured-rig';
   scene.add(group);
@@ -286,28 +280,6 @@ export function createRig({ scene, host, survey, overrides = [], error = null })
       + (gaps ? `<br><span class="rp-gap">Never closer to the wall than: ${gaps}</span>` : '');
   }
 
-  /** "HAT cart · tracked_point.above 73" and, when the bundled file changed it since, what it says now. */
-  const measurement = (m) => (m.fw !== undefined ? `fw ${m.fw}: ${m.cm} cm from the ${m.from} wall` : `${m.value}`);
-  function overrideText(o) {
-    const [top, cartId, ...rest] = o.path.split('.');
-    const where = top === 'carts' && survey?.carts[cartId] ? `${survey.carts[cartId].label} · ${rest.join('.')}` : o.path;
-    return `<b>${esc(where)}</b> ${esc(measurement(o.value))}${o.basis ? ` <i>(${esc(o.basis)})</i>` : ''}`
-      + (o.stale ? `<br><span class="rp-stale">mcc/rig_survey.json says ${esc(measurement(o.bundled))} now:
-        this control center still uses its own number</span>` : '');
-  }
-  const stale = overrides.filter((o) => o.stale);
-
-  async function exportSurvey() {
-    const r = await jsonFetch('/api/room/survey/export');
-    if (!isOk(r)) { toast(errorText(r, 'Could not export the survey'), 'bad'); return; }
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([r.text], { type: 'application/json' }));
-    a.download = r.file;
-    a.click();
-    URL.revokeObjectURL(a.href);
-    toast(`${r.file} downloaded: put it in mcc/ and commit it, then every control center uses these numbers`, 'ok', 6000);
-  }
-
   function renderPanel() {
     const units = getUnits();
     const carts = survey ? Object.values(survey.carts) : [];
@@ -316,7 +288,6 @@ export function createRig({ scene, host, survey, overrides = [], error = null })
       <div class="rp-row">${check('data-rig', 'show', state.show, '<b>Measured rig</b>')}
         <span class="rp-units">${['cm', 'm'].map((u) => `<button data-units="${u}" class="${u === units ? 'on' : ''}">${u}</button>`).join('')}</span></div>
       ${error ? `<div class="rp-err">${esc(error)}</div>` : ''}
-      ${stale.length ? `<div class="rp-err">${stale.length} numbers set here hide a newer one in mcc/rig_survey.json: see below</div>` : ''}
       ${survey && state.show ? `
         <div class="rp-h">Show</div>
         <div class="rp-grid">${Object.entries(LAYERS).map(([k, t]) => check('data-layer', k, state.layers[k], t)).join('')}</div>
@@ -325,14 +296,11 @@ export function createRig({ scene, host, survey, overrides = [], error = null })
         <div class="rp-legend">${LEGEND.map(([k, t]) => `<span><i style="background:${css(COLORS[k])}"></i>${t}</span>`).join('')}</div>
         ${list('rp-carts', 'Carts: Home and reach', carts.map(cartText))}
         ${list('rp-rules', 'Rules', survey.rules.map((r) => `<b>${esc(r.label)}</b><br>${esc(r.reason)}`))}
-        ${list('rp-est', `${est.length} values not measured yet`, est.map(esc))}
-        ${list('rp-mine', `${overrides.length} numbers set on this control center`, overrides.map(overrideText))}
-        <button class="rp-export" data-export title="The survey this control center uses, as a new mcc/rig_survey.json to commit">Export rig_survey.json</button>` : ''}`;
+        ${list('rp-est', `${est.length} values not measured yet`, est.map(esc))}` : ''}`;
   }
 
   const changed = () => { saveState(state); applyVisibility(); renderPanel(); };
   host.addEventListener('click', (e) => {
-    if (e.target.closest('[data-export]')) { exportSurvey(); return; }
     const u = e.target.closest('[data-units]');
     if (u) setUnits(u.dataset.units);
     const all = e.target.closest('[data-carts]');

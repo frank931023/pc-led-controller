@@ -21,11 +21,11 @@
  *             commands here: the move dialog of live mode says which one is sent.
  *             Every card's header has ⚙ Settings (cartsettings.js): the cart's numbers as measured
  *             (each axis's firmware position <-> cm from a wall, fixed positions, rotation radius,
- *             the speaker rows, other points), drawn to scale; Save writes them to data/rig_survey.json
+ *             the speaker rows, other points), drawn to scale; Save writes them to mcc/rig_survey.json
  *             and reloads the page.
  *             A cart that turns with a tracked point (the mic ring's yellow dot, the HATS mouth;
  *             survey cart.tracked_point) adds Tracked point: its numbers, edited live in the view and
- *             saved to the control center (PATCH /api/room/survey/carts/<id>, data/rig_survey.json).
+ *             saved to the control center (PATCH /api/room/survey/carts/<id>, mcc/rig_survey.json).
  *             Its sliders show and set that point: x / y move with the angle (range included),
  *             while the axes, setups and ACQUA keep the reference point (the turntable centre).
  *             Order rules (Front ceiling Y ≥ HAT Y ≥ Rear ceiling Y, the same with the tables) stop
@@ -608,7 +608,7 @@ function makePointEditor(cartId) {
       }).join('')}
       <div class="tpnow"></div>
       <div class="views tpacts">
-        <button class="primary" data-a="save" title="Write it to data/rig_survey.json on the control center">Save…</button>
+        <button class="primary" data-a="save" title="Write it to mcc/rig_survey.json on the control center">Save…</button>
         <button data-a="undo">Undo</button>
       </div>`;
     const now = el.querySelector('.tpnow');
@@ -658,8 +658,8 @@ function makePointEditor(cartId) {
       title: `Save the tracked point of ${cart().label}?`,
       html: `<div class="mvlist">${list.map((k) => `<div><span>${POINT_FIELDS[k].label}</span>
           <span>${length(saved[k])} → <b>${length(POINT_FIELDS[k].get(cart()))}</b></span></div>`).join('')}</div>
-        <div class="bxnote">Written to <code>data/rig_survey.json</code> on the control center: the 3D room,
-          setups and ACQUA use it from then on. A changed value is no longer marked estimated.
+        <div class="bxnote">Written to <code>mcc/rig_survey.json</code> on the control center (commit it to keep it):
+          the 3D room, setups and ACQUA use it from then on. A changed value is no longer marked estimated.
           Nothing on the rig moves.</div>`,
       ok: 'Save', cancel: 'Keep editing',
     });
@@ -1128,7 +1128,7 @@ live = createLive({
 renderOverlayPanel();
 overlays.onChange(renderOverlayPanel);
 createViewPanel($('#viewpanel'), overlays);
-createRig({ scene, host: $('#rigpanel'), survey, overrides: surveyAnswer.overrides || [] });
+createRig({ scene, host: $('#rigpanel'), survey });
 
 onUnits(() => {
   texts.forEach(([el, fn]) => { el.innerHTML = fn(); });

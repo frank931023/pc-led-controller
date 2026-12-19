@@ -3,11 +3,9 @@ The 3D room and setups.
 
   GET  /room                       the 3D room page
   GET  /api/room/axes              the axis table (order = move order)
-  GET  /api/room/survey            the rig as measured (rig_survey.json), in room cm: the axis table's source;
-                                   overrides: the numbers this machine sets over the bundled file
-  GET  /api/room/survey/export     that survey as file text, laid out as mcc/rig_survey.json (to commit it)
+  GET  /api/room/survey            the rig as measured (mcc/rig_survey.json), in room cm: the axis table's source
   PATCH /api/room/survey/carts/<id>  change a cart's numbers: measured points, fixed position, choice places,
-                                   rotation radius, offsets, tracked point (writes data/rig_survey.json)
+                                   rotation radius, offsets, tracked point (writes mcc/rig_survey.json)
   GET  /api/room/live              every axis's position, the current job, the devices
   POST /api/room/apply             move to a setup: {"name", "axes": {id: target}} or {"setup_id"}
   POST /api/room/move              move one axis: {"axis", "target"}
@@ -65,17 +63,7 @@ def room_survey():
     survey = services.room.config.survey()
     if survey is None:
         return fail(f'rig_survey.json: {services.room.config.info()["error"]}', 500)
-    return ok(survey=survey.view(), config=services.room.config.info(), overrides=services.room.config.overrides())
-
-
-@bp.get('/api/room/survey/export')
-def room_survey_export():
-    """The survey as this machine uses it (mcc/rig_survey.json + data/rig_survey.json), as the text of a
-    new mcc/rig_survey.json: commit it, and every control center gets these numbers."""
-    text = services.room.config.export()
-    if text is None:
-        return fail(f'rig_survey.json: {services.room.config.info()["error"]}', 500)
-    return ok(file='rig_survey.json', text=text)
+    return ok(survey=survey.view(), config=services.room.config.info())
 
 
 @bp.patch('/api/room/survey/carts/<cart_id>')
@@ -84,7 +72,7 @@ def room_survey_cart(cart_id):
     Any of {"points": {"x": [{"fw": 0, "cm": 32, "from": "left"}, ...]}, "fixed": {"y": 45},
     "places": {"cameras": {"left": {"x": 193.5}}}, "rotation_radius": 30, "offsets": {"speaker_height": 13},
     "tracked_point": {"distance": 15, "above": 57}}: the cart's Settings and the Tracked point block.
-    Written to data/rig_survey.json (see RoomConfig.edit_cart); answers the new survey. Refused (409)
+    Written to mcc/rig_survey.json (see RoomConfig.edit_cart); answers the new survey. Refused (409)
     while a job runs: the axis table it moves with would change under it.
     """
     data = json_object()

@@ -163,7 +163,7 @@ def real(tmp_path):
     """The room of the sample rig survey; every Pi has reported its Arduino session."""
     path = tmp_path / 'survey.json'
     path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
-    room = Room(RoomConfig([str(path)]), RoomState(str(tmp_path / 'state.json')), Simulation(str(tmp_path / 'sim.json')))
+    room = Room(RoomConfig(str(path)), RoomState(str(tmp_path / 'state.json')), Simulation(str(tmp_path / 'sim.json')))
     for device in {a.device for a in room.config.axes()}:
         room.state.note_session(device, 's1')
     return room

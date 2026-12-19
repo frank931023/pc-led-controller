@@ -137,10 +137,10 @@ def test_a_setup_saved_before_key_points_has_nothing_to_compare(survey):
 
 @pytest.fixture
 def room(rig, tmp_path, monkeypatch):
-    """The control center on the sample rig, its 3D room edits in data/rig_survey.json, no examples."""
-    bundled = tmp_path / 'bundled_survey.json'
-    shutil.copyfile(SAMPLE_SURVEY, bundled)
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp_path / 'data_survey.json'), str(bundled)]),
+    """The control center on a copy of the sample rig (its 3D room edits go there), no examples."""
+    survey_file = tmp_path / 'rig_survey.json'
+    shutil.copyfile(SAMPLE_SURVEY, survey_file)
+    monkeypatch.setattr(services, 'room', Room(RoomConfig(str(survey_file)),
                                                RoomState(str(tmp_path / 'state.json')),
                                                Simulation(str(tmp_path / 'sim.json')), sleep=short_sleep))
     monkeypatch.setattr(services, 'setups', SetupStore(str(tmp_path / 'setups')))

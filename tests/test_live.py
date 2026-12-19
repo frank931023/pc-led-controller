@@ -33,7 +33,7 @@ def today(rig, tmp_path, monkeypatch):
     """The rig fixture, but with the sample rig survey (a copy: tests may edit it)."""
     path = tmp_path / 'today_survey.json'
     path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(path)]), RoomState(str(tmp_path / 'today_state.json')),
+    monkeypatch.setattr(services, 'room', Room(RoomConfig(str(path)), RoomState(str(tmp_path / 'today_state.json')),
                                                Simulation(str(tmp_path / 'today_sim.json')), sleep=short_sleep))
     rig.path = path
     return rig
@@ -285,7 +285,7 @@ def test_stop_lets_the_moving_axis_finish_and_skips_the_rest(today, monkeypatch)
 def test_live_positions_survive_a_control_center_restart(today, tmp_path):
     today.home('pi-02', 'SXH')
     finished(today, move(today, 'frontCeiling.x', 57).get_json()['job']['id'])
-    reborn = Room(RoomConfig([str(today.path)]), RoomState(str(tmp_path / 'today_state.json')),
+    reborn = Room(RoomConfig(str(today.path)), RoomState(str(tmp_path / 'today_state.json')),
                   Simulation(None), sleep=short_sleep)
     by_id = {a.id: a for a in reborn.axes()}
     assert reborn.position(by_id['frontCeiling.x']) == 251

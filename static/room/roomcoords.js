@@ -35,30 +35,30 @@ export function trackedOffset(tp, degrees) {
   return { x: d * Math.sin(a), y: -d * Math.cos(a), z: tp.above.value };
 }
 
-/** The speaker cart's offsets that stack its rows: a speaker's height, then the empty space
- *  between two rows, top first (as STACK in mcc/speakers.py). */
-export const SPEAKER_GAPS = ['gap_12_34', 'gap_34_56', 'gap_56_78'];
+/** The speaker cart's offsets that stack its rows after its speaker_height: how far apart two rows
+ *  are, bottom to bottom, top first (as STACK in mcc/speakers.py). */
+export const SPEAKER_PITCHES = ['pitch_12_34', 'pitch_34_56', 'pitch_56_78'];
 
 /**
  * How the speaker rows are stacked above the cart's reference point (the bottom of speakers 7 and
  * 8), room cm, as mcc/speakers.py stack_of: the bottom row's centre is half a speaker up, each row
- * above is one speaker height and the gap between them higher. values: {offset name: cm} to use
- * instead of the cart's (the Settings dialog while typing).
- * Returns {height, gaps (top first), rows (each row's centre, top first), top, estimated}.
+ * above is its pitch (bottom to bottom) higher. values: {offset name: cm} to use instead of the
+ * cart's (the Settings dialog while typing).
+ * Returns {height, pitches (top first), rows (each row's centre, top first), top, estimated}.
  */
 export function speakerStack(cart, values = {}) {
   const get = (k) => values[k] ?? cart.offsets[k]?.value ?? 0;
   const height = get('speaker_height');
-  const gaps = SPEAKER_GAPS.map(get);
+  const pitches = SPEAKER_PITCHES.map(get);
   const centres = [height / 2];
-  for (const g of [...gaps].reverse()) centres.push(centres[centres.length - 1] + height + g);
+  for (const p of [...pitches].reverse()) centres.push(centres[centres.length - 1] + p);
   const round = (v) => Math.round(v * 100) / 100;
   const highest = centres[centres.length - 1];
   return {
-    height, gaps,
+    height, pitches,
     rows: [...centres].reverse().map(round),
     top: round(highest + height / 2),
-    estimated: ['speaker_height', ...SPEAKER_GAPS].some((k) => cart.offsets[k]?.estimated),
+    estimated: ['speaker_height', ...SPEAKER_PITCHES].some((k) => cart.offsets[k]?.estimated),
   };
 }
 

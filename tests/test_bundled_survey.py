@@ -7,8 +7,8 @@ none of what they expect; these check that the real file is still something the 
     offsets): what the tests check on the sample holds for it
   - each axis goes through its own measurements; Home, the travel and every offset that points to a
     wall are inside the room
-  - the file is laid out as the export writes it (format_survey), so committing an export shows
-    only the numbers that changed
+  - the file is laid out as the 3D room's Settings write it (format_survey), so a save there shows
+    in git diff as only the numbers that changed
   - the shipped example setups only use axes and options it has
 """
 import json
@@ -66,7 +66,7 @@ def test_every_offset_pointing_to_a_wall_ends_inside_the_room(real):
         assert cart.offsets_beyond_walls(real.room) == [], cart.id
 
 
-def test_it_is_laid_out_as_the_export_writes_it():
+def test_it_is_laid_out_as_a_save_writes_it():
     with open(SURVEY_FILE, encoding='utf-8') as f:
         text = f.read()
     assert format_survey(json.loads(text)) == text

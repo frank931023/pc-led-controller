@@ -1,0 +1,73 @@
+{
+  "devices": {
+    "pi-02": {
+      "session": "ae2f0f-0",
+      "seen": [
+        "ae2f0f-0"
+      ],
+      "homed": [],
+      "pos": {},
+      "last": {}
+    },
+    "pi-03": {
+      "session": "2df328-1",
+      "seen": [
+        "2df328-1"
+      ],
+      "homed": [
+        "R",
+        "SX",
+        "SY"
+      ],
+      "pos": {
+        "SX": 0,
+        "SY": 0,
+        "R": 180
+      },
+      "last": {}
+    },
+    "pi-04": {
+      "session": "9e0133-1",
+      "seen": [
+        "9e0133-1"
+      ],
+      "homed": [
+        "R"
+      ],
+      "pos": {},
+      "last": {
+        "R": "RB"
+      }
+    },
+    "pi-07": {
+      "session": "9649a8-1",
+      "seen": [
+        "9649a8-1"
+      ],
+      "homed": [
+        "SY",
+        "T"
+      ],
+      "pos": {
+        "SY": 0
+      },
+      "last": {}
+    },
+    "pi-01": {
+      "session": "78a58e-1",
+      "seen": [
+        "78a58e-1"
+      ],
+      "homed": [
+        "SX"
+      ],
+      "pos": {
+        "E": 142,
+        "SX": 1089
+      },
+      "last": {
+        "SX": "SXML"
+      }
+    }
+  }
+}

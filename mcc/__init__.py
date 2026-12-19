@@ -17,7 +17,7 @@ Package layout:
   room/          axis table, homed state / positions, setup jobs (one axis at a time),
                  simulation (no Pis needed)
   scripts/       test scripts that play ACQUA against this control center (Scripts page)
-  rig_survey.json  the rig as measured; the axis table is built from it (data/rig_survey.json overrides it)
+  rig_survey.json  the rig as measured; the axis table is built from it (the 3D room's Settings write it)
   setups.py      saved setups (data/setups/) and bundled examples (setup_library/)
   storage.py     atomic JSON writes for the files in data/
   web.py         response / request / validation helpers for the routes

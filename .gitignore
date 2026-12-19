@@ -2,7 +2,7 @@
 .env
 
 # 裝置清單是執行期資料，每台機器不同
-data/
+# data/
 
 __pycache__/
 *.py[cod]

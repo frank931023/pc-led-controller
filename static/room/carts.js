@@ -175,7 +175,7 @@ const MODELS = {
       g.add(array);
       return g;
     },
-    // the rows as the survey stacks them (speaker height, gaps: the cart Settings, Speakers section),
+    // the rows as the survey stacks them (speaker height, bottom to bottom: the cart Settings, Speakers section),
     // as deep as from the back plate (the reference point) to the speaker front
     dress(k) {
       const st = speakerStack(k.cart);

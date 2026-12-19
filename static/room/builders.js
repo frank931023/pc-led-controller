@@ -151,7 +151,7 @@ export function buildSpeakerArray() {
 }
 
 /**
- * The speaker rows (rig_survey.json: speaker_height and the gaps between rows, speakerStack in
+ * The speaker rows (rig_survey.json: speaker_height and the rows bottom to bottom, speakerStack in
  * roomcoords.js): a driver's height and each row's centre from the array's centre, top first (m);
  * `front`: from the back of the back panel to the speakers' front (speaker_front, m), which sets
  * how deep the drivers are; `columns`: how far apart the two columns are (m, speakerColumns in

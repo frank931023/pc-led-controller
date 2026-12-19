@@ -18,9 +18,10 @@ Bringing speaker n's centre to height H (cm above the floor) takes two firmware 
 
 Every number of the elevator comes from mcc/rig_survey.json (Lift, from the speaker cart): the
 measured line ESP 82 -> 26 cm, ESP 182 -> 125 cm, and how the rows are stacked above the
-reference point (Stack: the offsets speaker_height and the gaps between two rows, gap_12_34,
-gap_34_56, gap_56_78; the 3D room's cart Settings, Speakers section, change them). Only the target height and
-the column commands are settings of the device.
+reference point (Stack: the offsets speaker_height and how far apart two rows are, bottom to
+bottom, pitch_12_34, pitch_34_56, pitch_56_78, as the user measures them; the 3D room's cart
+Settings, Speakers section, change them). Only the target height and the column commands are
+settings of the device.
 
 Pure logic: no Flask, no I/O.
 """
@@ -39,10 +40,10 @@ DEFAULTS = {
 }
 
 HEIGHT_LIMITS = (0, 400)            # a target height outside this is a typo
-# the speaker cart's offsets that stack the rows: a speaker's height, then the empty space between
-# two rows, top first (rows 1-2 / 3-4, 3-4 / 5-6, 5-6 / 7-8)
-ROW_GAPS = ('gap_12_34', 'gap_34_56', 'gap_56_78')
-STACK = ('speaker_height', *ROW_GAPS)
+# the speaker cart's offsets that stack the rows: a speaker's height, then how far apart two rows
+# are, bottom to bottom, top first (rows 1-2 / 3-4, 3-4 / 5-6, 5-6 / 7-8)
+ROW_PITCHES = ('pitch_12_34', 'pitch_34_56', 'pitch_56_78')
+STACK = ('speaker_height', *ROW_PITCHES)
 
 
 @dataclass(frozen=True)
@@ -55,19 +56,22 @@ class Stack:
 
 def stack_of(cart):
     """The Stack from the cart's offsets: the bottom row's centre is half a speaker up, and each row
-    above is one speaker height and the gap between them higher."""
+    above is its pitch (bottom to bottom) higher."""
     try:
-        (height, height_est, _), *gaps = (cart.offsets[k] for k in STACK)
+        (height, height_est, _), *pitches = (cart.offsets[k] for k in STACK)
     except KeyError as e:
         raise SpeakerError(f'rig_survey.json: {cart.id} needs the offset {e}') from None
-    if height <= 0 or any(g[0] < 0 for g in gaps):
-        raise SpeakerError(f'rig_survey.json: {cart.id} needs a speaker height above 0 and no gap below 0')
+    if height <= 0:
+        raise SpeakerError(f'rig_survey.json: {cart.id} needs a speaker height above 0')
+    if any(p[0] < height for p in pitches):
+        raise SpeakerError(f'rig_survey.json: {cart.id}: two rows bottom to bottom must be at least '
+                           f'the speaker height ({height:g} cm), or the rows overlap')
     centres = [height / 2]
-    for gap, _, _ in reversed(gaps):
-        centres.append(centres[-1] + height + gap)
+    for pitch, _, _ in reversed(pitches):
+        centres.append(centres[-1] + pitch)
     return Stack(rows_above=tuple(round(c, 2) for c in reversed(centres)),
                  top=round(centres[-1] + height / 2, 2),
-                 estimated=height_est or any(g[1] for g in gaps))
+                 estimated=height_est or any(p[1] for p in pitches))
 
 
 @dataclass(frozen=True)

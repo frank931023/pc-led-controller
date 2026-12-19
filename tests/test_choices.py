@@ -25,7 +25,7 @@ TABLE = {**SURVEY, 'carts': {**SURVEY['carts'], 'b': {'device': 'pi-02', 'label'
 def table(rig, monkeypatch):
     path = rig.tmp / 'table_survey.json'
     path.write_text(json.dumps(TABLE), encoding='utf-8')
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(path)]), RoomState(str(rig.tmp / 'table_state.json')),
+    monkeypatch.setattr(services, 'room', Room(RoomConfig(str(path)), RoomState(str(rig.tmp / 'table_state.json')),
                                                Simulation(str(rig.tmp / 'table_sim.json')), sleep=short_sleep))
     return rig
 

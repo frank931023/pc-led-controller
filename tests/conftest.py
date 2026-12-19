@@ -107,7 +107,7 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(pi_client, 'send_command', fake.send)
     monkeypatch.setattr(services, 'store', store)
     monkeypatch.setattr(services, 'monitor', monitor)
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp_path / 'rig_survey.json')]),
+    monkeypatch.setattr(services, 'room', Room(RoomConfig(str(tmp_path / 'rig_survey.json')),
                                                RoomState(str(tmp_path / 'room_state.json')),
                                                Simulation(str(tmp_path / 'simulation.json')),
                                                sleep=short_sleep))

@@ -439,8 +439,6 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 #rigpanel .rp-rules summary { color: #f85149; }
 #rigpanel .rp-est summary { color: #ff9f1a; }
 #rigpanel .rp-err { margin-top: 6px; color: var(--bad); }
-#rigpanel .rp-stale { color: var(--bad); }
-#rigpanel .rp-export { width: 100%; margin-top: 8px; }
 .ann.rig { font-weight: 500; }
 .ann.rig.cart { color: #f2cc60; border-color: #f2cc6066; }
 .ann.rig.end { color: #58a6ff; border-color: #58a6ff55; }
@@ -534,7 +532,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
   background: #0d1116; color: var(--fg); width: 100%; box-sizing: border-box;
 }
 .spkf input:focus { outline: none; border-color: var(--accent); }
-.spkf input.bad { border-color: var(--bad); }
+.spkf input.bad, .spkf input.overlap { border-color: var(--bad); }
 .spkf i { font-style: normal; color: var(--muted); font-size: 11px; }
 .spkcalc { font-size: 11px; color: var(--muted); line-height: 1.7; margin-top: 10px; }
 .spkcalc b { color: var(--fg); }

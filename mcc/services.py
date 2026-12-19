@@ -15,9 +15,6 @@ from .room import Room, RoomConfig, RoomState, Simulation
 from .scripts import SCRIPTS, ScriptRunner
 from .setups import SetupStore
 
-# The rig as measured, which the axis table is built from; data/rig_survey.json
-# (settings.survey_file) overrides it.
-BUNDLED_SURVEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rig_survey.json')
 # Example setups that ship with the code (read only), e.g. the 14 MS Teams V5 setups.
 SETUP_LIBRARY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'setup_library')
 
@@ -43,7 +40,7 @@ def init(app_settings):
     alerts = AlertEngine(settings.alerts_file)
     health = BeszelSync(BeszelClient(settings.beszel_url, settings.beszel_email, settings.beszel_password), store)
     health.on_sync = alerts.evaluate      # alerts are re-evaluated after every health sync
-    room = Room(RoomConfig([settings.survey_file, BUNDLED_SURVEY]), RoomState(settings.room_state_file),
+    room = Room(RoomConfig(settings.survey_file), RoomState(settings.room_state_file),
                 Simulation(settings.simulation_file))
     setups = SetupStore(settings.setups_dir, SETUP_LIBRARY)
     _migrate_setups()

@@ -56,10 +56,10 @@ mcc/                    應用程式本體
     state.py                歸位 / 位置狀態（RoomState）、模擬設定與假裝位置（Simulation）
     jobs.py                 setup 工作（Room）：送出前全部檢查（歸位、順序規則…）、一次一軸、一台車的 Home、停止、模擬的手動回報
     runners.py              一軸怎麼走：實機（RigRunner）或模擬（SimulatedRunner）
-    survey.py               實測機台：讀 rig_survey.json，建出軸對應表，韌體數值 ↔ 房間絕對座標（cm）；追蹤點、喇叭疊法，3D 房間改的數字存到 data/rig_survey.json；這台改過哪些數字（overrides）、匯出、檔案排版
+    survey.py               實測機台：讀 rig_survey.json，建出軸對應表，韌體數值 ↔ 房間絕對座標（cm）；追蹤點、喇叭疊法，3D 房間改的數字直接寫回 mcc/rig_survey.json（原地寫、保留排版和換行）
     keypoints.py            每台車的關鍵點在房間哪裡（x, y, z cm）：跟 3D 房間算的一樣（追蹤點、喇叭 1–8 正面中心、桌面）
     review.py               檢查一個 setup 在現在量的機台上會不會被拒絕、關鍵點跟存的時候比移動了多少（列 setup 時每次都跑）
-  rig_survey.json         實測機台：房間尺寸、每台車量到的位置（cm）、規則。所有現場數字只寫在這裡（data/rig_survey.json 的量測值疊在它上面）
+  rig_survey.json         實測機台：房間尺寸、每台車量到的位置（cm）、規則。所有現場數字只寫在這裡（3D 房間的 Settings 直接改這份，git diff 看得到）
   scripts/                測試腳本（沒有 Pi 也能測整條 ACQUA → 控制中心）
     runner.py               一次跑一個、記錄 log、可停止；跑完把模擬設定還原
     acqua.py                假的 ACQUA：照 ACQUA 的 HttpCrane 送 POST、每秒輪詢
@@ -109,7 +109,7 @@ static/room/            3D 房間（從 ACQUA Automation 的 soundproofroom 移�
   overlays.js                                                    示意圓、標記點、距離（固定 / 調整時自動量測）
   viewpanel.js                                                   3D 畫面左上角的 Show 面板：Key points（勾選哪些關鍵點標在 3D 上）、距離、示意圓
   cartsettings.js                                                車的 Settings 視窗：rig_survey.json 裡這台車的每個數字
-  rig.js / roomcoords.js / units.js                              實測機台圖層（含這台改過的數字、Export）、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
+  rig.js / roomcoords.js / units.js                              實測機台圖層、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
   speakers.js                                                    Camera lift 卡片的 Speakers 區塊（跟 Devices 頁同一份喇叭計畫）
 tests/                  pytest（不需要 Pi 或 Beszel）
 deploy/ansible/         一次部署所有 Pi 並註冊到這裡（見下方「用 Ansible 部署多台 Pi」）
@@ -247,9 +247,9 @@ Camera lift cart（`pi-01`）上的喇叭陣列是 2 欄 × 4 列。Devices 頁�
 ```
 SPEAKERS  to the middle at [130] cm  Update                 Settings
  [ 1 ] [ 2 ]    從正面看：1 = 左上 … 8 = 右下
- [ 3 ] [ 4 ]    All 8 reach 104.5 … 131.5 cm (ESP 82 … 182 puts the bottom of
+ [ 3 ] [ 4 ]    All 8 reach 116 … 130 cm (ESP 82 … 182 puts the bottom of
  [ 5 ] [ 6 ]    speakers 7 and 8 26 … 125 cm above the floor)
- [ 7 ] [ 8 ]    Rows' centres above the bottom of speakers 7 and 8: 78.5 / 54.5 / 30.5 / 6.5 cm
+ [ 7 ] [ 8 ]    Rows' centres above the bottom of speakers 7 and 8: 90 / 66 / 37 / 5 cm
 ```
 
 - **編號**：站在喇叭正前方看，左到右、上到下：第 1 列 `1 2`、第 2 列 `3 4`、第 3 列 `5 6`、第 4 列 `7 8`
@@ -260,14 +260,14 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 - **升降的數字**（跟 3D 房間同一份 `rig_survey.json` 的 `cameraLift`，Devices 頁不另外存）：
   - `ESP` 的數值**不是離地高度**：實測 `ESP,82` → 喇叭 7、8 底面離地 26 cm、`ESP,182` → 125 cm（每 1 = 0.99 cm；
     是 Camera lift cart ⚙ Settings 裡 Height 那根軸的兩個量測點）
-  - 每一列喇叭中心比 7、8 底面高多少，由 `cameraLift` 的 offsets 疊出來：喇叭高度 `speaker_height`（13 cm）和
-    相鄰兩列之間的空隙 `gap_12_34`、`gap_34_56`、`gap_56_78`（各 11 cm）。最下排中心 = 半顆喇叭高，往上每一列
-    再加一顆喇叭高 + 中間的空隙 → 78.5 / 54.5 / 30.5 / 6.5 cm。這四個數字是照 3D 模型推的（`estimated`），
-    **到現場量過後在 3D 房間的 Speakers → ⚙ Settings 改**（寫進 `data/rig_survey.json`，Devices 頁的按鈕也跟著用）
+  - 每一列喇叭中心比 7、8 底面高多少，由 `cameraLift` 的 offsets 疊出來：喇叭高度 `speaker_height`（10 cm）和
+    相鄰兩列**底面到底面**的距離 `pitch_12_34`、`pitch_34_56`、`pitch_56_78`（24 / 29 / 32 cm，就是捲尺量的數字）。
+    最下排中心 = 半顆喇叭高（5 cm），往上每一列再加它跟下一列底面到底面的距離 → 90 / 66 / 37 / 5 cm，
+    整組 95 cm 高（1、2 底面 85 + 10）。在 3D 房間的 Speakers → ⚙ Settings 改（Devices 頁的按鈕也跟著用）
   - `ESP = round((高度 − 那一列中心比 7、8 底面高多少 − 26 cm 那條線的截距) / 0.99)`。
-    例如 130 cm：1、2 號 → `ESP,108`；3、4 號 → `ESP,132`；5、6 號 → `ESP,156`；7、8 號 → `ESP,180`
+    例如 130 cm：1、2 號 → `ESP,96`；3、4 號 → `ESP,120`；5、6 號 → `ESP,150`；7、8 號 → `ESP,182`
 - **高度**：輸入框（離地公分），預設是設定裡的 Default height；改了按 **Update**（或 Enter）重新計算。
-  搆不到的喇叭會變灰並顯示它搆得到的範圍；右邊會寫「8 顆都搆得到的高度範圍」（目前 104.5 ~ 131.5 cm）
+  搆不到的喇叭會變灰並顯示它搆得到的範圍；右邊會寫「8 顆都搆得到的高度範圍」（目前 116 ~ 130 cm）
 - **Settings**：
   - Default height（預設 130 cm）
   - 左欄 / 右欄要送哪個指令（`SXML` / `SXMR` / 不左右移動）：實機方向跟預設相反時在這裡對調
@@ -295,7 +295,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 - **側欄**：最上面是 Live / Setup 切換和 Live 狀態、**Check all positions**（跟 Devices 頁同一個面板，開在側欄左邊；不會動，見[網頁操作](#網頁操作)的 Check all positions），下面三個分頁，最下面固定是 **View**（Iso / Top / Front / Side）。
   開著哪個分頁、哪幾張卡片是打開的，重新整理後會記得（存在這個瀏覽器）。
   - **Carts**：7 台車各一張可以收合的卡片（照 `rig_survey.json` 的順序）。
-    **收起來**：車名、哪台 Pi，一行列出每根軸現在的值（例如 HAT `X 311 cm  Y 90 cm  Z 104 cm  Rotation 0.0°`：嘴的位置，見追蹤點）；
+    **收起來**：車名、哪台 Pi，一行列出每根軸現在的值（例如 HAT `X 311 cm  Y 90 cm  Z 120 cm  Rotation 0.0°`：嘴的位置，見追蹤點）；
     現在的位置不能旋轉時標 `⛔ No rotation here`，有還沒量到的軸時標 `estimated`；Live 模式正在動的那台卡片框會亮。
     右邊的 **⚙ Settings**（每台車都有）開這台車的設定視窗，見下面「車的 Settings」。
     **打開**：分成幾塊——
@@ -305,17 +305,18 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     轉的時候是點在動、車不動，所以 X / Y 的數字和拉桿範圍會跟著角度變（Limits 寫 `… at 30.0°`）；
     軸、setup、ACQUA 存的還是參考點（轉盤中心），只是側欄換算顯示；
     **Tracked point**（天車、HAT）：公式、From the centre（水平距離）、Above the centre（高度差），
-    數字用頁面的 cm / m（旋轉半徑在 ⚙ Settings 改）。打字 3D 馬上跟著變（還沒存）；**Save…** 確認後寫進控制中心的 `data/rig_survey.json`
+    數字用頁面的 cm / m（旋轉半徑在 ⚙ Settings 改）。打字 3D 馬上跟著變（還沒存）；**Save…** 確認後寫進控制中心的 `mcc/rig_survey.json`
     （3D、setup 轉換、ACQUA 之後都用新的；改過的值拿掉 `estimated`，依據寫 `set in the 3D room on <日期>`），**Undo** 回到存好的值；
     **Speakers**（只有 Camera lift cart）：跟 Devices 頁一樣的 1–8 號喇叭按鈕，見[喇叭 1–8](#喇叭-18camera-lift-cart)。
     輸入框標 `Speaker centre above the floor`：要讓**那顆喇叭的中心**離地多高（跟著頁面的 cm / m），預設是 Devices 頁設定裡的
     Default height，這裡改了不會存。按鈕只寫編號（Height 會到哪寫在滑鼠提示和確認視窗），搆不到的變灰並寫它搆得到的範圍；
-    下面一行寫目前的喇叭高度和三個空隙。按一顆 = 同時設 **Height** 和 **Cameras in the middle**（那顆所在的欄移到中間）：
+    下面一行寫目前的喇叭高度和每兩列底面到底面的距離。按一顆 = 同時設 **Height** 和 **Cameras in the middle**（那顆所在的欄移到中間）：
     Setup 模式只移 3D；Live 模式跳跟套用 setup 一樣的確認視窗（列出兩根軸從哪到哪），按 Move 才動實機。
     這一塊的 **⚙ Settings** 開這台車的設定視窗、直接捲到 **Speakers** 那段（見下面「車的 Settings」）：左邊是照比例畫的
     喇叭陣列正面圖（1–8 號、地板、Height = 地板到 7、8 底面，寫 26 ~ 125 cm 和升降面板顯示的 82 ~ 182、1-2 列中心比 7、8
-    底面高多少、喇叭高度、三個空隙），右邊改 Speaker height 和三個 Gap，打字圖和各列中心馬上跟著變，下面用目前的高度算一個例子
-    （`Speaker 1 to 130 cm: Height 130 cm − 78.5 cm = 51.5 cm`）；存了以後 3D 的喇叭排列、這裡和 Devices 頁的按鈕、setup 都用新的；
+    底面高多少、喇叭高度、每兩列底面到底面），右邊改 Speaker height 和三個 `Bottom of 1-2 to bottom of 3-4`…
+    （比喇叭高度小 = 兩列疊在一起，框變紅、不能存），打字圖和各列中心馬上跟著變，下面用目前的高度算一個例子
+    （`Speaker 1 to 130 cm: Height 130 cm − 90 cm = 40 cm`）；存了以後 3D 的喇叭排列、這裡和 Devices 頁的按鈕、setup 都用新的；
     **Mechanism**：只有兩個位置的機構（桌子 folded / open、Dixie 攝影機 top / bottom、Camera lift 左或右那組攝影機移到中間 left / right），是按鈕；
     **Limits**：每根軸一行（行程、Home 在哪、還沒量到的標 `estimated: 3D and simulation only`；追蹤點是點的範圍）、旋轉半徑、這台車的規則。
     不能旋轉的規則在車子現在的位置不能轉時會亮起來（例如 `⛔ No rotation near a wall · here now: 30 cm or less from the right wall`），
@@ -339,7 +340,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
       喇叭前端會在房間外），框變紅、下面紅字寫 `Speaker front: 18 cm beyond the Dixie wall`，不能存
     - **Other points**：沒有指向哪面牆的其他 offsets（例如 Dixie 的螢幕中心離地高度）；沒有的車就不顯示這段
     沒量過的數字標 `estimated`（滑鼠提示是依據）。打錯（超出房間、韌體值超出那個 channel 的範圍、負的）框會變紅、不能存。
-    **Save and reload** 只送改過的數字寫進控制中心的 `data/rig_survey.json`（改過的拿掉 `estimated`，依據寫
+    **Save and reload** 只送改過的數字寫進控制中心的 `mcc/rig_survey.json`（改過的拿掉 `estimated`，依據寫
     `set in the 3D room on <日期>`），然後重新載入頁面：軸對應表、拉桿、3D 模型都是從這些數字建的。什麼都不會動，
     但**之後同一個 cm 的 setup 會送不一樣的韌體值**。有 job 在跑時不能存（`409`）。Cancel / Esc 不存
   - **Setups**：Setup 模式存 / 載入 setup；Live 模式把 setup 套用到實機、或把實機位置存成 setup。
@@ -407,7 +408,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 量到之後在 `rig_survey.json` 改數字、拿掉 `estimated` 就能動。
 
 改法：在 3D 房間那台車的 **⚙ Settings** 改（量測點、固定座標、選項位置、旋轉半徑、offsets；見「車的 Settings」），存檔就生效，不用重建 image
-（寫進 `data/rig_survey.json`，見下面「追蹤點」那段最後）。其他的（規則、車、軸、說明）改內建的 `mcc/rig_survey.json`（要重新部署）；寫壞時會沿用上一版並在 3D 房間顯示錯誤。
+（直接寫進 `mcc/rig_survey.json`，見下面「追蹤點」那段最後）。其他的（規則、車、軸、說明）直接編輯同一個檔案，也是幾秒內生效；寫壞時會沿用上一版並在 3D 房間顯示錯誤。
 下面這些也算寫壞，錯誤訊息會說是哪一台哪一軸：韌體軸跟單位不合、量到的 `fw` 範圍和韌體接受的範圍
 （例如 `TO` 725 ~ 775 mm）沒有重疊、同一台車兩根軸用同一個韌體軸、同一台 Pi 出現在兩台車。
 ⚠️ ACQUA 是用「Pi + 指令」送目標（韌體數值）的，不受房間座標影響；但車和 Pi 的對應改了，ACQUA 的 `acqua/crane.py` 也要改成一樣。
@@ -528,21 +529,15 @@ z = 參考點 z + above
 | HAT | 嘴（HATS MRP） | 15 cm（使用者給的：嘴沒有到轉盤最外圈） | 73 cm（在 3D 房間設的） |
 
 3D 房間的拉桿、距離量測都用追蹤點；setup 存的、ACQUA 送的還是參考點（舊 setup 的 `hats.mrp` 換算時減掉 `above`）。
-在 3D 房間 **Tracked point** 改的數字、車的 **⚙ Settings** 改的數字（量測點、固定座標、選項位置、`rotation_radius`、offsets，含喇叭疊法）寫進 `data/rig_survey.json`。
-`data/rig_survey.json` **只放在 3D 房間設的量測值**（存檔時只寫跟內建檔不一樣的部分）。讀的時候內建的 `mcc/rig_survey.json` 是底，
-它決定有什麼：副本裡只有**量過的**數字（`{"value", "basis"}`，沒有 `estimated`）和量測點會蓋上去（整個取代，名稱 `label` 還是用內建檔的），
-清單一項一項疊（`null` = 用內建的那項）；其他的（文字、規則、估計值、內建檔已經沒有的欄位）都用內建檔的。
-所以更新程式後，內建檔新加的、拿掉的、重新估計的、改名的都會出現，你量過的數字一定保留。
-舊版寫的整份副本也照這個規則讀（裡面的估計值和舊欄位不算數），下次在 Settings 存檔時就只剩量測值。
+在 3D 房間 **Tracked point** 改的數字、車的 **⚙ Settings** 改的數字（量測點、固定座標、選項位置、`rotation_radius`、offsets，含喇叭疊法）
+**直接寫進 `mcc/rig_survey.json`**：git 追蹤的就是這份，Docker 把 checkout 裡的這個檔案掛進容器（`docker-compose.yml`），沒有另一份副本。
+存檔時保留檔案的排版（`format_survey`：放得下 110 字就寫在同一行、最上層和每台車之間空一行）和換行（Windows 的 checkout 是 CRLF），
+而且是原地寫（同一個檔案，掛載才不會斷），所以 `git diff mcc/rig_survey.json` 只看到改的那幾個數字。
 
 **哪裡改、怎麼進 git**：數字只在 production 控制中心（.81）的 3D 房間改（Tracked point、⚙ Settings），那裡是唯一要改的地方。
-副本裡每個改過的數字另外記 `replaced`：改的時候內建檔是多少（讀的時候不用它）。之後內建檔（git）的那個數字變了、
-而且跟這台改的不一樣，就代表 **git 的新數字被這台的舊數字蓋住**：Measured rig 面板最上面紅字
-`N numbers set here hide a newer one in mcc/rig_survey.json`，下面清單那幾項寫
-`mcc/rig_survey.json says … now: this control center still uses its own number`。
-要把這台的數字收進 git：Measured rig 面板按 **Export rig_survey.json**（`GET /api/room/survey/export`）下載
-內建檔 + 這台改的合起來的完整檔案（固定排版：放得下 110 字就寫在同一行、最上層和每台車之間空一行），
-放到 `mcc/rig_survey.json` 取代、commit、重新部署；之後副本裡的數字跟內建檔一樣，不會再標出來。
+改完在 .81 上 `git diff mcc/rig_survey.json` 看過再 commit、push；其他電腦 `git pull` 就拿到，Docker 掛的是同一個檔案，pull 完幾秒內生效。
+.81 上改了還沒 commit 就 `git pull`，會跟 pull 進來的數字衝突，所以先 commit 再 pull。
+舊版用的 `data/rig_survey.json` 已經不讀了（裡面的數字要先收進 `mcc/rig_survey.json` 再升級）。
 
 3D 房間右上角 **Measured rig** 面板（`GET /api/room/survey`，每次載入頁面重讀檔案）：
 
@@ -554,7 +549,6 @@ z = 參考點 z + above
 | Reach | 參考點到得了的範圍（青色方塊；有推估或一端沒量的是橘色虛線）：方塊外面就是這台車碰不到的地方 |
 | Rotation | 旋轉半徑圓 |
 | Rules | 兩張桌子：紅圈 **Fold before Home (TF)**（桌子打開時 Home 會撞到東西）；不能旋轉的地方畫紅色帶子（在車子到得了的範圍裡；剛好在行程盡頭的是一條線）：HAT 的 X 兩端、Y 盡頭（camera 1），Rear ceiling 的 Y 起點（離 Dixie 牆 20 cm = 旋轉半徑）；Rear table：沒有端點開關，撞到 HAT 才停 |
-| 這台改過的 | `N numbers set on this control center`：副本裡每個數字、現在用的值和內建檔的值；git 的新數字被蓋住時紅字警告（見上面）；**Export rig_survey.json** 下載合起來的完整檔案 |
 | 面板 | 整層開關、**cm / m** 切換（所有頁共用，預設 cm）；**Show** 勾選要看哪幾項（上面幾列）、**Carts** 勾選要看哪幾台車（All / None），兩者都勾才顯示，都記在瀏覽器；**Carts: Home and reach** 列出每台車的參考點、Home 座標、到得了的範圍，以及沿著它會動的方向離每面牆最近多少（例如 Front ceiling 永遠到不了離左牆 32 cm 以內）；規則全文；還沒量的值 |
 
 3D 模型直接用這套座標：每台車的模型放在它的軸值上（`static/room/carts.js`），參考點和量測時一樣，
@@ -768,8 +762,7 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `deploy/ansible/inventory.yml` | **裝置清單**（ID、名稱、車種、IP、port），Ansible 也用它部署 | ✗（`.gitignore`，範本是 `inventory.example.yml`） |
 | `data/device_settings.json` | 網頁上設的東西：顯示名稱、停車位置、喇叭設定、Beszel 綁定（以 Device ID 對應） | ✗（`.gitignore`） |
 | `data/alerts.json` | 告警規則與 webhook URL（第一次在網頁上儲存時產生） | ✗（`.gitignore`） |
-| `mcc/rig_survey.json` | 實測機台：房間尺寸、每台車量到的位置（cm）、Home 端、規則；軸對應表（哪根軸在哪台 Pi、行程、移動順序、能不能真的動）也從它算出來（見[實測機台](#實測機台與房間絕對座標rig_surveyjson)） | ✓ |
-| `data/rig_survey.json` | （選用）3D 房間 Settings 設的量測值（只有跟內建檔不一樣的，每個附 `replaced` = 改的時候內建檔的值），疊在 `mcc/rig_survey.json` 上；存檔就生效、不用重建；Export 後 commit 進 `mcc/rig_survey.json` | ✗ |
+| `mcc/rig_survey.json` | 實測機台：房間尺寸、每台車量到的位置（cm）、Home 端、規則；軸對應表（哪根軸在哪台 Pi、行程、移動順序、能不能真的動）也從它算出來（見[實測機台](#實測機台與房間絕對座標rig_surveyjson)）。Docker 掛載這個檔案，3D 房間的 Settings 直接改它、存檔就生效；`git diff` 看過再 commit | ✓ |
 | `data/room_state.json` | 每台 Arduino 的開機識別、哪幾軸已歸位、每軸最後送出的位置（重啟控制中心後保留） | ✗ |
 | `data/setups/` | 3D 房間存的 setup，一個檔案一個（含 overlays，房間 cm；`key_points` = 存的時候每台車關鍵點的 x, y, z，用來發現之後改數字讓它移動了）；`_old/` 是自動轉換前的舊檔 | ✗ |
 | `data/simulation.json` | 模擬模式開關，以及模擬中每根軸的「假裝位置」（與真實狀態分開） | ✗ |
@@ -837,9 +830,8 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `POST` | `/api/motion/jobs` | **ACQUA 送擺位**：`{label, targets: {pi: {SZMA: 350}}}`，馬上回 `job_id` |
 | `GET` | `/api/motion/jobs/<id>` | ACQUA 輪詢：`running` / `done` / `error` / `aborted` + `positions` |
 | `GET` | `/api/room/axes` | 軸對應表（順序 = 移動順序） |
-| `GET` | `/api/room/survey` | 實測機台（cm）：每根軸的兩端、Home 端與座標、`scale`、推估標記、規則、追蹤點；`overrides` = 這台改過的數字（`path`、`value`、`bundled`、`stale` = git 的新數字被蓋住） |
-| `GET` | `/api/room/survey/export` | 內建檔 + 這台改的合起來的完整 `rig_survey.json`（`file`、`text`，固定排版），拿去取代 `mcc/rig_survey.json` 再 commit |
-| `PATCH` | `/api/room/survey/carts/<id>` | 3D 房間改一台車的數字（都任選）：`{"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30, "offsets": {"speaker_height": 13}, "points": {"x": [{"fw": 0, "cm": 30, "from": "left"}, {"fw": 2808, "cm": 30, "from": "right"}]}, "fixed": {"y": {"cm": 17, "from": "elevator"}}, "places": {"cameras": {"left": {"x": {"cm": 193.5, "from": "left"}}}}}`。cm 0 ~ 500（`above` −500 ~ 500）；`points` 要送那根軸全部的點、cm 不能超出房間、`fw` 在那個 channel 的範圍內（例如 `E` 82 ~ 182）；`fixed` / `places` 是離 `from` 牆幾 cm（`from` 要是那根軸的牆）；`fixed` / `places` / offsets 只能改那台車已經有的、不能超出房間；指向某面牆的 offset（喇叭前端、螢幕正面）從車能在的任何位置量都不能穿過那面牆。只把跟內建檔不一樣的量測值寫進 `data/rig_survey.json`（附 `replaced` = 改的時候內建檔的值），回新的 survey；不合規則回 `400`、有 job 在跑回 `409`，什麼都不存 |
+| `GET` | `/api/room/survey` | 實測機台（cm）：每根軸的兩端、Home 端與座標、`scale`、推估標記、規則、追蹤點 |
+| `PATCH` | `/api/room/survey/carts/<id>` | 3D 房間改一台車的數字（都任選）：`{"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30, "offsets": {"speaker_height": 13}, "points": {"x": [{"fw": 0, "cm": 30, "from": "left"}, {"fw": 2808, "cm": 30, "from": "right"}]}, "fixed": {"y": {"cm": 17, "from": "elevator"}}, "places": {"cameras": {"left": {"x": {"cm": 193.5, "from": "left"}}}}}`。cm 0 ~ 500（`above` −500 ~ 500）；`points` 要送那根軸全部的點、cm 不能超出房間、`fw` 在那個 channel 的範圍內（例如 `E` 82 ~ 182）；`fixed` / `places` 是離 `from` 牆幾 cm（`from` 要是那根軸的牆）；`fixed` / `places` / offsets 只能改那台車已經有的、不能超出房間；指向某面牆的 offset（喇叭前端、螢幕正面）從車能在的任何位置量都不能穿過那面牆。喇叭兩列底面到底面不能小於喇叭高度。寫進 `mcc/rig_survey.json`（原地寫，保留排版和換行），回新的 survey；不合規則回 `400`、有 job 在跑回 `409`，什麼都不存 |
 | `GET` | `/api/room/carts/<id>/home` | 這台車 Home 會依序送哪些指令（只計算） |
 | `POST` | `/api/room/carts/<id>/home` | **Home this cart**：那台 Pi 的 Home 順序加上規則，一個一個送（job，`202`）；模擬模式只模擬 |
 | `GET` | `/api/room/live` | 每根軸目前位置、目前的 setup 工作、相關裝置狀態 |
@@ -913,14 +905,14 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 
 ```json
 { "status": "success", "pi_id": "pi-01", "height_cm": 130,
-  "layout": [[1, 2], [3, 4], [5, 6], [7, 8]], "common_reach_cm": [104.5, 131.5],
+  "layout": [[1, 2], [3, 4], [5, 6], [7, 8]], "common_reach_cm": [116, 130],
   "lift": { "esp": [82, 182], "slope": 0.99, "offset": -55.18, "reference_cm": [26, 125],
-            "rows_above_cm": [78.5, 54.5, 30.5, 6.5], "estimated": true },
+            "rows_above_cm": [90, 66, 37, 5], "estimated": false },
   "settings": { "target_cm": 130, "column_commands": ["SXML", "SXMR"] },
   "saved": {},
-  "plans": [ { "speaker": 1, "name": "Speaker 1", "row": 1, "column": "left", "esp": 108,
-               "reference_cm": 51.74, "column_command": "SXML",
-               "reach_cm": [104.5, 203.5], "commands": ["SXML", "ESP,108"], "problem": null }, "..." ] }
+  "plans": [ { "speaker": 1, "name": "Speaker 1", "row": 1, "column": "left", "esp": 96,
+               "reference_cm": 39.86, "column_command": "SXML",
+               "reach_cm": [116, 215], "commands": ["SXML", "ESP,96"], "problem": null }, "..." ] }
 ```
 
 - `lift`：從 `rig_survey.json` 來的升降：`ESP` 範圍、`reference_cm` = 那兩端時喇叭 7、8 底面離地幾 cm、
@@ -1238,12 +1230,12 @@ python -m pytest
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、沒歸位就拒絕、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
-| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各角度的座標）、3D 房間改數字（只寫 `data/rig_survey.json`、改過的拿掉 `estimated` 但留著 label 且重讀後也一樣、沒改的保留、壞的不存、喇叭高度與空隙、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、量的是 elevator 牆 12 cm 卻選成 Dixie 牆時喇叭前端穿牆被擋、在 HAT 的行程兩端都檢查、`from` 要是那根軸的牆、Dixie x 沒改就不寫）、有 job 在跑回 409、API）、內建檔是底 data 副本只疊量測值（舊的整份副本：新欄位出現、舊欄位消失、估計值用內建的、名稱用內建的、量過的保留，下次存檔只剩量測值；清單一項一項、`null` = 內建的；只寫差異且讀回一樣）、這台改過的數字（`replaced` 記改的時候內建檔的值、之後再改保留最早的、git 改了而且跟這台不一樣才標 `stale`、git 改成跟這台一樣就不標）、Export（合起來的完整檔、固定排版、API）、順序規則（設定檢查、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
+| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各角度的座標）、3D 房間改數字（寫回同一個檔案：改過的拿掉 `estimated` 但留著 label 且重讀後也一樣；原地寫、排版和 LF / CRLF 換行都保留，只有改的那項不一樣；沒改的保留、壞的不存、喇叭高度與底面到底面（比喇叭高度小不存）、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、量的是 elevator 牆 12 cm 卻選成 Dixie 牆時喇叭前端穿牆被擋、在 HAT 的行程兩端都檢查、`from` 要是那根軸的牆、Dixie x 沒改就照舊）、有 job 在跑回 409、API）、順序規則（設定檢查、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
 | `test_keypoints.py` | 關鍵點（樣本機台）：Home 時每台在哪、Dixie 沒有、旋轉時追蹤點跟著轉、軸動了跟著動、喇叭 1–8 正面中心和滑台左右、跟 3D 房間（node 跑 `roomcoords.js`）算的一樣；setup 檢查：套用會被拒絕的原因（跟其他問題一起列出最後位置違反順序規則，只比 setup 自己設的車）、關鍵點移動（超過 0.5 cm 才算、存的時候沒記的不檢查）、存 setup 時記下 `key_points`、改了 HAT 的 `above` 後列出 setup 會標出嘴移動了 16 cm |
 | `test_bundled_survey.py` | 真正的 `mcc/rig_survey.json`（不看數字）：結構跟樣本一樣、每根軸的直線通過它的每個量測點、Home、行程和指向牆的 offset 都在房間裡、檔案就是固定排版（`format_survey` 讀進寫出一字不差）、內建範例只用存在的軸和選項 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
 | `test_inventory.py` | 裝置清單 = inventory.yml：讀名稱 / 車種 / IP / port（含 group_vars、`register_host`、Jinja 忽略）、改檔不用重啟、寫錯會列出但不藏起那台、壞檔保留上一份；網頁設定分開存、跟著 ID 走、從舊 `pi_config.json` 只接手設定；No IP yet 不會去連；兩台同 IP 會標出；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動；inventory 的車種跟 Pi 實際跑的不同會標出（`cart_problem`） |
-| `test_speakers.py` | 升降就是 `rig_survey.json` 量到的那條線（`ESP` 82 → 26 cm、182 → 125 cm，每列中心 78.5 / 54.5 / 30.5 / 6.5 cm 標推估）、各列由喇叭高度和空隙疊出來（不等的空隙、高度 0 或負的空隙不行、缺欄位說出哪個）、喇叭編號、130 cm 時 8 顆各送什麼、每個計畫的參考點高度與左右指令（3D 房間用）、四捨五入、升降範圍兩端與 ±1、8 顆共同的高度、對調左右欄、沒有量過的升降就沒有計畫、設定驗證（舊的 `row_offsets_cm` 不收、存檔裡的被略過）、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
+| `test_speakers.py` | 升降就是 `rig_survey.json` 量到的那條線（`ESP` 82 → 26 cm、182 → 125 cm，每列中心 78.5 / 54.5 / 30.5 / 6.5 cm 標推估）、各列由喇叭高度和兩列底面到底面疊出來（實測 10 cm、24 / 29 / 32 → 90 / 66 / 37 / 5、兩列剛好貼著也可以、高度 0 或底面到底面比喇叭高度小不行、缺欄位說出哪個）、喇叭編號、130 cm 時 8 顆各送什麼、每個計畫的參考點高度與左右指令（3D 房間用）、四捨五入、升降範圍兩端與 ±1、8 顆共同的高度、對調左右欄、沒有量過的升降就沒有計畫、設定驗證（舊的 `row_offsets_cm` 不收、存檔裡的被略過）、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
 
 Pi 端的序列埠協定測試在 Pi 專案裡。
 

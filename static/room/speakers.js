@@ -11,18 +11,26 @@
  *   Live mode   the rig goes there, after the confirmation that lists every axis (as a setup).
  * The height typed in is not saved: the default is the device's (Settings on the Devices page).
  *
- * How the rows are stacked (a speaker's height and the gap between two rows: rig_survey.json
- * offsets, speakerStack in roomcoords.js) is set in the cart's Settings (cartsettings.js), which
+ * How the rows are stacked (a speaker's height and how far apart two rows are, bottom to bottom:
+ * rig_survey.json offsets, speakerStack in roomcoords.js) is set in the cart's Settings (cartsettings.js), which
  * shows it with stackView(): a drawing of the array and what Height is (floor to the bottom of
  * speakers 7 and 8, the lift's measured ends).
  */
 import { esc, jsonFetch, isOk, errorText } from './ui.js';
 import { getUnits, length, lengthRange, toCm, fromCm } from './units.js';
-import { speakerStack, SPEAKER_GAPS } from './roomcoords.js';
+import { speakerStack, SPEAKER_PITCHES } from './roomcoords.js';
 
 const ROW_NAMES = ['1-2', '3-4', '5-6', '7-8'];
-/** The offsets that stack the rows: name -> lowest value (cm). */
-export const STACK_FIELDS = { speaker_height: 0.1, ...Object.fromEntries(SPEAKER_GAPS.map((k) => [k, 0])) };
+/** The offsets that stack the rows: name -> lowest value (cm). A pitch is also at least the speaker
+ *  height (stackOverlaps). */
+export const STACK_FIELDS = { speaker_height: 0.1, ...Object.fromEntries(SPEAKER_PITCHES.map((k) => [k, 0.1])) };
+
+/** The pitches (offset names) that are less than the speaker height in `values`: the rows would
+ *  overlap (the control center refuses them, mcc/speakers.py stack_of). */
+export function stackOverlaps(cart, values) {
+  const st = speakerStack(cart, values);
+  return SPEAKER_PITCHES.filter((k, i) => st.pitches[i] < st.height);
+}
 
 /**
  * cart: the survey's cart; go(values, label): move to {axis id: target};
@@ -80,7 +88,7 @@ export function createSpeakers({ cart, go, settings }) {
 
   function layoutLine() {
     const st = speakerStack(cart);
-    return `Speaker height ${length(st.height)} · gaps ${st.gaps.map(length).join(' / ')}${
+    return `Speaker height ${length(st.height)} · bottom to bottom ${st.pitches.map(length).join(' / ')}${
       st.estimated ? ' · <span class="est">estimated</span>' : ''}`;
   }
 
@@ -158,8 +166,9 @@ export function stackView(cart, values, target = 130) {
 
 /**
  * The array seen from the front, to scale: the floor, Height (floor to the bottom of speakers 7 and
- * 8, drawn at its lowest), the rows with their numbers, a speaker's height and the gaps between the
- * rows, and how far row 1's centre is above the bottom of speakers 7 and 8. st: speakerStack.
+ * 8, drawn at its lowest), the rows with their numbers, a speaker's height and how far apart the
+ * rows are (bottom to bottom), and how far row 1's centre is above the bottom of speakers 7 and 8.
+ * st: speakerStack.
  */
 function drawing(st, lift) {
   const W = 400, floor = 322, roof = 14;
@@ -206,14 +215,14 @@ function drawing(st, lift) {
     dim(left, 0, ref, ['Height', `${esc(length(lift.low))} – ${esc(length(lift.high))}`, `display ${esc(lift.fwLow)} – ${esc(lift.fwHigh)}`], 'left'),
     dim(left, ref, ref + st.rows[0], ['Row 1-2 centre', `${v(st.rows[0])} above`, 'the bottom of 7-8'], 'left'));
 
-  // right: a speaker's height and the gaps between the rows
+  // right: a speaker's height, then each row's bottom to the next row's bottom
   const edge = cols[1].x + cols[1].w;
-  out.push(guide(ref + st.rows[0] + st.height / 2, edge, right + 4),
-    dim(right, ref + st.rows[0] - st.height / 2, ref + st.rows[0] + st.height / 2, [`Speaker height ${v(st.height)}`], 'right'));
-  st.gaps.forEach((g, i) => {
-    const below = ref + st.rows[i] - st.height / 2;           // the bottom of the upper row
-    out.push(guide(below, edge, right + 4), guide(below - g, edge, right + 4),
-      dim(right, below - g, below, [`Gap ${ROW_NAMES[i]} / ${ROW_NAMES[i + 1]} ${v(g)}`], 'right'));
+  const bottom = (i) => ref + st.rows[i] - st.height / 2;    // the bottom of row i (0 = 1-2)
+  out.push(guide(bottom(0) + st.height, edge, right + 4), guide(bottom(0), edge, right + 4),
+    dim(right, bottom(0), bottom(0) + st.height, [`Speaker height ${v(st.height)}`], 'right'));
+  st.pitches.forEach((p, i) => {
+    out.push(guide(bottom(i + 1), edge, right + 4),
+      dim(right, bottom(i + 1), bottom(i), [`${ROW_NAMES[i]} → ${ROW_NAMES[i + 1]} ${v(p)}`], 'right'));
   });
   return out.join('');
 }

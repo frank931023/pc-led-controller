@@ -33,18 +33,15 @@
     "  x = ref.x + distance * sin(a),  y = ref.y - distance * cos(a),  z = ref.z + above",
     "The axes (setups, ACQUA, the firmware) still move the reference point: the side panel converts.",
     "The side panel can change distance and above (Tracked point), and each cart's Settings its measured",
-    "points, fixed position, choice places, rotation_radius and offsets: the change is written to",
-    "data/rig_survey.json on the control center, never to this file. That file holds only those",
-    "measurements and is laid over this one: a number (with its flags) or a point that is not estimated",
-    "replaces this file's; everything else comes from this file, so what it adds, drops or re-estimates",
-    "shows up even where a data copy exists.",
+    "points, fixed position, choice places, rotation_radius and offsets: the change is written to this",
+    "file on the control center (Docker mounts it from the checkout): git diff shows it, commit it.",
     "offsets: where the other points the 3D room measures from are, relative to the reference point",
     "(`label`: what it is, shown in the cart's Settings; `toward` (optional): the wall it points to from",
     "the reference point, so the Settings show it with that axis, e.g. the speaker front toward the Dixie wall)",
     "(e.g. the display centre above the floor). Only the 3D view uses them, except the speaker cart's:",
-    "speaker_height and the empty space between two rows (gap_12_34, gap_34_56, gap_56_78, top first)",
-    "stack the rows above the bottom of speakers 7 and 8, which the speaker buttons need (mcc/speakers.py).",
-    "The 3D room's cart Settings (its Speakers section) change them (written to data/rig_survey.json, as an Edit).",
+    "speaker_height and how far apart two rows are, bottom to bottom (pitch_12_34, pitch_34_56, pitch_56_78,",
+    "top first) stack the rows above the bottom of speakers 7 and 8, which the speaker buttons need",
+    "(mcc/speakers.py). The 3D room's cart Settings (its Speakers section) change them.",
     "estimated: not measured yet; `basis` says what the number comes from. Measure it and drop the flag.",
     "An axis with an estimated number never moves for real (3D room and simulation only).",
     "motion: nominal speeds (cm or degrees per second) and the time a choice takes, for time estimates",
@@ -255,11 +252,7 @@
       "label": "Camera lift cart",
       "model": "speakers",
       "reference": "Back of the back plate, in its middle, level with the bottom of speakers 7 and 8 (the lowest row)",
-      "y": {
-        "value": 12,
-        "from": "elevator",
-        "basis": "from the user on 2026-12-18: elevator wall to the back plate"
-      },
+      "y": { "value": 12, "from": "elevator", "basis": "set in the 3D room on 2026-12-19" },
       "axes": {
         "z": {
           "ch": "E",
@@ -298,27 +291,23 @@
       "offsets": {
         "speaker_height": {
           "label": "Speaker height",
-          "value": 13,
-          "estimated": true,
-          "basis": "3D model: speakers 13 cm tall"
+          "value": 10,
+          "basis": "set in the 3D room on 2026-12-18"
         },
-        "gap_12_34": {
-          "label": "Gap between rows 1-2 and 3-4",
-          "value": 11,
-          "estimated": true,
-          "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall"
+        "pitch_12_34": {
+          "label": "Bottom of 1-2 to bottom of 3-4",
+          "value": 24,
+          "basis": "from the user on 2026-12-18"
         },
-        "gap_34_56": {
-          "label": "Gap between rows 3-4 and 5-6",
-          "value": 11,
-          "estimated": true,
-          "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall"
+        "pitch_34_56": {
+          "label": "Bottom of 3-4 to bottom of 5-6",
+          "value": 29,
+          "basis": "from the user on 2026-12-18"
         },
-        "gap_56_78": {
-          "label": "Gap between rows 5-6 and 7-8",
-          "value": 11,
-          "estimated": true,
-          "basis": "3D model: rows 24 cm apart centre to centre, speakers 13 cm tall"
+        "pitch_56_78": {
+          "label": "Bottom of 5-6 to bottom of 7-8",
+          "value": 32,
+          "basis": "from the user on 2026-12-18"
         },
         "speaker_front": {
           "label": "Speaker front",

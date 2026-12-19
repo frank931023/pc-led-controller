@@ -35,7 +35,7 @@ def gate(rig, monkeypatch):
     """services.room with simulated moves held at the gate."""
     gate = Gate()
     tmp = rig.tmp
-    monkeypatch.setattr(services, 'room', Room(RoomConfig([str(tmp / 'rig_survey.json')]),
+    monkeypatch.setattr(services, 'room', Room(RoomConfig(str(tmp / 'rig_survey.json')),
                                                RoomState(str(tmp / 'room_state.json')),
                                                Simulation(str(tmp / 'simulation.json')), sleep=gate.sleep))
     yield gate

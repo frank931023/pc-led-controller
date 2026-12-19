@@ -6,10 +6,9 @@ coordinates (cm / degrees, or a choice's option), e.g. {"hat.z": 80, "hat.rot": 
 "frontTable.table": "folded"}. ACQUA Automation and the 3D room both send setups here; this
 package decides how to get there:
 
-  survey.py   RoomConfig: the rig as measured (mcc/rig_survey.json, or data/rig_survey.json when
-              it exists) and the axis table built from it: which Pi and firmware axis each axis id
-              is, its travel in the room, where Home leaves it, the move order; the numbers this
-              control center changed (overrides) and the merged survey as a file to commit (export)
+  survey.py   RoomConfig: the rig as measured (mcc/rig_survey.json, which the 3D room's Settings
+              change) and the axis table built from it: which Pi and firmware axis each axis id
+              is, its travel in the room, where Home leaves it, the move order
   keypoints.py  where each cart's key points are in the room for a set of axis values (the same
               points the 3D room shows: tracked points, speakers 1-8, table tops)
   review.py   checks a setup against the rig as measured now: what Apply would refuse, and which
