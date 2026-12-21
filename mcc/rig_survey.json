@@ -358,9 +358,9 @@
       "id": "y-order-ceiling",
       "kind": "order",
       "axis": "y",
-      "carts": ["frontCeiling", "hat", "rearCeiling"],
-      "label": "Y: Front ceiling ≥ HAT ≥ Rear ceiling",
-      "reason": "Along Y the Front ceiling cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear ceiling cart: they must not pass each other"
+      "carts": ["frontCeiling", "rearCeiling"],
+      "label": "Y: Front ceiling ≥ Rear ceiling",
+      "reason": "Along Y the Front ceiling cart stays at least as far from the Dixie wall as the Rear ceiling cart: they must not pass each other"
     },
     {
       "id": "y-order-table",

@@ -321,7 +321,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     **Limits**：每根軸一行（行程、Home 在哪、還沒量到的標 `estimated: 3D and simulation only`；追蹤點是點的範圍）、旋轉半徑、這台車的規則。
     不能旋轉的規則在車子現在的位置不能轉時會亮起來（例如 `⛔ No rotation near a wall · here now: 30 cm or less from the right wall`），
     Live 模式要轉它時確認視窗也會警告（目前只警告，不擋）。
-    **順序規則**（`Y: Front ceiling ≥ HAT ≥ Rear ceiling`、`Y: Front table ≥ HAT ≥ Rear table`，比的是參考點的 Y）：
+    **順序規則**（`Y: Front ceiling ≥ Rear ceiling`、`Y: Front table ≥ HAT ≥ Rear table`，比的是參考點的 Y）：
     Setup 模式拉桿或拖曳到會違反的地方就停住，下方提示是哪條規則；Live 模式由控制中心拒絕並說明（見下）
     **車的 Settings**（卡片標題的 ⚙ Settings）：這台車在 `rig_survey.json` 裡所有量的數字，用捲尺量的方式寫
     （到參考點的中心，不是邊緣）。一段一段：
@@ -521,7 +521,7 @@ Dixie 沒有關鍵點（螢幕中心不拿來定位；setup 的標記點照樣�
 | `before-home` | `command` 之前要先做 `needs` | 兩張桌子：Home（`SYH`）前先收（`TF`） |
 | `no-rotation` | 參考點離 `from` 牆 `cm` 以內不能轉；`from: walls` = 四面牆、距離 = 那台車的 `rotation_radius` | 天車和 HAT 離牆在旋轉半徑內不能轉（HAT 半徑 30 cm，X 兩端剛好離牆 30 cm → 兩端都不能轉）；HAT 離 elevator 牆 123 cm（Y 的盡頭，離 camera 1 只有 1 m）不能轉 |
 | `note` | 某一軸要知道的事 | Rear table：沒有端點開關，撞到 HAT 才停 |
-| `order` | 沿著 `axis`（x / y / z），`carts` 的參考點照順序排，每台至少跟下一台一樣遠；job 每一步之後都檢查 | `Y: Front ceiling ≥ HAT ≥ Rear ceiling`、`Y: Front table ≥ HAT ≥ Rear table` |
+| `order` | 沿著 `axis`（x / y / z），`carts` 的參考點照順序排，每台至少跟下一台一樣遠；job 每一步之後都檢查 | `Y: Front ceiling ≥ Rear ceiling`、`Y: Front table ≥ HAT ≥ Rear table` |
 
 **追蹤點 `tracked_point`**（會轉的車才有）：車子真正要對準的那一點，跟著旋轉軸轉。
 `distance` = 離參考點的水平距離、`above` = 比參考點高多少；角度 a 時（0° 朝 Dixie 牆、+90° 朝右牆，和 3D 模型轉的方向一樣）：
@@ -1126,7 +1126,7 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 - 也可以送 `{"setup_id": "..."}` 套用這裡存好的 setup
 - **先全部檢查才開始動**，任何一項不通過就回錯誤、一軸都不動：
   - `400`：未知的軸、不是數字、超出行程 → `problems` 列出每一項
-  - `400`：違反順序規則 → `problems` 例如 `Y: Front ceiling ≥ HAT ≥ Rear ceiling: moving … leaves … behind …`（途中才違反的加 `on the way`）
+  - `400`：違反順序規則 → `problems` 例如 `Y: Front table ≥ HAT ≥ Rear table: moving … leaves … behind …`（途中才違反的加 `on the way`）
   - `409`：有 setup 正在跑、裝置正在執行別的指令 → `problems` 列出每一台；
     有軸自 Arduino 重開後還沒 Home → `problems` 是 `Not homed: <軸> (<裝置> <Home 指令>)`；
     順序規則裡有車位置未知 → `where <軸> is, is not known`
