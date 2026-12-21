@@ -690,20 +690,20 @@ export function buildScreen(key) {
   panelGroup.name = 'screenTurn';
   lift.add(panelGroup);
 
-  // Bezel
-  const frame = new THREE.Mesh(
-    new THREE.BoxGeometry(S.width + S.bezel * 2, S.height + S.bezel * 2, S.thickness),
-    matte(S.frameColor, 0.55));
+  // Bezel (its outer size: setScreenSize)
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(1, 1, S.thickness), matte(S.frameColor, 0.55));
+  frame.name = 'screenFrame';
   frame.castShadow = true;
   panelGroup.add(frame);
 
   // Screen face (towards -Z, i.e. facing the room centre and the speaker array)
   const panel = new THREE.Mesh(
-    new THREE.PlaneGeometry(S.width, S.height),
+    new THREE.PlaneGeometry(1, 1),
     new THREE.MeshStandardMaterial({
       color: S.panelColor, roughness: 0.28, metalness: 0.1,
       emissive: S.emissive, emissiveIntensity: S.emissiveIntensity,
     }));
+  panel.name = 'screenFace';
   panel.position.z = -S.thickness / 2 - 0.002;
   panel.rotation.y = Math.PI;
   panelGroup.add(panel);
@@ -715,10 +715,11 @@ export function buildScreen(key) {
   mount.position.z = S.thickness / 2 + S.mount.offset;
   lift.add(mount);                           // the back plate stays; the display turns on it
 
-  // Camera on the top edge (at 0°), looking into the room, with a lit lens
+  // Camera on the top edge (at 0°), looking into the room, with a lit lens (its height: setScreenSize)
   const K = S.camera;
   const cam = new THREE.Group();
-  cam.position.set(0, S.height / 2 + S.bezel + K.height / 2, -S.thickness / 2 + K.depth / 2 - K.forward);
+  cam.name = 'screenCamera';
+  cam.position.set(0, 0, -S.thickness / 2 + K.depth / 2 - K.forward);
   const camBody = new THREE.Mesh(new THREE.BoxGeometry(K.width, K.height, K.depth), matte(S.cameraColor, 0.5));
   cam.add(camBody);
   const lens = new THREE.Mesh(new THREE.CylinderGeometry(K.lens, K.lens, 0.006, 20), metal(S.lensColor, 0.2, 0.6));
@@ -744,12 +745,25 @@ export function setScreenTurn(group, deg) {
   if (t) t.rotation.z = THREE.MathUtils.degToRad(deg);
 }
 
-/** Display centre height above floor */
+/** The display's outer size (bezel included), m: width, height. */
+export function setScreenSize(group, w, h) {
+  const S = C.screen;
+  const frame = group.getObjectByName('screenFrame');
+  const face = group.getObjectByName('screenFace');
+  const cam = group.getObjectByName('screenCamera');
+  if (!frame || !face || !cam) return;
+  frame.scale.set(w, h, 1);
+  face.scale.set(Math.max(0.01, w - S.bezel * 2), Math.max(0.01, h - S.bezel * 2), 1);
+  cam.position.y = h / 2 + S.camera.height / 2;
+  group.userData.screenHeight = h;
+}
+
+/** Display centre height above floor, m (after setScreenSize: the column ends under the display) */
 export function setScreenLift(group, h) {
   const col = group.getObjectByName('screenColumn');
   const panel = group.getObjectByName('screenPanel');
   if (!col || !panel) return;
-  const colH = Math.max(0.1, h - C.screen.height / 2 + 0.05);
+  const colH = Math.max(0.1, h - (group.userData.screenHeight || 0) / 2 + 0.05);
   col.scale.y = colH;
   col.position.y = colH / 2;
   panel.position.y = h;

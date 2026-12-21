@@ -52,9 +52,10 @@ import { listSetups, saveCurrent, saveFromLive, removeSetup, applyToScene } from
 import { createOverlays, POINT_STYLES, emptyOverlays } from './overlays.js';
 import { createViewPanel, parseRadii } from './viewpanel.js';
 import { createRig } from './rig.js';
+import { showMoves } from './moves.js';
 import { createCarts } from './carts.js';
 import { getUnits, onUnits, length, lengthRange, toCm, fromCm, triple } from './units.js';
-import { rotationStops, trackedOffset, orderAxes, orderBounds } from './roomcoords.js';
+import { rotationStops, trackedOffset, orderAxes, orderBounds, orderGap, heading, ruleCarts } from './roomcoords.js';
 import { createSpeakers } from './speakers.js';
 import { openCartSettings } from './cartsettings.js';
 
@@ -157,7 +158,7 @@ function orderStop(id) {
 /** The order rules these values break (labels): a setup that breaks one is refused by the rig. */
 const orderBroken = (values) => ORDER_RULES.filter((r) => {
   const v = orderAxes(survey, r).map((id) => values[id]);
-  return v.some((x, i) => i && typeof x === 'number' && typeof v[i - 1] === 'number' && v[i - 1] < x - 1e-9);
+  return v.some((x, i) => i && typeof x === 'number' && typeof v[i - 1] === 'number' && v[i - 1] < x + orderGap(r) - 1e-9);
 }).map((r) => r.label);
 
 // ── Tracked point: the sliders show and set it; the axes move the reference point ──
@@ -171,7 +172,8 @@ function angleNow(cartId) {
  *  room axis), cm; 0 for an axis without one. At the angle now unless another is given. */
 function shiftOf(a, degrees = angleNow(a.cart)) {
   const roomAxis = surveyAxis(a)?.room_axis;
-  return roomAxis ? trackedOffset(survey.carts[a.cart]?.tracked_point, degrees)[roomAxis] : 0;
+  const cart = survey.carts[a.cart];
+  return roomAxis ? trackedOffset(cart?.tracked_point, heading(cart, degrees))[roomAxis] : 0;
 }
 /** Along the floor the tracked point moves with the angle (its slider's range too). */
 const turnsWith = (a) => !!(survey.carts[a.cart]?.tracked_point && rotationOf[a.cart] && ['x', 'y'].includes(surveyAxis(a)?.room_axis));
@@ -385,7 +387,7 @@ function makeCard(cartId, list) {
       cart.rotation_estimated ? ' · <span class="est">estimated</span>' : ''}`;
     (pointLines[cartId] ||= []).push([line(limits, 'lline', fn), fn]);
   }
-  ruleLines[cartId] = survey.rules.filter((r) => (r.carts || [r.cart]).includes(cartId)).map((r) => {
+  ruleLines[cartId] = survey.rules.filter((r) => ruleCarts(r).includes(cartId)).map((r) => {
     const el = document.createElement('div');
     el.className = 'crule';
     el.title = r.reason;
@@ -419,6 +421,12 @@ function paintRules(cartId) {
 
 /** An axis's line under Limits: how far it goes, where Home leaves it, whether it is measured.
  *  With a tracked point: where that point goes (along the floor: at the angle now; Home: at 0°). */
+/** How the heading h of the tracked point formula comes from the angle: nothing when h is the angle. */
+function headingText(cart) {
+  const h0 = heading(cart, 0), sense = heading(cart, 1) - h0;
+  return h0 === 0 && sense === 1 ? '' : ` · h = ${h0}° ${sense > 0 ? '+' : '−'} angle`;
+}
+
 function sliderNote(a) {
   const s = surveyAxis(a);
   const f = fmt.by(a.unit);
@@ -427,6 +435,10 @@ function sliderNote(a) {
   const parts = [a.max > a.min ? range : `Stays at ${f(a.min + sh)}${s?.at_max === null ? ': its far end is not measured' : ''}`];
   if (turnsWith(a)) parts[0] += ` at ${fmt.deg(angleNow(a.cart))}`;
   if (a.home_position !== null) parts.push(`Home ${f(a.home_position + shiftOf(a, 0))}`);
+  if (s?.zero) {
+    parts.push(`0° faces the ${WALL_NAMES[s.zero.wall]}, +90° the ${WALL_NAMES[s.plus_90.wall]}${
+      s.zero.estimated || s.plus_90.estimated ? ' <span class="est">estimated</span>' : ''}`);
+  }
   if (!a.verified) parts.push('<span class="est">estimated: 3D and simulation only</span>');
   return parts.join(' · ');
 }
@@ -454,9 +466,37 @@ function readout(id, out) {
 }
 
 /**
+ * Where a typed value may go: [low, high] of the axis (reference point), its travel narrowed by the
+ * order rules it is in (the others staying), and why when a rule narrows it.
+ */
+function typedRange(a) {
+  const [low, high] = orderBounds(survey, a.id, axisValues());
+  const lo = Math.max(a.min, low ?? -Infinity), hi = Math.min(a.max, high ?? Infinity);
+  const rules = lo > a.min || hi < a.max
+    ? ORDER_RULES.filter((r) => orderAxes(survey, r).includes(a.id)).map((r) => r.label) : [];
+  return { lo, hi, rules };
+}
+
+/** A typed number (the units shown; where the slider shows it: the tracked point), on its step
+ *  (0.1 cm, 1°) -> the axis's value; {problem} when it is not a number or out of typedRange. */
+function typedValue(a, text) {
+  const n = parseFloat(String(text).replace(',', '.'));
+  if (!Number.isFinite(n)) return { problem: 'Type a number' };
+  const sh = shiftOf(a);
+  const shown = a.unit === 'deg' ? Math.round(n) : Math.round(toCm(n) * 10) / 10;
+  const v = Math.round((shown - sh) * 1e4) / 1e4;           // as the slider sets it
+  const { lo, hi, rules } = typedRange(a);
+  if (v >= lo - 1e-9 && v <= hi + 1e-9) return { v: Math.min(hi, Math.max(lo, v)) };
+  const range = a.unit === 'deg' ? `${fmt.deg(lo)} … ${fmt.deg(hi)}` : lengthRange(lo + sh, hi + sh);
+  return { problem: `${a.label}: ${range}${rules.length ? ` (${rules.join(' · ')})` : ''}` };
+}
+
+/**
  * A distance or angle: readout + slider + (live mode) target hint. Its value is the axis's (the
  * reference point); a cart with a tracked point shows and sets that point instead, so the slider
- * sits `shiftOf(a)` further, and its range moves with the angle.
+ * sits `shiftOf(a)` further, and its range moves with the angle. Click the readout to type a value
+ * (Enter or clicking away sets it, Esc leaves it): only inside typedRange, as the slider; live mode
+ * asks first.
  */
 function makeSlider(a) {
   const roomAxis = surveyAxis(a)?.room_axis;
@@ -464,11 +504,15 @@ function makeSlider(a) {
   wrap.className = 'ctl';
   wrap.dataset.id = a.id;
   wrap.innerHTML = `
-    <div class="row"><span class="name">${esc(a.short)}${roomAxis ? ` <em>${FROM[roomAxis]}</em>` : ''}</span><span class="val">—</span></div>
+    <div class="row"><span class="name">${esc(a.short)}${roomAxis ? ` <em>${FROM[roomAxis]}</em>` : ''}</span>
+      <span class="val" title="Click to type">—</span><span class="vin" hidden><input type="text" inputmode="decimal"><i></i></span></div>
     <input type="range">
     <div class="tgt" hidden></div>`;
-  const el = wrap.querySelector('input');
+  const el = wrap.querySelector('input[type=range]');
   const tgt = wrap.querySelector('.tgt');
+  const out = wrap.querySelector('.val');
+  const box = wrap.querySelector('.vin');
+  const typed = box.querySelector('input');
   const show = fmt.by(a.unit);
   const format = (v) => show(v + shiftOf(a));
   el.step = a.unit === 'deg' ? 1 : 0.1;
@@ -496,7 +540,7 @@ function makeSlider(a) {
     /** the cart turned or its tracked point changed: the slider follows (not under a hand) */
     follow() { if (!c.touching() && sync() && mode === 'setup') c.refresh(); },
     disable(off) { el.disabled = fixed || off; },
-    touching: () => document.activeElement === el || !tgt.hidden,
+    touching: () => document.activeElement === el || !tgt.hidden || !box.hidden,
     refresh() { c.readout(format(value)); },
   };
 
@@ -514,6 +558,38 @@ function makeSlider(a) {
     await live.requestMove(a.id, c.value);
     tgt.hidden = true;
   });
+
+  // Typing a value: in the units shown, where the slider shows it
+  out.addEventListener('click', () => {
+    if (el.disabled) return;
+    const shown = value + shiftOf(a);
+    typed.value = a.unit === 'deg' ? String(Math.round(shown))
+      : String(getUnits() === 'm' ? Math.round(shown * 10) / 1000 : Math.round(shown * 10) / 10);
+    box.querySelector('i').textContent = a.unit === 'deg' ? '°' : getUnits();
+    out.hidden = true; box.hidden = false;
+    typed.classList.remove('bad');
+    typed.focus(); typed.select();
+  });
+  const leave = () => { box.hidden = true; out.hidden = false; };
+  /** Set what is typed; a problem keeps the box open (Enter) or leaves the value as it was (away). */
+  function enter(away = false) {
+    const r = typedValue(a, typed.value);
+    if (r.problem) {
+      toast(r.problem, 'warn');
+      if (away) leave(); else typed.classList.add('bad');
+      return;
+    }
+    leave();
+    if (Math.abs(r.v - value) < 1e-9) return;
+    if (mode === 'setup') edited(a.id, r.v);
+    else live.requestMove(a.id, r.v);
+  }
+  typed.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); enter(); }
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); leave(); }
+  });
+  typed.addEventListener('input', () => typed.classList.remove('bad'));
+  typed.addEventListener('blur', () => { if (!box.hidden) enter(true); });
 
   controls[a.id] = c;
   c.disable(false);
@@ -598,8 +674,8 @@ function makePointEditor(cartId) {
   function render() {
     const u = getUnits();
     el.innerHTML = `
-      <div class="tpf" title="0° points at the Dixie wall, +90° at the right wall">
-        x = centre + d·sin(angle) · y = centre − d·cos(angle) · z = centre + above</div>
+      <div class="tpf" title="h: where it faces, 0 the Dixie wall, 90 the right wall">
+        x = centre + d·sin(h) · y = centre − d·cos(h) · z = centre + above${headingText(cart())}</div>
       ${keys.map((k) => {
         const f = POINT_FIELDS[k];
         return `<label class="tprow" title="${esc(f.basis(cart()) || '')}">
@@ -775,6 +851,14 @@ const notesBox = (s) => notesList('bad', `⛔ ${s?.problems?.length} problems on
 /** The picked setup's notes under a setup picker. */
 const showNotes = (select, box) => { const update = () => { box.innerHTML = notesBox(pickSetup(select.value)); }; select.onchange = update; update(); };
 
+/** Has the view moved away from this setup (its axes, as Load puts them, or its overlays)? */
+function changedSince(s) {
+  const now = snapshotAxes();
+  const moved = Object.entries(s.axes || {}).some(([id, v]) => controls[id]
+    && (typeof v === 'number' ? Math.abs(now[id] - v) > 0.005 : now[id] !== v));
+  return moved || JSON.stringify(overlays.getConfig()) !== JSON.stringify({ ...emptyOverlays(), ...s.overlays });
+}
+
 function renderModeBar() {
   const bar = $('#modebar');
   bar.className = 'group modebar';
@@ -790,6 +874,8 @@ function renderModeBar() {
       <div id="mb-notes"></div>
       <div class="views">
         <button id="mb-load">Load</button>
+        <button id="mb-moves" title="Each axis's firmware position, in the order Apply moves them">Moves</button>
+        ${editing || example ? `<button id="mb-reset" title="Back to &quot;${esc((editing || example).name)}&quot; as saved">Reset</button>` : ''}
         ${editing ? '<button id="mb-delete">Delete</button>' : ''}
       </div>
       <div class="lim">This mode only changes the view. To move the rig, switch to Live and apply a setup.</div>`;
@@ -814,6 +900,22 @@ function renderModeBar() {
       const s = pickSetup(id);
       if (!s) { toast('Setup not found', 'warn'); return; }
       loadIntoView(s);
+    };
+    const reset = $('#mb-reset');
+    if (reset) reset.onclick = async () => {
+      const base = editing || example;
+      await refreshSetups();                      // the last saved version
+      const s = pickSetup(base.id);
+      if (!s) { toast('Setup not found', 'warn'); return; }
+      if (!changedSince(s)) { toast('Nothing changed since it was saved'); return; }
+      if (!await confirmBox({ title: `Back to "${s.name}"?`, ok: 'Reset',
+        html: '<div class="bxnote">Undoes what moved since it was saved. Only the view changes.</div>' })) return;
+      loadIntoView(s);
+    };
+    $('#mb-moves').onclick = () => {
+      const s = pickSetup($('#mb-pick').value);
+      if (!s) { toast('Choose a setup first', 'warn'); return; }
+      showMoves(s, { axes: byId, cartName: (id) => survey.carts[id]?.label || id, rules: survey.rules });
     };
     return;
   }

@@ -6,8 +6,10 @@ What the 3D room's side panel and Live mode rely on beyond moving one axis:
   - the side panel changes those numbers (and the rotation radius, and the speaker rows from the
     Speakers Settings): written to the survey file itself (mcc/rig_survey.json), in place, laid out
     as it is, with its own line endings; a typed number is a measurement
-  - order rules: along an axis the carts stay in order (Front ceiling Y >= HAT Y >= Rear ceiling Y),
-    checked after every step of a job
+  - order rules: along an axis the carts stay in order, each at least the rule's gap ahead of the
+    next (Front ceiling Y >= Rear ceiling Y + 35 cm), checked after every step of a job
+  - which wall a rotation faces at 0° (the HAT: the elevator wall), and facing rules: the HAT never
+    gets closer to a table with its back to it, checked on every step at the angle it is at then
   - Home of one cart: its device's Home sequence with the before-home rules applied, on the rig
     and in simulation; simulation moves nothing before it is homed, as the rig
   - a choice whose Home leaves it at a known option (the camera slider: right after SXH)
@@ -22,7 +24,7 @@ import pytest
 from helpers import SAMPLE_SURVEY, apply, finished, simulate
 from mcc import pi_client, services, speakers
 from mcc.room import RoomConfig, SurveyError, load_survey, parse_survey
-from mcc.room.jobs import ends_out_of_order, home_plan
+from mcc.room.jobs import RoomError, ends_out_of_order, home_plan, job_moves
 from mcc.room.review import refused
 from mcc.room.survey import format_survey
 
@@ -61,10 +63,32 @@ def test_the_hat_tracks_its_mouth_and_the_ceiling_carts_their_yellow_dot():
 
 
 @pytest.mark.parametrize('degrees, x, y', [(0, 100, 185), (90, 115, 200), (180, 100, 215), (-90, 85, 200)])
-def test_the_point_turns_with_the_rotation(degrees, x, y):
-    """0° points at the Dixie wall (y goes down), +90° at the right wall (x goes up)."""
+def test_the_point_is_where_the_cart_faces(degrees, x, y):
+    """Heading 0 points at the Dixie wall (y goes down), 90 at the right wall (x goes up)."""
     at = load_survey(SAMPLE_SURVEY).carts['hat'].tracked_point.at({'x': 100, 'y': 200, 'z': 47}, degrees)
     assert at['x'] == pytest.approx(x) and at['y'] == pytest.approx(y) and at['z'] == pytest.approx(104)
+
+
+def test_a_rotation_not_stated_turns_as_the_3d_model():
+    survey = load_survey(SAMPLE_SURVEY)
+    assert [survey.carts['frontCeiling'].heading(d) for d in (0, 90, -90)] == [0, 90, -90]   # Dixie, right, left
+
+
+def test_where_a_rotation_faces_at_0_is_in_the_view():
+    view = load_survey(SAMPLE_SURVEY).view()['carts']
+    assert view['hat']['axes']['rot']['zero'] == {
+        'wall': 'elevator', 'estimated': False,
+        'basis': 'from the user on 2026-12-21: at 0° the HATS faces the elevator wall'}
+    assert view['hat']['axes']['rot']['plus_90']['wall'] == 'right' and view['hat']['axes']['rot']['plus_90']['estimated']
+    assert view['frontCeiling']['axes']['rot']['zero']['estimated'] is True    # not stated
+    assert 'zero' not in view['hat']['axes']['y']
+
+
+def test_a_rotation_faces_a_side_wall_at_0():
+    raw = json.loads(open(SAMPLE_SURVEY, encoding='utf-8').read())
+    raw['carts']['hat']['axes']['rot']['zero'] = 'floor'
+    with pytest.raises(SurveyError, match='zero: the wall it faces at 0°'):
+        parse_survey(raw)
 
 
 def test_survey_view_has_the_tracked_point():
@@ -305,6 +329,34 @@ def test_an_order_rule_needs_an_axis_along_it():
         parse_survey(with_rules({**ORDER, 'carts': ['a']}))
 
 
+def test_an_order_rule_gap_is_0_or_more():
+    with pytest.raises(SurveyError, match='gap: must be 0 or more'):
+        parse_survey(with_rules({**ORDER, 'gap': -1}))
+    with pytest.raises(SurveyError, match='gap: expected a number'):
+        parse_survey(with_rules({**ORDER, 'gap': 'x'}))
+
+
+def test_with_a_gap_each_cart_stays_that_far_ahead():
+    """Front ceiling Y >= Rear ceiling Y + 35: level is not enough, the carts have a size."""
+    survey = parse_survey(with_rules({**ORDER, 'gap': 0.3}))
+    by_id = {a.id: a for a in survey.axes()}
+    assert ends_out_of_order(survey, by_id, {'a.lift': 1.0, 'b.z': 1.3}) == []
+    assert ends_out_of_order(survey, by_id, {'a.lift': 1.0, 'b.z': 1.2}) == [
+        'Z: B ≥ A: Cart B — Z at 1.2 cm ends less than 0.3 cm ahead of Cart A — lift at 1 cm']
+
+
+def test_a_step_closer_than_the_gap_is_refused(rig):
+    write_survey(rig, with_rules({**ORDER, 'gap': 0.3}))
+    rig.home('pi-01', 'SYH')
+    rig.home('pi-02', 'SZH')                        # a.lift 0.5, b.z 0
+    resp = apply(rig, {'b.z': 0.7})
+    assert resp.status_code == 400 and rig.sent == []
+    assert resp.get_json()['problems'] == [
+        'Z: B ≥ A: moving Cart B — Z to 0.7 cm leaves Cart B — Z at 0.7 cm, less than 0.3 cm ahead of '
+        'Cart A — lift at 0.5 cm']
+    assert finished(rig, apply(rig, {'b.z': 0.8}).get_json()['job']['id'])['state'] == 'done'
+
+
 def test_the_real_rig_keeps_ceiling_and_table_carts_in_order_along_y():
     survey = load_survey(SAMPLE_SURVEY)
     chains = [survey.order_axes(r) for r in survey.rules if r['kind'] == 'order']
@@ -361,6 +413,138 @@ def test_axes_outside_the_rule_are_not_checked(rig):
     write_survey(rig, with_rules(ORDER))
     rig.home('pi-01', 'SXH')
     assert finished(rig, apply(rig, {'a.x': 0.5}).get_json()['job']['id'])['state'] == 'done'
+
+
+# ═════════════════════════ facing rules ═════════════════════════
+# The sample rig: the HAT faces the elevator wall at 0° and the right wall at +90°; the Front table
+# is on its elevator side (higher y), the Rear table on its Dixie side.
+
+FACING = 'Never backs into a table'
+TO_FRONT = ('hat.rot', 0.0, f'turns to face Front table cart first ({FACING})')
+TO_REAR = ('hat.rot', 180.0, f'turns to face Rear table cart first ({FACING})')
+
+
+@pytest.fixture
+def sample():
+    survey = load_survey(SAMPLE_SURVEY)
+    return survey, {a.id: a for a in survey.axes()}
+
+
+def moves(sample, wanted, **now):
+    """job_moves from the HAT at (200, 200) cm, 0°, between the tables; or (status, problems)."""
+    survey, by_id = sample
+    at = {'hat.x': 200, 'hat.y': 200, 'hat.z': 60, 'hat.rot': 0, 'frontTable.y': 350, 'rearTable.y': 100}
+    at.update({k.replace('_', '.'): v for k, v in now.items()})
+    try:
+        return job_moves(survey, by_id, wanted, at)
+    except RoomError as e:
+        return e.http_status, e.problems
+
+
+@pytest.mark.parametrize('degrees, heading', [(0, 180), (90, 90), (180, 0), (-90, 270)])
+def test_the_rotation_turns_as_measured(sample, degrees, heading):
+    """0° the elevator wall, +90° the right wall (the Front ceiling cart, from the user; the HAT the same)."""
+    survey, _ = sample
+    assert survey.carts['hat'].heading(degrees) == heading
+    assert survey.carts['hat'].rotation.sense == -1
+
+
+@pytest.mark.parametrize('degrees', [0, 45, 90, -90, -30])
+def test_facing_the_front_table_the_hat_just_moves(sample, degrees):
+    assert moves(sample, {'hat.y': 300}, hat_rot=degrees) == [('hat.y', 300, '')]
+
+
+@pytest.mark.parametrize('degrees', [180, -180, 91, -135])
+def test_with_its_back_to_the_front_table_it_turns_to_0_first(sample, degrees):
+    assert moves(sample, {'hat.y': 300}, hat_rot=degrees) == [TO_FRONT, ('hat.y', 300, '')]
+
+
+def test_the_rear_table_the_same_way_round_the_nearer_way(sample):
+    """Best at ±180° (facing the Dixie side): from 30° it turns to 180°, from -30° to -180°."""
+    for degrees in (180, -180, 90, -120):
+        assert moves(sample, {'hat.y': 150}, hat_rot=degrees) == [('hat.y', 150, '')]
+    assert moves(sample, {'hat.y': 150}, hat_rot=30) == [TO_REAR, ('hat.y', 150, '')]
+    assert moves(sample, {'hat.y': 150}, hat_rot=-30)[0] == ('hat.rot', -180.0, TO_REAR[2])
+
+
+def test_a_table_moving_closer_counts_as_well(sample):
+    assert moves(sample, {'rearTable.y': 150}) == [TO_REAR, ('rearTable.y', 150, '')]
+    assert moves(sample, {'frontTable.y': 300}) == [('frontTable.y', 300, '')]
+
+
+def test_moving_away_needs_no_turn(sample):
+    assert moves(sample, {'frontTable.y': 400}, hat_rot=180) == [('frontTable.y', 400, '')]
+    assert moves(sample, {'rearTable.y': 67}) == [('rearTable.y', 67, '')]
+
+
+def test_it_turns_to_the_setups_angle_when_that_faces_the_table(sample):
+    """Then its own turn (after Y, in axis-table order) is done already and left out."""
+    assert moves(sample, {'hat.y': 300, 'hat.rot': 45}, hat_rot=180) == [
+        ('hat.rot', 45, f'turns to face Front table cart first ({FACING})'), ('hat.y', 300, '')]
+
+
+def test_it_turns_to_the_setups_angle_at_the_end(sample):
+    """T5-07 from Home: the Rear table comes up behind the HAT at 0°, so it faces it on the way."""
+    assert moves(sample, {'hat.y': 260, 'hat.rot': 0, 'frontTable.y': 355, 'rearTable.y': 145}, hat_y=105, rearTable_y=67,
+                 frontTable_y=436) == [
+        ('hat.y', 260, ''), ('hat.rot', 0, ''), ('frontTable.y', 355, ''),
+        TO_REAR, ('rearTable.y', 145, ''), ('hat.rot', 0, "turns to the setup's angle at the end")]
+
+
+def test_it_never_turns_where_it_must_not(sample):
+    status, problems = moves(sample, {'hat.y': 300}, hat_rot=180, hat_x=311)
+    assert status == 400 and problems == [
+        f'{FACING}: before moving HAT cart — Y to 300 cm, HAT cart has to turn to 0° to face Front table cart, '
+        'but it must not turn where it is (No rotation near a wall): move it away from there first']
+
+
+def test_where_the_hat_is_and_faces_must_be_known(sample):
+    status, problems = moves(sample, {'hat.y': 300}, hat_rot=None)
+    assert status == 409 and problems == [f'{FACING}: where HAT cart — Rotation is, is not known']
+    assert moves(sample, {'hat.y': 300}, hat_x=None)[0] == 409             # where it would turn
+    assert moves(sample, {'hat.x': 170}, hat_rot=None) == [('hat.x', 170, '')]   # X: not along the rule
+
+
+@pytest.fixture
+def sample_room(rig, tmp_path, monkeypatch):
+    """The control center on the sample rig, simulated, every axis homed."""
+    from mcc.room import Room, RoomState, Simulation
+    from conftest import short_sleep
+    monkeypatch.setattr(services, 'room', Room(RoomConfig(SAMPLE_SURVEY), RoomState(str(tmp_path / 'state.json')),
+                                               Simulation(str(tmp_path / 'sim.json')), sleep=short_sleep))
+    simulate(rig, mode='auto', speed=100)
+    return rig
+
+
+def test_the_plan_apply_shows_has_the_turns_and_why(sample_room):
+    resp = apply(sample_room, {'hat.x': 170.5, 'hat.y': 260, 'hat.rot': 0, 'rearTable.y': 145}, check=True)
+    assert resp.status_code == 200, resp.get_json()
+    steps = [(x['axis'], x['from'], x['to'], x['why']) for x in resp.get_json()['job']['steps']]
+    assert steps == [('hat.x', 311, 170.5, ''), ('hat.y', 105, 260, ''),
+                     ('hat.rot', 0, 180.0, TO_REAR[2]), ('rearTable.y', 67, 145, ''),
+                     ('hat.rot', 180.0, 0, "turns to the setup's angle at the end")]
+    job = finished(sample_room, apply(sample_room, {'hat.x': 170.5, 'hat.y': 260, 'hat.rot': 0, 'rearTable.y': 145})
+                   .get_json()['job']['id'])
+    assert job['state'] == 'done' and [s['command'] for s in job['steps']][2:] == ['RM,180', 'SYMA,780', 'RM,0']
+
+
+def test_a_facing_rule_needs_a_cart_that_turns_and_carts_along_its_axis():
+    raw = json.loads(open(SAMPLE_SURVEY, encoding='utf-8').read())
+    rule = next(r for r in raw['rules'] if r['kind'] == 'facing')
+    for change, error in (({'cart': 'frontTable'}, 'frontTable has no rotation axis'),
+                          ({'toward': []}, 'a facing rule needs "axis"'),
+                          ({'toward': ['dixie']}, 'dixie has no axis along y'),
+                          ({'axis': 'z'}, 'a facing rule needs "axis" \\(x or y\\)')):
+        raw['rules'] = [{**rule, **change}]
+        with pytest.raises(SurveyError, match=error):
+            parse_survey(raw)
+
+
+def test_plus_90_is_a_wall_next_to_zero():
+    raw = json.loads(open(SAMPLE_SURVEY, encoding='utf-8').read())
+    raw['carts']['hat']['axes']['rot']['plus_90'] = 'dixie'             # opposite the elevator wall
+    with pytest.raises(SurveyError, match='plus_90: the wall it faces at \\+90°, next to the one at 0°'):
+        parse_survey(raw)
 
 
 # ═════════════════════════ check before asking ═════════════════════════

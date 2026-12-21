@@ -9,11 +9,15 @@ through both). The firmware's own unit (mm, or cm for the camera elevator) is on
 far the measured line is from it (`scale`: 1.0 = exactly one firmware unit per mm), never to correct
 it: the Front ceiling Z really goes 82 cm for 920 "mm". With a single measurement the axis is assumed
 to go one firmware unit per firmware unit, away from the wall it was measured from, and its far end
-is not known. A rotation (ch R) needs no measurement: -180 … 180 degrees, and Home ends at 0.
+is not known. A rotation (ch R) needs no measurement: -180 … 180 degrees, and Home ends at 0. Its
+`zero` is the wall the cart faces at 0° and `plus_90` the wall it faces at +90° (a wall next to it),
+as seen on the rig; not given: the Dixie wall, and a quarter on as the 3D model turns, both marked
+estimated. Where a cart faces is its heading (Cart.heading): 0 at the Dixie wall, 90 at the right
+wall, 180 the elevator wall, 270 the left wall, whichever way its rotation turns.
 
 A cart that turns may name its tracked point (the yellow dot on a mic ring, the HATS mouth): the
 point the 3D room's side panel shows and sets. It is `distance` cm from the reference point
-horizontally, turning with the rotation axis, and `above` cm higher (TrackedPoint.at). RoomConfig
+horizontally, where the cart faces, and `above` cm higher (TrackedPoint.at). RoomConfig
 .edit_cart() changes those numbers and the rest of a cart's measurements from the 3D room (its
 Settings) in mcc/rig_survey.json itself, laid out as the file is (format_survey): git diff shows
 what changed, and committing it gives every control center the new numbers.
@@ -49,6 +53,8 @@ WALLS = {
     'floor': ('z', False),
 }
 SIDE_WALLS = ('left', 'right', 'dixie', 'elevator')
+HEADINGS = {'dixie': 0, 'right': 90, 'elevator': 180, 'left': 270}     # side wall -> the heading facing it
+UNSTATED = 'not stated: as the 3D model turns'
 NEAR_WALL = {'x': 'left', 'y': 'dixie', 'z': 'floor'}     # a position's wall when it names none
 HOME_ENDS = ('min', 'max')
 ANGLE = 'R'
@@ -57,14 +63,31 @@ LABELS = {'x': 'X', 'y': 'Y', 'z': 'Z', 'top': 'Table height', 'rot': 'Rotation'
 #   before-home  `command` (on `carts`) needs `needs` first
 #   no-rotation  the cart must not turn within `cm` of wall `from` ("walls": every wall, at its rotation radius)
 #   note         something to know about one axis (`cart`, `axis`)
-#   order        along room axis `axis`, `carts` stay in this order: each at least as far as the next
-#                (Front ceiling Y >= HAT Y >= Rear ceiling Y); checked before every job, on every step
-RULE_KINDS = ('before-home', 'no-rotation', 'note', 'order')
+#   order        along room axis `axis`, `carts` stay in this order: each at least `gap` cm (0 when not
+#                given) further than the next (Front ceiling Y >= Rear ceiling Y + 35); checked before
+#                every job, on every step
+#   facing       when `cart` and one of `toward` get closer along room axis `axis` (either one moving),
+#                `cart` faces it: its heading at most 90° from it, never its back; checked on every step
+RULE_KINDS = ('before-home', 'facing', 'no-rotation', 'note', 'order')
+ON_LINE = 0.05              # cm: closer than this to a no-rotation zone's edge counts as in it (rounding)
 EDIT_LIMITS = (0, 500)      # cm: what the side panel may set a tracked point, rotation radius or offset to
 
 
 def rule_carts(rule):
-    return rule.get('carts') or [rule.get('cart')]
+    """Every cart a rule is about (a facing rule: the cart that turns, then the carts it faces)."""
+    return [*(rule.get('carts') or [rule.get('cart')]), *rule.get('toward', [])]
+
+
+def order_gap(rule):
+    """How far (cm) each cart of an order rule stays ahead of the next: its "gap", 0 when not given."""
+    return float(rule.get('gap', 0))
+
+
+def facing(heading, axis):
+    """How much a cart at this heading faces along room axis x or y, toward its far wall: 1 straight
+    at it, 0 across it, -1 its back to it (heading 0 faces the Dixie wall, 90 the right wall)."""
+    a = math.radians(heading)
+    return math.sin(a) if axis == 'x' else -math.cos(a)
 
 
 class SurveyError(ValueError):
@@ -104,10 +127,21 @@ class SurveyAxis:
     home: str | None        # min / max: the end Home drives to; None: no homing (elevator, table top)
     slope: float            # room units per firmware unit (sign = direction in the room)
     offset: float           # room value at firmware 0
+    zero: tuple = ()        # a rotation: (the wall it faces at 0°, estimated, basis)
+    plus_90: tuple = ()     # a rotation: (the wall it faces at +90°, estimated, basis)
 
     @property
     def id(self):
         return f'{self.cart}.{self.name}'
+
+    def heading(self, degrees):
+        """A rotation at this angle: where the cart faces (0 the Dixie wall, 90 the right wall)."""
+        return HEADINGS[self.zero[0]] + self.sense * degrees
+
+    @property
+    def sense(self):
+        """A rotation: +1 when +90° is a quarter on in heading (Dixie → right wall), -1 the other way."""
+        return 1 if (HEADINGS[self.plus_90[0]] - HEADINGS[self.zero[0]]) % 360 == 90 else -1
 
     @property
     def is_angle(self):
@@ -167,6 +201,8 @@ class SurveyAxis:
             'fw_min': low, 'fw_max': high,
             'at_min': round(self.to_room(low), 1), 'at_max': None if high is None else round(self.to_room(high), 1),
             'home': 'zero' if self.is_angle else self.home, 'home_fw': self.home_fw,
+            **({k: {'wall': w, 'estimated': est, 'basis': basis}
+                for k, (w, est, basis) in (('zero', self.zero), ('plus_90', self.plus_90))} if self.is_angle else {}),
             'home_at': None if self.home_fw is None else round(self.to_room(self.home_fw), 1),
             'cm_per_unit': None if self.is_angle else round(self.slope, 5), 'scale': round(self.scale, 4),
             'estimated': self.estimated, 'measured': self.measured,
@@ -206,19 +242,19 @@ class Choice:
 class TrackedPoint:
     """
     The point a cart that turns is about: `distance` cm from its reference point horizontally,
-    turning with its rotation axis, and `above` cm higher. 0° points at the Dixie wall, +90° at
-    the right wall (as the 3D model turns), so at angle a:
-        x = ref.x + distance * sin(a),   y = ref.y - distance * cos(a),   z = ref.z + above
+    where the cart faces, and `above` cm higher. At heading h (Cart.heading: 0 the Dixie wall,
+    90 the right wall):
+        x = ref.x + distance * sin(h),   y = ref.y - distance * cos(h),   z = ref.z + above
     distance and above: (cm, estimated, basis).
     """
     label: str
     distance: tuple
     above: tuple
 
-    def at(self, ref, degrees):
-        a = math.radians(degrees)
+    def at(self, ref, heading):
         d = self.distance[0]
-        return {'x': ref['x'] + d * math.sin(a), 'y': ref['y'] - d * math.cos(a), 'z': ref['z'] + self.above[0]}
+        return {'x': ref['x'] + d * facing(heading, 'x'), 'y': ref['y'] + d * facing(heading, 'y'),
+                'z': ref['z'] + self.above[0]}
 
     def view(self):
         return {'label': self.label,
@@ -242,6 +278,19 @@ class Cart:
     offset_labels: dict = field(default_factory=dict)   # name -> what it is, for the 3D room (optional)
     offset_toward: dict = field(default_factory=dict)   # name -> the wall it points to from the reference point (optional)
     tracked_point: TrackedPoint | None = None
+
+    @property
+    def rotation(self):
+        """Its rotation axis, or None."""
+        return next((a for a in self.axes.values() if a.is_angle), None)
+
+    def axis_along(self, room_axis):
+        """Its axis that moves it along a room axis, or None."""
+        return next((a for a in self.axes.values() if a.room_axis == room_axis), None)
+
+    def heading(self, degrees):
+        """Where it faces at this angle of its rotation axis (0 the Dixie wall, 90 the right wall)."""
+        return self.rotation.heading(degrees) if self.rotation else degrees
 
     def reach_along(self, axis, room):
         """(lowest, highest) room cm the reference point can be at along a room axis: where it stands,
@@ -319,8 +368,7 @@ class Survey:
 
     def order_axes(self, rule):
         """An order rule's axis ids, the one that must be furthest along first."""
-        return [next(a.id for a in self.carts[cid].axes.values() if a.room_axis == rule['axis'])
-                for cid in rule['carts']]
+        return [self.carts[cid].axis_along(rule['axis']).id for cid in rule['carts']]
 
     def no_rotation(self, cart_id):
         """Where the cart must not turn: [{rule, label, wall, cm}], each "the reference point is at
@@ -334,6 +382,16 @@ class Survey:
             cm = cart.rotation_radius if rule['from'] == 'walls' else float(rule['cm'])
             out += [{'rule': rule['id'], 'label': rule['label'], 'wall': w, 'cm': cm} for w in walls]
         return out
+
+    def rotation_stops(self, cart_id, point):
+        """The no-rotation zones (no_rotation) the cart's reference point is in at `point` (room cm,
+        x / y; a coordinate left out: not near its walls), as roomcoords.js rotationStops."""
+        def from_wall(wall):
+            axis, far = WALLS[wall]
+            if axis not in point:
+                return math.inf
+            return self.room[axis] - point[axis] if far else point[axis]
+        return [z for z in self.no_rotation(cart_id) if from_wall(z['wall']) <= z['cm'] + ON_LINE]
 
     def view(self):
         return {'units': {'length': 'cm', 'angle': 'deg'}, 'room': self.room,
@@ -374,8 +432,16 @@ def _axis(cart, name, raw, room, where):
     if ch == ANGLE:
         if raw.get('points') or raw.get('home'):
             raise SurveyError(f'{where}: a rotation needs no points and no home (-180 … 180°, Home ends at 0)')
+        zero = _maybe_estimated(raw.get('zero', {'value': 'dixie', 'estimated': True, 'basis': UNSTATED}))
+        if zero[0] not in HEADINGS:
+            raise SurveyError(f'{where}.zero: the wall it faces at 0°, one of {", ".join(HEADINGS)}, got {zero[0]!r}')
+        on = next(w for w, h in HEADINGS.items() if h == (HEADINGS[zero[0]] + 90) % 360)
+        plus_90 = _maybe_estimated(raw.get('plus_90', {'value': on, 'estimated': True, 'basis': UNSTATED}))
+        if plus_90[0] not in HEADINGS or (HEADINGS[plus_90[0]] - HEADINGS[zero[0]]) % 180 != 90:
+            raise SurveyError(f'{where}.plus_90: the wall it faces at +90°, next to the one at 0° '
+                              f'({zero[0]}), got {plus_90[0]!r}')
         return SurveyAxis(cart=cart, name=name, ch=ch, label=label, room_axis=None, points=(), home=None,
-                          slope=1.0, offset=0.0)
+                          slope=1.0, offset=0.0, zero=zero, plus_90=plus_90)
     home = raw.get('home')
     if home is not None and home not in HOME_ENDS:
         raise SurveyError(f'{where}.home: must be min or max, got {home!r}')
@@ -543,8 +609,19 @@ def _rule(rule, carts, where):
     if rule['kind'] == 'order':
         if rule.get('axis') not in ROOM_AXES or len(rule.get('carts') or []) < 2:
             raise SurveyError(f'{where}: an order rule needs "axis" (x, y or z) and at least two "carts"')
+        if _number(rule.get('gap', 0), f'{where}.gap') < 0:
+            raise SurveyError(f'{where}.gap: must be 0 or more (cm)')
         for cid in rule['carts']:
-            if not any(a.room_axis == rule['axis'] for a in carts[cid].axes.values()):
+            if not carts[cid].axis_along(rule['axis']):
+                raise SurveyError(f'{where}: {cid} has no axis along {rule["axis"]}')
+        return
+    if rule['kind'] == 'facing':
+        if rule.get('axis') not in ('x', 'y') or not rule.get('toward'):
+            raise SurveyError(f'{where}: a facing rule needs "axis" (x or y), "cart" (it turns) and "toward" (carts)')
+        if not carts[rule['cart']].rotation:
+            raise SurveyError(f'{where}: {rule["cart"]} has no rotation axis')
+        for cid in rule_carts(rule):
+            if not carts[cid].axis_along(rule['axis']):
                 raise SurveyError(f'{where}: {cid} has no axis along {rule["axis"]}')
         return
     if rule['kind'] != 'no-rotation':

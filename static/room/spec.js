@@ -73,8 +73,7 @@ export const SPEC = {
 
   // ══ Large display (opposite the speaker array) ═══════════════════════════════
   screen: {
-    width: 1.22,          // [guess] about 55 inch
-    height: 0.71,         // [guess]
+    // its size and height above the floor: the Dixie cart's offsets in rig_survey.json
     thickness: 0.055,     // [guess]
     bezel: 0.022,         // [guess] bezel width
 

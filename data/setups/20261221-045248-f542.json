@@ -1,0 +1,171 @@
+{
+  "id": "20261221-045248-f542",
+  "name": "edge room",
+  "description": "",
+  "created": "2026-12-21T04:52:48",
+  "updated": "2026-12-21T08:15:10",
+  "source": "setup",
+  "axes": {
+    "frontCeiling.x": 296.3,
+    "frontCeiling.y": 375.7,
+    "frontCeiling.z": 140.4,
+    "frontCeiling.rot": -139.0,
+    "rearCeiling.x": 73.2,
+    "rearCeiling.y": 352.0,
+    "rearCeiling.z": 139.8,
+    "rearCeiling.rot": 151.0,
+    "hat.x": 165.3,
+    "hat.y": 375.7,
+    "hat.z": 66.7,
+    "hat.rot": 0.0,
+    "frontTable.y": 436.0,
+    "frontTable.top": 72.0,
+    "frontTable.table": "folded",
+    "rearTable.y": 78.5,
+    "rearTable.top": 72.0,
+    "rearTable.table": "folded",
+    "dixie.camera": "bottom",
+    "cameraLift.z": 50.0,
+    "cameraLift.cameras": "right"
+  },
+  "key_points": {
+    "frontCeiling": {
+      "Yellow dot on the mic ring": [
+        283.2,
+        360.6,
+        140.4
+      ]
+    },
+    "rearCeiling": {
+      "Yellow dot on the mic ring": [
+        82.9,
+        334.5,
+        139.8
+      ]
+    },
+    "hat": {
+      "Mouth (HATS MRP)": [
+        165.3,
+        380.7,
+        139.7
+      ]
+    },
+    "frontTable": {
+      "table top": [
+        170.5,
+        436.0,
+        72.0
+      ]
+    },
+    "rearTable": {
+      "table top": [
+        170.5,
+        78.5,
+        72.0
+      ]
+    },
+    "cameraLift": {
+      "Speaker 1": [
+        124.5,
+        490.0,
+        140.0
+      ],
+      "Speaker 2": [
+        170.5,
+        490.0,
+        140.0
+      ],
+      "Speaker 3": [
+        124.5,
+        490.0,
+        116.0
+      ],
+      "Speaker 4": [
+        170.5,
+        490.0,
+        116.0
+      ],
+      "Speaker 5": [
+        124.5,
+        490.0,
+        87.0
+      ],
+      "Speaker 6": [
+        170.5,
+        490.0,
+        87.0
+      ],
+      "Speaker 7": [
+        124.5,
+        490.0,
+        55.0
+      ],
+      "Speaker 8": [
+        170.5,
+        490.0,
+        55.0
+      ]
+    }
+  },
+  "overlays": {
+    "points": [
+      {
+        "id": "dut",
+        "label": "Webcam (top of dummy monitor)",
+        "on": "rearTable",
+        "offset": [
+          0.0,
+          0.0,
+          45.0
+        ],
+        "style": "dut"
+      },
+      {
+        "id": "monitor",
+        "label": "24\" dummy monitor (manual)",
+        "on": "rearTable",
+        "offset": [
+          0.0,
+          -2.0,
+          26.0
+        ],
+        "style": "ghost"
+      },
+      {
+        "id": "z150",
+        "label": "Logitech Z150 ×2 (manual)",
+        "on": "rearTable",
+        "offset": [
+          34.0,
+          -2.0,
+          7.5
+        ],
+        "style": "ghost"
+      }
+    ],
+    "circles": [
+      {
+        "id": "circle-cameralift",
+        "at": "cameraLift",
+        "offset": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "radii": [
+          100.0,
+          150.0
+        ],
+        "span": "full",
+        "level": "anchor",
+        "label": ""
+      }
+    ],
+    "distances": [
+      {
+        "from": "hat",
+        "to": "dut"
+      }
+    ]
+  }
+}

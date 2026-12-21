@@ -21,7 +21,7 @@ import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { esc, openBox, shortName } from './ui.js';
 import { onUnits, length, lengthRange, triple } from './units.js';
-import { roomToScene, homePose, reach, estimates, choiceHome, wallAxis, WALLS } from './roomcoords.js';
+import { roomToScene, homePose, reach, estimates, choiceHome, wallAxis, WALLS, ruleCarts } from './roomcoords.js';
 
 const KEY = 'mccRoomRig';
 const LAYERS = { origin: 'Origin & walls', home: 'Home', travel: 'Travel', reach: 'Reach', rotation: 'Rotation', rules: 'Rules' };
@@ -226,7 +226,7 @@ export function createRig({ scene, button, survey, error = null }) {
 
   function drawRules(cart, pose) {
     for (const rule of survey.rules) {
-      if ((rule.carts || [rule.cart]).includes(cart.id)) RULES[rule.kind]?.(rule, cart, pose);
+      if (ruleCarts(rule).includes(cart.id)) RULES[rule.kind]?.(rule, cart, pose);
     }
     drawNoRotation(cart, pose);
   }

@@ -71,7 +71,20 @@ body {
 .ctl .row .val {
   color: var(--accent); font-variant-numeric: tabular-nums;
   font-weight: 600; font-size: 13px;
+  cursor: text; border-bottom: 1px dashed transparent;
 }
+.ctl:not(.locked) .row .val:hover { border-bottom-color: var(--accent); }
+/* typing a value (makeSlider): the readout becomes a box, in the units shown */
+.ctl .row .vin { display: inline-flex; align-items: baseline; gap: 4px; }
+.ctl .row .vin[hidden] { display: none; }
+.ctl .row .vin input {
+  width: 78px; font: inherit; font-size: 13px; font-weight: 600; text-align: right; padding: 2px 6px;
+  border-radius: 5px; border: 1px solid var(--accent); background: #0d1116; color: var(--fg);
+  font-variant-numeric: tabular-nums;
+}
+.ctl .row .vin input:focus { outline: none; }
+.ctl .row .vin input.bad { border-color: var(--bad); }
+.ctl .row .vin i { font-style: normal; color: var(--muted); font-size: 11px; }
 
 input[type=range] {
   width: 100%; margin: 0; accent-color: var(--accent);
@@ -292,6 +305,7 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 }
 .mvlist > div + div { border-top: 1px solid var(--border); }
 .mvlist b { color: var(--accent); font-variant-numeric: tabular-nums; }
+.mvlist em { display: block; font-style: normal; color: var(--warn); margin-top: 2px; }
 
 /* -- Toast -- */
 #toasts {
@@ -424,6 +438,19 @@ input[type=range]:disabled { opacity: .45; cursor: default; }
 .vm-t .vm-marks td { padding: 4px 0; text-align: left; }
 .vm-sub { margin-top: 8px; color: var(--muted); font-size: 11px; }
 .vm-opts { display: flex; flex-wrap: wrap; gap: 4px 22px; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border); }
+
+/* ── Moves box: a setup's moves in Apply's order (moves.js) ── */
+.bx.mv-box { width: min(640px, 96vw); font-size: 12px; }
+.mvt { width: 100%; border-collapse: collapse; margin-top: 10px; font-variant-numeric: tabular-nums; }
+.mvt th { padding: 2px 8px; font-size: 10px; text-transform: uppercase; letter-spacing: .05em;
+  color: var(--muted); font-weight: 600; text-align: left; }
+.mvt td { padding: 4px 8px; border-top: 1px solid var(--border); }
+.mvt td em { color: var(--muted); font-style: normal; }
+.mvt td code { background: #ffffff12; padding: 1px 6px; border-radius: 4px; }
+.mvt .mvt-n { color: var(--muted); width: 24px; }
+.mvt .mvt-cart td { padding-top: 12px; border-top: 0; color: var(--muted); }
+.mvt .mvt-cart b { color: var(--fg); }
+.mvt .est { color: var(--warn); font-size: 10px; }
 
 /* ── Measured rig box (rig.js) ── */
 .bx.rm { width: min(580px, 96vw); font-size: 12px; }

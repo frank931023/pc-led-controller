@@ -13,7 +13,7 @@
  *   Rotation radius        how close to a wall it may turn
  *   Speakers               how the rows are stacked (speakers.js stackView: the drawing); a pitch
  *                          (bottom to bottom) less than the speaker height is marked red
- *   Other points           the cart's other offsets (the display centre, ...)
+ *   Other numbers          the cart's other offsets (the display's size and its bottom above the floor)
  * An offset that points to a wall from the reference point (survey offset.toward: the speaker
  * front, the display face) is shown and drawn with the section of that wall's axis instead; it is
  * marked red when, from somewhere the reference point can be, it ends beyond that wall (as the
@@ -142,7 +142,7 @@ export function openCartSettings({ cart, survey, focus = '', height = 130 }) {
   }
   if (others.length) {
     sections.push({ id: 'offsets', html: `
-      <h4>Other points <span>measured from the reference point</span></h4>
+      <h4>Other numbers <span>as measured</span></h4>
       ${others.map((k) => `<div class="csrow" title="${esc(cart.offsets[k].basis || '')}"><span>${esc(cart.offsets[k].label || k)}</span>
         ${cmInput(`offsets.${k}`, cart.offsets[k].value)}${est(cart.offsets[k].estimated, cart.offsets[k].basis)}</div>`).join('')}` });
   }

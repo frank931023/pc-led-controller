@@ -125,7 +125,8 @@
                "points": [ { "fw": 0, "from": "dixie", "cm": 105 }, { "fw": 2943, "from": "elevator", "cm": 123 } ] },
         "z": { "ch": "SZ", "home": "min",
                "points": [ { "fw": 0, "from": "floor", "cm": 47 }, { "fw": 879, "from": "floor", "cm": 135 } ] },
-        "rot": { "ch": "R" }
+        "rot": { "ch": "R", "zero": { "value": "elevator", "basis": "from the user on 2026-12-21: at 0° the HATS faces the elevator wall" },
+                "plus_90": { "value": "right", "estimated": true, "basis": "turns the same way as the Front ceiling cart (0° the elevator wall, +90° the right wall)" } }
       }
     },
 
@@ -178,7 +179,9 @@
         "camera": { "label": "Camera", "options": { "top": { "command": "RT", "turn": 0 }, "bottom": { "command": "RB", "turn": 180 } } }
       },
       "offsets": {
-        "display_centre": { "label": "Display centre above the floor", "value": 125, "estimated": true, "basis": "3D model: display centre above the floor" },
+        "display_bottom": { "label": "Display bottom above the floor", "value": 89.5, "estimated": true, "basis": "3D model: display centre 125, 71 tall" },
+        "display_width": { "label": "Display width", "value": 122, "estimated": true, "basis": "3D model: about 55 inch" },
+        "display_height": { "label": "Display height", "value": 71, "estimated": true, "basis": "3D model: about 55 inch" },
         "display_face": { "label": "Display face", "toward": "elevator", "value": 6, "estimated": true, "basis": "3D model: display face in front of its back plate" }
       }
     },
@@ -251,6 +254,13 @@
       "axis": "y",
       "carts": ["frontTable", "hat", "rearTable"],
       "label": "Y: Front table ≥ HAT ≥ Rear table",
-      "reason": "Along Y the Front table cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear table cart: they must not pass each other" }
+      "reason": "Along Y the Front table cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear table cart: they must not pass each other" },
+    { "id": "hat-faces-tables",
+      "kind": "facing",
+      "cart": "hat",
+      "toward": ["frontTable", "rearTable"],
+      "axis": "y",
+      "label": "Never backs into a table",
+      "reason": "When the HAT cart and a table get closer along Y (either one moving), the HATS faces that table, never its back: the Front table at -90 … 90° (best 0°), the Rear table at 90 … 180° or -180 … -90° (best ±180°). From the user on 2026-12-21" }
   ]
 }

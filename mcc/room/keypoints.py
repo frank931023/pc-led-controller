@@ -4,7 +4,7 @@ Each cart's key points, room cm: what things in the room are placed by. They are
 the same), so a setup can record where they were when it was saved, and a later change of the rig
 survey that moves one shows (review.py).
 
-  a cart with a tracked point   that point (the mic ring's yellow dot, the HATS mouth), turning with it
+  a cart with a tracked point   that point (the mic ring's yellow dot, the HATS mouth), where the cart faces
   the speaker cart              each speaker's front centre, "Speaker 1" … "Speaker 8" (speakers.py numbering)
   a table cart                  the table top: its reference point
   any other cart                none (the Dixie display centre only carries setup marks)
@@ -64,7 +64,7 @@ def cart_points(cart, room, values, start):
     """name -> {x, y, z} of one cart's key points."""
     ref = reference(cart, room, values, start)
     if cart.tracked_point:
-        return {cart.tracked_point.label: cart.tracked_point.at(ref, angle(cart, values, start))}
+        return {cart.tracked_point.label: cart.tracked_point.at(ref, cart.heading(angle(cart, values, start)))}
     if cart.model == 'speakers':
         return {f'Speaker {n}': speaker_front(cart, ref, n) for n in range(1, COUNT + 1)}
     if cart.model == 'table':

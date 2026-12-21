@@ -21,7 +21,7 @@ from collections import OrderedDict
 
 from .. import pi_client, services
 from .axes import CHANNELS, CHOICE_COMMANDS, command_name, firmware_failure, parse_command
-from .survey import rule_carts
+from .survey import HEADINGS, WALLS, facing, order_gap, rule_carts
 from .runners import RigRunner, SimulatedRunner, StepFailed
 from .state import Simulation, SimulationError
 
@@ -117,8 +117,9 @@ def check_homed(by_id, wanted, homed):
 def check_order(survey, by_id, wanted, now):
     """
     Order rules (rig_survey.json, kind "order"): along an axis the carts stay in order, each at least
-    as far as the next (Front ceiling Y >= HAT Y >= Rear ceiling Y). A job moves one axis at a time
-    in axis-table order, so the order is checked after every step, not only at the end.
+    the rule's gap (cm, 0 when not given) further than the next (Front ceiling Y >= Rear ceiling Y + 35).
+    A job moves one axis at a time in axis-table order, so the order is checked after every step, not
+    only at the end.
     now: axis id -> room value, None = not known. A cart of the rule whose place is not known
     cannot be checked: 409, home it first. Breaking the order: 400.
     """
@@ -126,7 +127,7 @@ def check_order(survey, by_id, wanted, now):
     for rule in survey.rules:
         if rule['kind'] != 'order':
             continue
-        chain = survey.order_axes(rule)
+        chain, gap = survey.order_axes(rule), order_gap(rule)
         if not any(aid in wanted for aid in chain):
             continue
         at = {aid: now.get(aid) for aid in chain}
@@ -139,18 +140,107 @@ def check_order(survey, by_id, wanted, now):
             if ax.id not in chain or ax.id not in wanted:
                 continue
             at[ax.id] = wanted[ax.id]
-            bad = _out_of_order(chain, at)
+            bad = _out_of_order(chain, at, gap)
             if bad:
                 a, b = bad
-                way = '' if _out_of_order(chain, final) else ' on the way (the axes move one at a time, in axis-table order)'
+                way = '' if _out_of_order(chain, final, gap) else ' on the way (the axes move one at a time, in axis-table order)'
                 broken.append(f'{rule["label"]}: moving {ax.label} to {wanted[ax.id]:g} cm leaves {by_id[a].label} '
-                              f'at {at[a]:g} cm, behind {by_id[b].label} at {at[b]:g} cm{way}')
+                              f'at {at[a]:g} cm, {_behind(gap)} {by_id[b].label} at {at[b]:g} cm{way}')
                 break
     if broken:
         raise RoomError('The setup breaks the order of the carts', 400, broken)
     if unknown:
         raise RoomError('The order of the carts cannot be checked: home the carts whose place is not known first', 409,
                         unknown)
+
+
+def job_moves(survey, by_id, wanted, now):
+    """
+    What a job moves, in order: [(axis id, target, why)], why '' for the setup's own moves. Axis-table
+    order, one axis at a time, plus the turns the facing rules need (rig_survey.json, kind "facing"):
+    before the cart that turns and a cart it faces get closer along the rule's axis (either one
+    moving) with its back to that cart, it turns to face it, to the setup's own angle when that faces
+    it (at most 90° from it), else straight at it (the HAT: 0° to the Front table, ±180° to the Rear
+    table). Its own turn is then left out when done, or made at the end. A turn where the cart must
+    not turn (a no-rotation rule), or a step that needs it to face two carts: 400. now: axis id -> room
+    value, None = not known: 409, home it first.
+    """
+    rules, unknown = [], []
+    for rule in survey.rules:
+        if rule['kind'] != 'facing':
+            continue
+        cart = survey.carts[rule['cart']]
+        mover, rot = cart.axis_along(rule['axis']).id, cart.rotation.id
+        others = {survey.carts[cid].axis_along(rule['axis']).id: survey.carts[cid].label for cid in rule['toward']}
+        if not any(aid in wanted for aid in (mover, *others)):
+            continue
+        place = [a.id for a in cart.axes.values() if a.room_axis]          # where it turns: all of it
+        missing = [aid for aid in dict.fromkeys((mover, rot, *others, *place)) if now.get(aid) is None]
+        if missing:
+            unknown.append(f'{rule["label"]}: where {", ".join(by_id[a].label for a in missing)} is, is not known')
+        else:
+            rules.append((rule, cart, mover, rot, others))
+    if unknown:
+        raise RoomError('Which way the carts face cannot be checked: home the carts whose place is not known first',
+                        409, unknown)
+
+    state, moves, broken, turned = dict(now), [], [], set()
+
+    def backs_into(axis, cart, mover, rot, others, aid, target):
+        """The carts this move brings closer to `cart` with its back to them."""
+        after = {**state, aid: target}
+        return [o for o in others if abs(after[o] - after[mover]) < abs(state[o] - state[mover]) - 1e-9
+                and _side(state, mover, o) * facing(cart.heading(state[rot]), axis) < -1e-9]
+
+    for ax in by_id.values():                       # axis-table order
+        if ax.id not in wanted:
+            continue
+        target = wanted[ax.id]
+        if ax.id in turned and abs(state[ax.id] - target) < 1e-9:
+            continue                                # turned there already, to face a cart
+        for rule, cart, mover, rot, others in rules:
+            behind = backs_into(rule['axis'], cart, mover, rot, others, ax.id, target) if ax.id in (mover, *others) else []
+            if not behind:
+                continue
+            angle = _angle_facing(cart, rule['axis'], _side(state, mover, behind[0]), wanted.get(rot), state[rot])
+            stops = survey.rotation_stops(cart.id, {a.room_axis: state[a.id] for a in cart.axes.values() if a.room_axis})
+            if stops:
+                broken.append(f'{rule["label"]}: before moving {ax.label} to {target:g} cm, {cart.label} has to turn '
+                              f'to {angle:g}° to face {others[behind[0]]}, but it must not turn where it is '
+                              f'({stops[0]["label"]}): move it away from there first')
+                continue
+            moves.append((rot, angle, f'turns to face {others[behind[0]]} first ({rule["label"]})'))
+            state[rot] = angle
+            turned.add(rot)
+            if backs_into(rule['axis'], cart, mover, rot, others, ax.id, target):
+                broken.append(f'{rule["label"]}: moving {ax.label} to {target:g} cm brings {cart.label} closer to '
+                              f'two carts on opposite sides: it cannot face both')
+        moves.append((ax.id, target, ''))
+        if not ax.is_choice:
+            state[ax.id] = target
+    for rule, cart, mover, rot, others in rules:
+        if rot in turned and rot in wanted and abs(state[rot] - wanted[rot]) > 1e-9:
+            moves.append((rot, wanted[rot], "turns to the setup's angle at the end"))
+            state[rot] = wanted[rot]
+    if broken:
+        raise RoomError('The setup cannot keep a cart facing the carts it gets closer to', 400, broken)
+    return moves
+
+
+def _side(at, mover, other):
+    """+1 when `other` is further along the axis than `mover`, else -1."""
+    return 1 if at[other] > at[mover] else -1
+
+
+def _angle_facing(cart, axis, side, wanted, now):
+    """The angle `cart` turns to to face along `axis` toward `side` (+1: the far wall): the setup's
+    own (`wanted`) when that faces it, else straight at it, the nearer way round at ±180°."""
+    if wanted is not None and side * facing(cart.heading(wanted), axis) >= -1e-9:
+        return wanted
+    wall = next(w for w, (a, far) in WALLS.items() if a == axis and far == (side > 0))
+    angle = (cart.heading(0) - HEADINGS[wall]) * -cart.rotation.sense
+    angle = (angle + 180) % 360 - 180               # -180 … 180
+    return 180.0 if angle == -180 and now >= 0 else float(angle)
 
 
 def ends_out_of_order(survey, by_id, wanted):
@@ -163,19 +253,24 @@ def ends_out_of_order(survey, by_id, wanted):
     for rule in survey.rules:
         if rule['kind'] != 'order':
             continue
-        chain = survey.order_axes(rule)
-        bad = _out_of_order(chain, {aid: wanted.get(aid) for aid in chain})
+        chain, gap = survey.order_axes(rule), order_gap(rule)
+        bad = _out_of_order(chain, {aid: wanted.get(aid) for aid in chain}, gap)
         if bad:
             a, b = bad
-            broken.append(f'{rule["label"]}: {by_id[a].label} at {wanted[a]:g} cm ends behind '
+            broken.append(f'{rule["label"]}: {by_id[a].label} at {wanted[a]:g} cm ends {_behind(gap)} '
                           f'{by_id[b].label} at {wanted[b]:g} cm')
     return broken
 
 
-def _out_of_order(chain, at):
-    """The first pair (a, b) of the chain, a before b, with a behind b; None when in order."""
+def _out_of_order(chain, at, gap=0.0):
+    """The first pair (a, b) of the chain, a before b, with a less than gap cm ahead of b; None when in order."""
     return next(((a, b) for i, a in enumerate(chain) for b in chain[i + 1:]
-                 if at[a] is not None and at[b] is not None and at[a] < at[b] - 1e-9), None)
+                 if at[a] is not None and at[b] is not None and at[a] < at[b] + gap - 1e-9), None)
+
+
+def _behind(gap):
+    return f'less than {gap:g} cm ahead of' if gap else 'behind'
+
 
 
 def home_plan(sequence, rules, cart_id):
@@ -404,8 +499,10 @@ class Room:
                 check_devices(devices)
                 self.sync_sessions(devices)
             check_homed(by_id, wanted, lambda ax: self.homed(ax, simulated))
-            check_order(self.config.survey(), by_id, wanted, self.room_values(by_id, simulated))
-            job = self._plan(by_id, wanted, devices, name, source, mode, settings['speed'])
+            now = self.room_values(by_id, simulated)
+            check_order(self.config.survey(), by_id, wanted, now)
+            moves = job_moves(self.config.survey(), by_id, wanted, now)
+            job = self._plan(by_id, moves, wanted, devices, name, source, mode, settings['speed'])
             return self._view(job) if check else self._begin(job)
 
     def home(self, cart_id, source='api'):
@@ -479,8 +576,8 @@ class Room:
         if current and current['state'] in ACTIVE:
             raise RoomError(f'Another setup is still moving: "{current["name"]}"', 409)
 
-    def _plan(self, by_id, wanted, devices, name, source, mode, speed):
-        """Steps in axis-table order; axes already at their target are left out."""
+    def _plan(self, by_id, moves, wanted, devices, name, source, mode, speed):
+        """Steps in the order of moves (job_moves); an axis already at its target is left out."""
         simulated = mode != 'rig'
         speed = speed if mode == 'auto' else 1.0
         # an option done by another axis (a table opens with its height): that axis moves even when
@@ -488,21 +585,24 @@ class Room:
         force = {by_id[aid].by[t] for aid, t in wanted.items()
                  if by_id[aid].is_choice and by_id[aid].options[t] is None
                  and self.position(by_id[aid], simulated) != t}
-        steps, unchanged = [], []
-        for ax in by_id.values():
-            if ax.id not in wanted:
-                continue
-            target = wanted[ax.id]
+        steps, unchanged, last = [], [], {}
+        for aid, target, why in moves:
+            ax = by_id[aid]
             if ax.is_choice and ax.options[target] is None:
                 continue
             pos = self.position(ax, simulated)
-            if ax.id not in force and pos is not None and pos == (target if ax.is_choice else ax.to_device(target)):
-                unchanged.append(ax.id)
+            if aid not in last and aid not in force and pos is not None \
+                    and pos == (target if ax.is_choice else ax.to_device(target)):
+                unchanged.append(aid)
                 continue
-            start = self.room_value(ax, pos) if pos is not None else ax.default
+            if aid in unchanged:
+                unchanged.remove(aid)               # it turns after all, to face a cart
+            known = aid in last or pos is not None
+            start = last[aid] if aid in last else self.room_value(ax, pos) if pos is not None else ax.default
+            last[aid] = target
             steps.append({
-                'kind': 'move', 'axis': ax.id, 'label': ax.label, 'device': ax.device, 'unit': ax.unit,
-                'from': start if ax.is_choice else round(start, 4), 'to': target, 'known_from': pos is not None,
+                'kind': 'move', 'axis': aid, 'label': ax.label, 'device': ax.device, 'unit': ax.unit, 'why': why,
+                'from': start if ax.is_choice else round(start, 4), 'to': target, 'known_from': known,
                 'command': ax.move_command(target), 'timeout': None,
                 'seconds': round(ax.seconds(start, target), 1),
                 'state': 'pending', 'error': None,

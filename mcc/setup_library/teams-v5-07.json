@@ -34,7 +34,7 @@
         "offset": [
           0.0,
           0.0,
-          37.0
+          52.0
         ],
         "style": "dut"
       },
@@ -43,9 +43,9 @@
         "label": "Logitech Z150 ×2 (manual)",
         "on": "dixie",
         "offset": [
-          70.0,
+          84.0,
           0.0,
-          -28.0
+          -42.0
         ],
         "style": "ghost"
       }

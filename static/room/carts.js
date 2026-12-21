@@ -34,10 +34,10 @@ import {
   buildHats, setHatsAngle, setHatsHeight, setHatsCross, setHatsRail,
   buildTable, setTableHeight, setTableFolded,
   buildMicRig, setMicRod, setMicHeight, setMicCross, setMicBridge, setMicRing, setMicAngle,
-  buildScreen, setScreenLift, setScreenTurn,
+  buildScreen, setScreenSize, setScreenLift, setScreenTurn,
 } from './builders.js';
 import {
-  roomToScene, sceneToRoom, choicePlaces, trackedOffset, speakerStack, speakerColumns, speakerFront,
+  roomToScene, sceneToRoom, choicePlaces, trackedOffset, heading, speakerStack, speakerColumns, speakerFront,
 } from './roomcoords.js';
 
 const DRAG_STEP = 0.1;        // cm: a dragged value is rounded to the slider's step
@@ -86,6 +86,9 @@ function alertMaterial(m) {
  *            draw (again after an edit), place(cart) every time a value changes }
  * `cart` here is the context made in createCarts: survey cart, group, values, pos(), point(), off(), s().
  */
+/** The display centre above the floor, cm: its bottom (as measured) and half its height. */
+const displayCentre = (k) => k.off('display_bottom') + k.off('display_height') / 2;
+
 const MODELS = {
   ceiling: {
     point: 'mic ring',
@@ -108,7 +111,7 @@ const MODELS = {
       k.group.position.z = s.z;
       setMicCross(k.group, s.x);
       setMicHeight(k.group, s.y);
-      setMicAngle(k.group, k.rot());
+      setMicAngle(k.group, k.heading());
     },
     at: (k) => k.point(),
   },
@@ -128,10 +131,10 @@ const MODELS = {
       const s = k.s(k.pos());
       k.group.position.z = s.z;
       setHatsCross(k.group, s.x);
-      setHatsAngle(k.group, k.rot());
+      setHatsAngle(k.group, k.heading());
       setHatsMrp(k.group, k.point().z / 100, (k.cart.tracked_point?.distance.value ?? 0) / 100);
     },
-    // the mouth faces the Dixie wall (-y) at 0°, turning with the turntable
+    // the mouth is where the HATS faces (its heading), turning with the turntable
     at: (k) => k.point(),
   },
 
@@ -151,14 +154,16 @@ const MODELS = {
   display: {
     point: 'display centre',
     build: (k) => buildScreen(k.id),
+    // its size as measured (the survey's offsets: width, height, bottom above the floor)
+    dress: (k) => setScreenSize(k.group, k.off('display_width') / 100, k.off('display_height') / 100),
     place(k) {
       const s = k.s(k.pos());
       k.group.position.set(s.x, 0, s.z);
-      setScreenLift(k.group, k.off('display_centre') / 100);
+      setScreenLift(k.group, displayCentre(k) / 100);
       setScreenTurn(k.group, k.spin());
     },
     // the display faces the room (+y) from its back plate
-    at: (k) => { const p = k.pos(); return { x: p.x, y: p.y + k.off('display_face'), z: k.off('display_centre') }; },
+    at: (k) => { const p = k.pos(); return { x: p.x, y: p.y + k.off('display_face'), z: displayCentre(k) }; },
     // nothing is placed by the display centre: no key point (setup marks still hang from it)
     points: () => [],
   },
@@ -222,10 +227,12 @@ export function createCarts({ scene, survey, axes, onDrag, onPlace }) {
       axis: (name) => byId[`${cart.id}.${name}`],
       off: (name) => cart.offsets[name]?.value ?? 0,
       rot: () => k.v('rot') ?? 0,
+      /** Where it faces: 0 the Dixie wall, 90 the right wall (its rotation's zero wall at 0°). */
+      heading: () => heading(cart, k.rot()),
       /** The tracked point (or the reference point when the cart has none), room cm. */
       point() {
         const p = k.pos();
-        const d = trackedOffset(cart.tracked_point, k.rot());
+        const d = trackedOffset(cart.tracked_point, k.heading());
         return { x: p.x + d.x, y: p.y + d.y, z: p.z + d.z };
       },
       /** What the choices' options set now: {room axis: cm} and the turntable ("turn", degrees). */

@@ -52,12 +52,38 @@ export function roundHalfEven(x) {
   return Math.abs(x % 1) === 0.5 && r % 2 !== 0 ? r - 1 : r;
 }
 
+/** The firmware position the control center sends for this target (Axis.to_device); null for a choice. */
+export function firmwareValue(ax, target) {
+  if (ax?.unit === 'choice' || !ax?.move_key) return null;
+  // same floating-point operations as Axis.to_device, so the same result
+  return roundHalfEven((target - ax.origin) * ax.scale);
+}
+
 /** The exact firmware command the control center sends for this target (see Axis.view()). */
 export function moveCommand(ax, target) {
   if (ax?.unit === 'choice') return ax.options[target] || null;
-  if (!ax?.move_key) return null;
-  // same floating-point operations as Axis.to_device, so the same result
-  return `${ax.move_key},${roundHalfEven((target - ax.origin) * ax.scale)}`;
+  const fw = firmwareValue(ax, target);
+  return fw === null ? null : `${ax.move_key},${fw}`;
+}
+
+/**
+ * A setup's targets in the order Apply moves them (axis-table order), as the server does: an option
+ * done by another axis keeps that axis's target, an option with its own command (a table folded)
+ * drops it. axes: id -> axis view (GET /api/room/axes); has(id): the axes to keep.
+ */
+export function setupTargets(axes, values, has = () => true) {
+  const targets = Object.fromEntries(Object.keys(axes).filter((id) => id in values && has(id)).map((id) => [id, values[id]]));
+  for (const [id, v] of Object.entries(targets)) {
+    const ax = axes[id];
+    if (ax.unit === 'choice' && ax.options[v]) Object.values(ax.by || {}).forEach((other) => delete targets[other]);
+  }
+  return targets;
+}
+
+/** [[id, target]]: the moves Apply sends for a setup, in its order (a choice done by another axis,
+ *  a table open, is that axis's move: no step of its own). */
+export function setupSteps(axes, values, has = () => true) {
+  return Object.entries(setupTargets(axes, values, has)).filter(([id, v]) => !(axes[id].unit === 'choice' && !axes[id].options[v]));
 }
 
 /** The choices an axis sets when it moves: [choice axis, option] (a table's height opens it). */
@@ -307,8 +333,9 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
       ? await check('/api/room/apply', { name: `${ax.label}: ${target}`, axes: p.axes, source: '3d' }, 'This move is not possible now')
       : await check('/api/room/move', { axis: id, target, source: '3d' }, 'This move is not possible now');
     if (!accepted) { pendingId = null; c.show(cur); paint(); return; }
-    const commands = p.steps.map(([sid, , to]) => moveCommand(axes[sid], to)).filter(Boolean);
-    const secs = p.steps.reduce((acc, [sid, from, to]) => acc + seconds(axes[sid], from, to), 0);
+    const commands = accepted.steps.map((x) => x.command).filter(Boolean);    // what runs, turns included
+    const secs = accepted.steps.reduce((acc, x) => acc + (x.seconds || 0), 0);
+    const turns = accepted.steps.filter((x) => x.why);
     const sets = choicesSetBy(axes, id).filter(([cax, option]) => wanted[cax.id] !== option);
     const dist = ax.unit === 'choice' ? null : Math.abs(target - cur);
 
@@ -330,6 +357,7 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
             to <b>${esc(controls[p.steps[1][0]].format(p.steps[1][2]))}</b></div>` : ''}
           ${commands.length ? `<div class="mvcmd">Firmware command: ${commands.map((x) => `<code>${esc(x)}</code>`).join(' ')}</div>` : ''}
         </div>
+        ${turns.map((x) => `<div class="bxnote"><b>${esc(x.label)}</b> ${esc(x.why)}: to <b>${esc(controls[x.axis].format(x.to))}</b></div>`).join('')}
         ${moveNotes(id, target).map((n) => `<div class="bxnote">${esc(n)}</div>`).join('')}
         ${moveWarnings(id).map((w) => `<div class="bxnote warn">⛔ ${esc(w)}</div>`).join('')}
         ${sets.map(([cax, option]) => `<div class="bxnote">This also sets <b>${esc(cax.label)}</b>
@@ -369,12 +397,6 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
     poll();
   }
 
-  /** Nominal seconds of one move (the axis table's speed; a choice takes its own time). */
-  function seconds(ax, from, to) {
-    if (!ax || from === undefined || same(from, to)) return 0;
-    return ax.unit === 'choice' ? ax.speed : Math.abs(to - from) / ax.speed;
-  }
-
   /**
    * Send a whole setup ({id: value}) to the rig, after a confirmation listing every axis.
    * As the server does: an option done by another axis keeps that axis's target, an option with
@@ -382,12 +404,7 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
    */
   /** notes: the setup's problems on the rig as measured now (shown in the confirmation). */
   async function applySetup(values, label, notes = []) {
-    // in axis-table order: the order the server moves them in
-    const targets = Object.fromEntries(Object.keys(axes).filter((id) => id in values && controls[id]).map((id) => [id, values[id]]));
-    for (const [id, v] of Object.entries(targets)) {
-      const ax = axes[id];
-      if (ax.unit === 'choice' && ax.options[v]) Object.values(ax.by || {}).forEach((other) => delete targets[other]);
-    }
+    const targets = setupTargets(axes, values, (id) => !!controls[id]);
     const skipped = real() ? Object.keys(targets).filter((id) => snap?.axes?.[id]?.ready === false) : [];
     skipped.forEach((id) => delete targets[id]);
 
@@ -403,25 +420,27 @@ export function createLive({ controls, axes, applyToScene, moveWarnings = () => 
       return;
     }
 
-    // Not homed, out of order, a device offline...: the control center says why before asking
+    // Not homed, out of order, a device offline...: the control center says why before asking.
+    // Its plan is what runs: the axis table's order, plus the turns a facing rule needs.
     const job = await check('/api/room/apply', { name: label, axes: targets, source: '3d' }, `"${label}" cannot be applied now`);
     if (!job) return;
-    const total = rows.reduce((acc, r) => acc + seconds(axes[r.id], r.cur ?? r.v, r.v), 0);
+    if (!job.steps.length) { toast('Every axis is already in place'); return; }
+    const total = job.steps.reduce((acc, x) => acc + (x.seconds || 0), 0);
 
     const yes = await confirmBox({
       title: `Apply "${label}" to the rig?`,
       html: `
-        <div class="bxnote">Moves the ${rows.length} axes below <b>one at a time</b>, in the order of the
+        <div class="bxnote">Makes the ${job.steps.length} moves below <b>one at a time</b>, in the order of the
           axis table. About ${fmt.secs(total)}.</div>
-        <div class="mvlist">${rows.map((r) => `<div>
-          <span>${esc(axes[r.id].label)}</span>
-          <span>${r.known ? esc(r.c.format(r.cur)) : '?'} → <b>${esc(r.c.format(r.v))}</b></span>
+        <div class="mvlist">${job.steps.map((x) => `<div>
+          <span>${esc(x.label)}${x.why ? `<em>${esc(x.why)}</em>` : ''}</span>
+          <span>${x.known_from ? esc(controls[x.axis].format(x.from)) : '?'} → <b>${esc(controls[x.axis].format(x.to))}</b></span>
         </div>`).join('')}</div>
         ${skippedText}
         ${notes.length ? `<div class="bxnote warn">${notes.map(esc).join('<br>')}</div>` : ''}
         ${snap?.simulation ? '<div class="bxnote">Simulation: nothing is sent to the Pis.</div>'
           : '<div class="bxnote warn">The rig will really move. Make sure nobody is in the room.</div>'}`,
-      ok: `Move ${rows.length} axes`, cancel: 'Do not move',
+      ok: `Make ${job.steps.length} moves`, cancel: 'Do not move',
     });
     if (!yes) return;
 

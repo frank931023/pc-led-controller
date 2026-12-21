@@ -21,19 +21,47 @@ export const sceneToRoom = (p, room) => ({
   z: p.y * 100,
 });
 
+/** A side wall -> the heading that faces it (as HEADINGS in mcc/room/survey.py). */
+export const HEADINGS = { dixie: 0, right: 90, elevator: 180, left: 270 };
+
+/** A cart's rotation axis (survey view), or undefined. */
+const rotationAxis = (cart) => Object.values(cart?.axes || {}).find((a) => a.zero);
+
+/** The wall a cart faces at 0° of its rotation axis (survey axis "zero"; the Dixie wall when not given). */
+export const zeroWall = (cart) => rotationAxis(cart)?.zero.wall ?? 'dixie';
+
+/** Where a cart faces at an angle of its rotation axis (Cart.heading): 0 the Dixie wall, 90 the
+ *  right wall, 180 the elevator wall, 270 the left wall; its "zero" at 0°, its "plus_90" at +90°. */
+export function heading(cart, degrees) {
+  const a = rotationAxis(cart);
+  if (!a) return degrees;
+  const zero = HEADINGS[a.zero.wall];
+  const sense = (HEADINGS[a.plus_90.wall] - zero + 360) % 360 === 90 ? 1 : -1;
+  return zero + sense * degrees;
+}
+
+/** How much a cart at this heading faces along room axis x or y, toward its far wall: 1 straight
+ *  at it, 0 across it, −1 its back to it (survey.py facing). */
+export function facing(h, axis) {
+  const a = (h * Math.PI) / 180;
+  return axis === 'x' ? Math.sin(a) : -Math.cos(a);
+}
+
 /**
  * Where a cart's tracked point (survey cart.tracked_point: the mic ring's yellow dot, the HATS
- * mouth) is from its reference point at a rotation angle, room cm. 0° points at the Dixie wall,
- * +90° at the right wall, as in mcc/room/survey.py TrackedPoint:
- *   x = distance · sin(a),   y = −distance · cos(a),   z = above
+ * mouth) is from its reference point at a heading (heading()), room cm, as in mcc/room/survey.py
+ * TrackedPoint:
+ *   x = distance · sin(h),   y = −distance · cos(h),   z = above
  * A cart without one: zero.
  */
-export function trackedOffset(tp, degrees) {
+export function trackedOffset(tp, h) {
   if (!tp) return { x: 0, y: 0, z: 0 };
-  const a = (degrees * Math.PI) / 180;
   const d = tp.distance.value;
-  return { x: d * Math.sin(a), y: -d * Math.cos(a), z: tp.above.value };
+  return { x: d * facing(h, 'x'), y: d * facing(h, 'y'), z: tp.above.value };
 }
+
+/** Every cart a survey rule is about (a facing rule: the cart that turns, then the carts it faces). */
+export const ruleCarts = (rule) => [...(rule.carts || [rule.cart]), ...(rule.toward || [])];
 
 /** The speaker cart's offsets that stack its rows after its speaker_height: how far apart two rows
  *  are, bottom to bottom, top first (as STACK in mcc/speakers.py). */
@@ -86,10 +114,13 @@ export const orderAxes = (survey, rule) => rule.carts
   .map((cid) => Object.values(survey.carts[cid]?.axes || {}).find((a) => a.room_axis === rule.axis)?.id)
   .filter(Boolean);
 
+/** How far (cm) each cart of an order rule stays ahead of the next: its gap, 0 when not given (order_gap). */
+export const orderGap = (rule) => rule.gap ?? 0;
+
 /**
  * Where an axis of an order rule may go while the others stay: [low, high] room cm (null: no bound
- * on that side), from the values of its neighbours in every order rule it is in.
- * values: axis id -> room value now.
+ * on that side), from the values of its neighbours in every order rule it is in, the rule's gap
+ * away from them. values: axis id -> room value now.
  */
 export function orderBounds(survey, id, values) {
   let low = null, high = null;
@@ -98,9 +129,10 @@ export function orderBounds(survey, id, values) {
     const chain = orderAxes(survey, rule);
     const i = chain.indexOf(id);
     if (i < 0) continue;
+    const gap = orderGap(rule);
     const before = values[chain[i - 1]], after = values[chain[i + 1]];
-    if (typeof before === 'number') high = high === null ? before : Math.min(high, before);
-    if (typeof after === 'number') low = low === null ? after : Math.max(low, after);
+    if (typeof before === 'number') high = high === null ? before - gap : Math.min(high, before - gap);
+    if (typeof after === 'number') low = low === null ? after + gap : Math.max(low, after + gap);
   }
   return [low, high];
 }

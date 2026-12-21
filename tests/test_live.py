@@ -21,6 +21,7 @@ import pytest
 from helpers import SAMPLE_SURVEY, finished
 from mcc import pi_client, services
 from mcc.room import Room, RoomConfig, RoomState, Simulation, firmware_failure, load_survey
+from mcc.room.jobs import check_targets
 
 from conftest import short_sleep
 
@@ -359,7 +360,7 @@ def test_firmware_answers(lines, result, expect):
 def _live_js_functions():
     src = open(os.path.join(ROOT, 'static', 'room', 'live.js'), encoding='utf-8').read()
     funcs = [re.search(r'export function %s\(.*?\n}\n' % name, src, re.S).group(0).replace('export ', '')
-             for name in ('roundHalfEven', 'moveCommand', 'choicesSetBy')]
+             for name in ('roundHalfEven', 'firmwareValue', 'moveCommand', 'choicesSetBy', 'setupTargets', 'setupSteps')]
     return '\n'.join(funcs)
 
 
@@ -389,6 +390,32 @@ console.log(JSON.stringify(bad));
 '''
     out = subprocess.run(['node', '-e', script], input=json.dumps(cases), capture_output=True, text=True, check=True)
     assert json.loads(out.stdout) == []
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+def test_the_moves_a_setup_lists_are_what_apply_sends_in_its_order():
+    """live.js setupSteps (the Moves box): the axes Apply moves, in its order (axis-table order; a
+    table open is its height's move, a table folded leaves its height out), with the same commands."""
+    by_id = {a.id: a for a in load_survey(SAMPLE_SURVEY).axes()}
+    axes = {aid: a.view() for aid, a in by_id.items()}
+    setups = [
+        {'frontCeiling.y': 300, 'hat.x': 200, 'hat.rot': 30, 'frontTable.table': 'open', 'frontTable.top': 74},
+        {'rearTable.table': 'folded', 'rearTable.top': 74, 'cameraLift.cameras': 'left', 'cameraLift.z': 60},
+        {'cameraLift.z': 60, 'frontCeiling.x': 100},       # given out of order: moved in axis-table order
+    ]
+    cases = []
+    for values in setups:
+        wanted = check_targets(by_id, values)
+        expect = [[ax.id, ax.move_command(wanted[ax.id])] for ax in by_id.values()
+                  if ax.id in wanted and not (ax.is_choice and ax.options[wanted[ax.id]] is None)]
+        cases.append({'values': values, 'expect': expect})
+    script = _live_js_functions() + '''
+const { axes, cases } = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+console.log(JSON.stringify(cases.map((c) => setupSteps(axes, c.values).map(([id, v]) => [id, moveCommand(axes[id], v)]))));
+'''
+    out = subprocess.run(['node', '-e', script], input=json.dumps({'axes': axes, 'cases': cases}),
+                         capture_output=True, text=True, check=True)
+    assert json.loads(out.stdout) == [c['expect'] for c in cases]
 
 
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')

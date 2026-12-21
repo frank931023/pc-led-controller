@@ -88,7 +88,17 @@
           "home": "min",
           "points": [{ "fw": 0, "from": "floor", "cm": 71 }, { "fw": 920, "from": "floor", "cm": 153 }]
         },
-        "rot": { "ch": "R" }
+        "rot": {
+          "ch": "R",
+          "zero": {
+            "value": "elevator",
+            "basis": "from the user on 2026-12-21: at 180° (Z at Home) it faces the Dixie wall, so 0° the elevator wall"
+          },
+          "plus_90": {
+            "value": "right",
+            "basis": "from the user on 2026-12-21: about 90° faces the right wall, -90° the left wall"
+          }
+        }
       }
     },
 
@@ -114,7 +124,12 @@
           "home": "min",
           "points": [
             { "fw": 0, "from": "dixie", "cm": 20 },
-            { "fw": 3975, "from": "elevator", "cm": 102.5, "basis": "set in the 3D room on 2026-12-16" }
+            {
+              "fw": 3975,
+              "from": "elevator",
+              "cm": 102.5,
+              "basis": "set in the 3D room on 2026-12-16; checked by the user on 2026-12-21: at 3200 it is 180 cm from the elevator wall, on this line"
+            }
           ]
         },
         "z": {
@@ -122,7 +137,11 @@
           "home": "min",
           "points": [{ "fw": 0, "from": "floor", "cm": 71 }, { "fw": 821, "from": "floor", "cm": 153 }]
         },
-        "rot": { "ch": "R" }
+        "rot": {
+          "ch": "R",
+          "zero": { "value": "elevator", "estimated": true, "basis": "same as the Front ceiling cart" },
+          "plus_90": { "value": "right", "estimated": true, "basis": "same as the Front ceiling cart" }
+        }
       }
     },
 
@@ -133,7 +152,7 @@
       "reference": "Centre of the HATS platform (top plate)",
       "tracked_point": {
         "label": "Mouth (HATS MRP)",
-        "distance": { "value": 15, "basis": "from the user: the mouth is not at the turntable's edge" },
+        "distance": { "value": 5, "basis": "set in the 3D room on 2026-12-21" },
         "above": { "value": 73, "basis": "set in the 3D room on 2026-12-13" }
       },
       "rotation_radius": 30,
@@ -153,7 +172,18 @@
           "home": "min",
           "points": [{ "fw": 0, "from": "floor", "cm": 47 }, { "fw": 879, "from": "floor", "cm": 135 }]
         },
-        "rot": { "ch": "R" }
+        "rot": {
+          "ch": "R",
+          "zero": {
+            "value": "elevator",
+            "basis": "from the user on 2026-12-21: at 0° the HATS faces the elevator wall"
+          },
+          "plus_90": {
+            "value": "right",
+            "estimated": true,
+            "basis": "turns the same way as the Front ceiling cart (0° the elevator wall, +90° the right wall)"
+          }
+        }
       }
     },
 
@@ -171,9 +201,8 @@
             {
               "fw": 0,
               "from": "dixie",
-              "cm": 150.4,
-              "estimated": true,
-              "basis": "the measured end (2856 at 84 cm from the elevator wall), 1 mm per firmware unit"
+              "cm": 182,
+              "basis": "from the user on 2026-12-21: the Front table cart at its min y"
             },
             { "fw": 2856, "from": "elevator", "cm": 84 }
           ]
@@ -231,12 +260,13 @@
         }
       },
       "offsets": {
-        "display_centre": {
-          "label": "Display centre above the floor",
-          "value": 125,
-          "estimated": true,
-          "basis": "3D model: display centre above the floor"
+        "display_bottom": {
+          "label": "Display bottom above the floor",
+          "value": 64,
+          "basis": "from the user on 2026-12-21"
         },
+        "display_width": { "label": "Display width", "value": 150, "basis": "from the user on 2026-12-21" },
+        "display_height": { "label": "Display height", "value": 100, "basis": "from the user on 2026-12-21" },
         "display_face": {
           "label": "Display face",
           "toward": "elevator",
@@ -359,8 +389,9 @@
       "kind": "order",
       "axis": "y",
       "carts": ["frontCeiling", "rearCeiling"],
-      "label": "Y: Front ceiling ≥ Rear ceiling",
-      "reason": "Along Y the Front ceiling cart stays at least as far from the Dixie wall as the Rear ceiling cart: they must not pass each other"
+      "gap": 35,
+      "label": "Y: Front ceiling ≥ Rear ceiling + 35 cm",
+      "reason": "From the user on 2026-12-21: the Front ceiling Y position (firmware) stays at or above the Rear ceiling's (at 3211 and 3320 they nearly hit). At the same position they are 35 cm apart (at 0: 55 and 20 cm from the Dixie wall), so the Front ceiling stays at least 35 cm further from the Dixie wall"
     },
     {
       "id": "y-order-table",
@@ -369,6 +400,15 @@
       "carts": ["frontTable", "hat", "rearTable"],
       "label": "Y: Front table ≥ HAT ≥ Rear table",
       "reason": "Along Y the Front table cart stays at least as far from the Dixie wall as the HAT cart, and the HAT cart as the Rear table cart: they must not pass each other"
+    },
+    {
+      "id": "hat-faces-tables",
+      "kind": "facing",
+      "cart": "hat",
+      "toward": ["frontTable", "rearTable"],
+      "axis": "y",
+      "label": "Never backs into a table",
+      "reason": "When the HAT cart and a table get closer along Y (either one moving), the HATS faces that table, never its back: the Front table at -90 … 90° (best 0°), the Rear table at 90 … 180° or -180 … -90° (best ±180°). From the user on 2026-12-21"
     }
   ]
 }

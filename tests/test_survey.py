@@ -308,15 +308,17 @@ console.log(JSON.stringify({{ middle: at(170, 250), left: at(30, 250), right: at
 @pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
 @pytest.mark.parametrize('degrees', [0, 30, 90, 135, -90, 180])
 def test_the_page_turns_the_tracked_point_as_the_server_does(survey, survey_view, degrees):
-    """trackedOffset (the sliders, the 3D model) and TrackedPoint.at (setups, the docs) agree."""
+    """heading and trackedOffset (the sliders, the 3D model) and Cart.heading and TrackedPoint.at
+    (setups, the docs) agree, whichever wall a cart faces at 0°."""
     got = _node(f'''
-import {{ trackedOffset }} from '{_module('roomcoords.js')}';
+import {{ trackedOffset, heading }} from '{_module('roomcoords.js')}';
 const s = JSON.parse(await new Promise((r) => {{ let t = ''; process.stdin.on('data', (c) => t += c).on('end', () => r(t)); }}));
-console.log(JSON.stringify(Object.fromEntries(Object.entries(s.carts).map(([k, c]) => [k, trackedOffset(c.tracked_point, {degrees})]))));''',
+console.log(JSON.stringify(Object.fromEntries(Object.entries(s.carts).map(([k, c]) => [k, trackedOffset(c.tracked_point, heading(c, {degrees}))]))));''',
                 survey_view)
     origin = {'x': 0, 'y': 0, 'z': 0}
+    assert survey.carts['hat'].heading(0) == 180 and survey.carts['frontCeiling'].heading(0) == 0
     for cart_id, cart in survey.carts.items():
-        want = cart.tracked_point.at(origin, degrees) if cart.tracked_point else origin
+        want = cart.tracked_point.at(origin, cart.heading(degrees)) if cart.tracked_point else origin
         assert got[cart_id] == pytest.approx(want, abs=1e-9), cart_id
 
 
@@ -352,3 +354,16 @@ console.log(JSON.stringify({{
     assert got['front'] == [200, None] and got['rear'] == [None, 200]
     assert got['hat'] == [67, 250]                     # above both rear carts, below both front carts
     assert got['free'] == [None, None]
+
+
+@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+def test_a_slider_stops_the_rule_gap_away_from_its_neighbour(survey_view):
+    """orderBounds with a gap (Front ceiling Y >= Rear ceiling Y + 35): the gap short of each neighbour."""
+    view = {**survey_view, 'rules': [{'id': 'g', 'kind': 'order', 'axis': 'y', 'carts': ['frontCeiling', 'rearCeiling'],
+                                      'gap': 35, 'label': 'g', 'reason': 'g'}]}
+    got = _node(f'''
+import {{ orderBounds }} from '{_module('roomcoords.js')}';
+const s = JSON.parse(await new Promise((r) => {{ let t = ''; process.stdin.on('data', (c) => t += c).on('end', () => r(t)); }}));
+const v = {{ 'frontCeiling.y': 300, 'rearCeiling.y': 200 }};
+console.log(JSON.stringify({{ front: orderBounds(s, 'frontCeiling.y', v), rear: orderBounds(s, 'rearCeiling.y', v) }}));''', view)
+    assert got == {'front': [235, None], 'rear': [None, 265]}

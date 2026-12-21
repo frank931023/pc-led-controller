@@ -301,6 +301,9 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     **打開**：分成幾塊——
     **Position**：拉桿設的是哪一點、固定不動的座標（例如 Dixie `Fixed: x 170.5 cm from the left wall · y 45 cm from the Dixie wall`）、
     每根軸一個拉桿，只寫**距離**（房間座標 cm / 度，例如 `X from the left wall`、`Z above the floor`），不寫韌體指令，旋轉軸都是 ±180°。
+    **也可以直接打數字**：點拉桿上面的數值變成輸入框（用現在的單位 cm / m、度；會轉的車打的是追蹤點），Enter 或點別處套用、Esc 取消。
+    只收行程內、而且不違反順序規則（其他車不動）的值，取到 0.1 cm / 1°；超出的框變紅、不套用，提示寫允許的範圍和是哪條規則
+    （例如 `Rear ceiling cart — Y: 40 – 437 cm (Y: Front ceiling ≥ Rear ceiling + 35 cm)`）。Live 模式打完一樣先跳確認視窗，控制中心再檢查一次。
     **會轉的車（天車、HAT）拉桿設的是追蹤點**：天車 = 麥克風圓環上的黃點、HAT = 嘴（MRP），不是轉盤中心。
     轉的時候是點在動、車不動，所以 X / Y 的數字和拉桿範圍會跟著角度變（Limits 寫 `… at 30.0°`）；
     軸、setup、ACQUA 存的還是參考點（轉盤中心），只是側欄換算顯示；
@@ -321,8 +324,12 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     **Limits**：每根軸一行（行程、Home 在哪、還沒量到的標 `estimated: 3D and simulation only`；追蹤點是點的範圍）、旋轉半徑、這台車的規則。
     不能旋轉的規則在車子現在的位置不能轉時會亮起來（例如 `⛔ No rotation near a wall · here now: 30 cm or less from the right wall`），
     Live 模式要轉它時確認視窗也會警告（目前只警告，不擋）。
-    **順序規則**（`Y: Front ceiling ≥ Rear ceiling`、`Y: Front table ≥ HAT ≥ Rear table`，比的是參考點的 Y）：
-    Setup 模式拉桿或拖曳到會違反的地方就停住，下方提示是哪條規則；Live 模式由控制中心拒絕並說明（見下）
+    **順序規則**（`Y: Front ceiling ≥ Rear ceiling + 35 cm`、`Y: Front table ≥ HAT ≥ Rear table`，比的是參考點的 Y，
+    規則有 `gap` 就要再多隔那麼遠）：Setup 模式拉桿或拖曳到會違反的地方就停住，下方提示是哪條規則；Live 模式由控制中心拒絕並說明（見下）。
+    **朝向規則**（`Never backs into a table`）：HAT 和桌子 Y 距離變近（誰動都算）時，HAT 不能背對那張桌子；
+    這是移動過程的規則：Apply / Live 移動時控制中心會在那一步之前**自動先轉 HAT** 面向那張桌子，最後再轉回 setup 的角度，
+    確認清單列出這些轉動和原因；Setup 模式拉桿不擋，Moves 會提醒 HAT 可能先轉。
+    旋轉軸那行會寫 `0° faces the …, +90° the …`（沒量的標 `estimated`）
     **車的 Settings**（卡片標題的 ⚙ Settings）：這台車在 `rig_survey.json` 裡所有量的數字，用捲尺量的方式寫
     （到參考點的中心，不是邊緣）。一段一段：
     - **每根會動的軸**：照比例畫在兩面牆之間的長條（牆、行程、不能轉的地方用紅色、量測點和它的韌體值、`· Home`、
@@ -338,12 +345,19 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
       箭頭從參考點畫到那個點，下面寫它離兩面牆各幾 cm；改這個深度，長條上的點馬上跟著動。
       從車能在的位置量，這個點會穿過它指向的那面牆時（例如 Camera lift 的 `It stands` 選成 Dixie wall：
       喇叭前端會在房間外），框變紅、下面紅字寫 `Speaker front: 18 cm beyond the Dixie wall`，不能存
-    - **Other points**：沒有指向哪面牆的其他 offsets（例如 Dixie 的螢幕中心離地高度）；沒有的車就不顯示這段
+    - **Other numbers**：沒有指向哪面牆的其他 offsets（例如 Dixie 螢幕下緣離地 64 cm、寬 150 cm、高 100 cm，3D 的螢幕照這些畫，中心 = 下緣 + 高的一半）；沒有的車就不顯示這段
     沒量過的數字標 `estimated`（滑鼠提示是依據）。打錯（超出房間、韌體值超出那個 channel 的範圍、負的）框會變紅、不能存。
     **Save and reload** 只送改過的數字寫進控制中心的 `mcc/rig_survey.json`（改過的拿掉 `estimated`，依據寫
     `set in the 3D room on <日期>`），然後重新載入頁面：軸對應表、拉桿、3D 模型都是從這些數字建的。什麼都不會動，
     但**之後同一個 cm 的 setup 會送不一樣的韌體值**。有 job 在跑時不能存（`409`）。Cancel / Esc 不存
   - **Setups**：Setup 模式存 / 載入 setup；Live 模式把 setup 套用到實機、或把實機位置存成 setup。
+    Load 旁邊的 **Moves**：跳視窗列出選的 setup 套用時會送的每一步，**照 Apply 的順序**（軸對應表的順序，一次一軸，由上到下），
+    按車分組（車名 · 哪台 Pi）：軸、要到的值（車的參考點，setup 存的就是這個）、韌體位置（例如 `2403 mm`）、完整指令（`SYMA,2403`）；
+    桌子 open 寫在它的 Table height 那一步（`TO,755` 就會打開），還沒量完的軸標 `estimated`，setup 的問題列在最下面。
+    Apply 還可能先轉 HAT（朝向規則，看當下各車在哪），Moves 會寫一行提醒。
+    什麼都不會動，也可以照這張表到 Devices 頁手動一步一步送。跟 Apply 用同一套算法（`live.js` 的 `setupSteps` / `moveCommand`，測試比對過控制中心送的）
+    **Reset**（正在編輯的 setup 或載入的範例才有）：畫面回到它**最後存檔**的樣子（軸和 overlays，先重新向控制中心讀一次）；
+    有改過才問一次，沒改過只提示 `Nothing changed since it was saved`。只動畫面
     **每次列出 setup 時控制中心都會用現在量的機台重新檢查每一個**（`mcc/room/review.py`）：
     套用時不管車在哪都會被拒絕的原因（到不了、還沒量完的軸、setup 自己設的車最後的位置違反順序規則；
     中途的順序和歸位要看套用時車在哪，Apply 時才檢查），以及**關鍵點跟存的時候比移動超過 0.5 cm 的**
@@ -366,8 +380,9 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
     確認後才送。還沒歸位的軸拉桿鎖住，Home 完才解鎖；模擬也一樣（開模擬時每一軸都是未歸位）
   - 拉桿放手 / 按選項 / 喇叭按鈕 / Apply：**先問控制中心會不會接受**（`"check": true`，什麼都不動），
     不會的話跳視窗寫原因（未歸位、順序規則、裝置不在線…），不會出現確認；會的話才跳確認（從哪到哪、多遠、多久、哪個韌體指令；
-    追蹤點會寫「黃點到 300 cm，圓環中心到 320 cm」），按 Move 才動
-  - 也可以選一個存好的 setup **Apply to the rig**，或把目前實機位置存成 setup
+    追蹤點會寫「黃點到 300 cm，圓環中心到 280 cm」；朝向規則要先轉 HAT 時也列出來、指令一起寫），按 Move 才動
+  - 也可以選一個存好的 setup **Apply to the rig**，或把目前實機位置存成 setup；確認清單是控制中心排好的計畫
+    （含自動插入的 HAT 轉動，每一步寫原因，例如 `turns to face Rear table cart first (Never backs into a table)`）
 
 **setup 由這個專案執行**：ACQUA Automation 送「擺位名稱 + 每台 Pi 的目標（韌體數值）」到
 `POST /api/motion/jobs`，再每秒輪詢直到完成，見 [API](#post-apimotionjobs給-acqua-automation-用)。
@@ -403,7 +418,7 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 
 `model` 是 3D 房間要畫哪一種模型（ceiling / hats / table / display / speakers）。
 
-**只有兩端都量過的軸才會真的動**：還有 `estimated` 的軸（目前只有 `frontTable.y`，一端還沒量）在 3D 房間和模擬模式照常可以用，側欄標 `estimated`，
+**只有兩端都量過的軸才會真的動**：還有 `estimated` 的軸（目前沒有：`frontTable.y` 的 min 端 2026-12-21 量到，離 Dixie 牆 182 cm）在 3D 房間和模擬模式照常可以用，側欄標 `estimated`，
 但真的 setup 只要包含它就整個拒絕（`503`，一軸都不動），訊息會列出是哪幾軸；Apply 存好的 setup 時會跳過並註明。
 量到之後在 `rig_survey.json` 改數字、拿掉 `estimated` 就能動。
 
@@ -514,29 +529,35 @@ Dixie 沒有關鍵點（螢幕中心不拿來定位；setup 的標記點照樣�
 選項也可以帶位置（`at`）：Camera lift 的 left / right 把陣列放在離左牆 193.5 / 147.5 cm（推估：滑台移動半個欄距，3D 模型 46 cm）；
 `home` 是 Home 之後停在哪個選項。
 還沒量的值標 `estimated` 並寫 `basis`（依據），量到後改數字、拿掉標記即可。`rules` 是不能做的事
-（`label` 是 3D 上的短字，`reason` 是完整說明），用 `kind` 分三種，全部照同一套規則畫和檢查：
+（`label` 是 3D 上的短字，`reason` 是完整說明），用 `kind` 分五種，全部照同一套規則畫和檢查：
 
 | `kind` | 意思 | 目前 |
 |---|---|---|
 | `before-home` | `command` 之前要先做 `needs` | 兩張桌子：Home（`SYH`）前先收（`TF`） |
 | `no-rotation` | 參考點離 `from` 牆 `cm` 以內不能轉；`from: walls` = 四面牆、距離 = 那台車的 `rotation_radius` | 天車和 HAT 離牆在旋轉半徑內不能轉（HAT 半徑 30 cm，X 兩端剛好離牆 30 cm → 兩端都不能轉）；HAT 離 elevator 牆 123 cm（Y 的盡頭，離 camera 1 只有 1 m）不能轉 |
 | `note` | 某一軸要知道的事 | Rear table：沒有端點開關，撞到 HAT 才停 |
-| `order` | 沿著 `axis`（x / y / z），`carts` 的參考點照順序排，每台至少跟下一台一樣遠；job 每一步之後都檢查 | `Y: Front ceiling ≥ Rear ceiling`、`Y: Front table ≥ HAT ≥ Rear table` |
+| `order` | 沿著 `axis`（x / y / z），`carts` 的參考點照順序排，每台至少比下一台遠 `gap` cm（沒寫 = 0）；job 每一步之後都檢查 | `Y: Front ceiling ≥ Rear ceiling + 35 cm`（使用者：Front 的韌體 Y 位置 ≥ Rear 的；同一個位置兩台參考點差 35 cm，3211 / 3320 差點撞）、`Y: Front table ≥ HAT ≥ Rear table` |
+| `facing` | `cart`（會轉的）和 `toward` 裡的車沿 `axis` 距離變近（誰動都算）時，`cart` 要面向它：朝向離它不超過 90°，不能背對。job 照軸表順序一步一步模擬，那一步之前它背對的話**先插一步轉**：setup 自己的角度面向它就轉到那裡（之後它自己那步省掉），不然轉到正對它（±180° 走近的那邊），最後再轉回 setup 的角度；要轉的地方不能轉（`no-rotation`）或一步同時靠近兩邊 → `400`；位置或角度不知道 → `409` | `Never backs into a table`：HAT 靠近 Front table 時 −90 … 90°（0° 最好），靠近 Rear table 時 90 … 180° 或 −180 … −90°（±180° 最好）。T5-07 從 Home：Rear table 往上之前 HAT 先轉 180°，最後轉回 0° |
 
-**追蹤點 `tracked_point`**（會轉的車才有）：車子真正要對準的那一點，跟著旋轉軸轉。
-`distance` = 離參考點的水平距離、`above` = 比參考點高多少；角度 a 時（0° 朝 Dixie 牆、+90° 朝右牆，和 3D 模型轉的方向一樣）：
+**旋轉軸的 `zero` / `plus_90`**：0° 和 +90° 時車子朝哪面牆（`dixie` / `right` / `elevator` / `left`；`plus_90` 要是 `zero` 隔壁那面）。
+沒寫 = 0° Dixie 牆、+90° 照 3D 模型轉四分之一圈，都標 `estimated`。使用者 2026-12-21：Front ceiling 180° 朝 Dixie 牆、0° 朝 elevator 牆、
+90° 朝右牆、−90° 朝左牆；HAT 0° 人頭面向 elevator 牆。Rear ceiling 和 HAT 的 +90° 推定跟 Front ceiling 一樣（`estimated`）。
+車子朝的方向 h（heading，Dixie 0、右 90、elevator 180、左 270）= zero 那面牆 ± 角度（+90° 朝 `plus_90`）：這三台都是 h = 180° − 角度。
+
+**追蹤點 `tracked_point`**（會轉的車才有）：車子真正要對準的那一點，在車子朝的方向上。
+`distance` = 離參考點的水平距離、`above` = 比參考點高多少；朝向 h 時（h 0 朝 Dixie 牆、90 朝右牆）：
 
 ```
-x = 參考點 x + distance · sin(a)
-y = 參考點 y − distance · cos(a)
+x = 參考點 x + distance · sin(h)
+y = 參考點 y − distance · cos(h)
 z = 參考點 z + above
 ```
 
 | 車 | 追蹤點 | `distance` | `above` |
 |---|---|---|---|
-| Front ceiling | 麥克風圓環上的黃點 | 20 cm（旋轉半徑，量的） | 0 |
+| Front ceiling | 麥克風圓環上的黃點（0° 時朝 elevator 牆） | 20 cm（旋轉半徑，量的） | 0 |
 | Rear ceiling | 同上 | 20 cm（量的：兩台天車都在 20 cm 內轉） | 0 |
-| HAT | 嘴（HATS MRP） | 15 cm（使用者給的：嘴沒有到轉盤最外圈） | 73 cm（在 3D 房間設的） |
+| HAT | 嘴（HATS MRP） | 5 cm（在 3D 房間設的，2026-12-21） | 73 cm（在 3D 房間設的） |
 
 3D 房間的拉桿、距離量測都用追蹤點；setup 存的、ACQUA 送的還是參考點（舊 setup 的 `hats.mrp` 換算時減掉 `above`）。
 在 3D 房間 **Tracked point** 改的數字、車的 **⚙ Settings** 改的數字（量測點、固定座標、選項位置、`rotation_radius`、offsets，含喇叭疊法）
@@ -1236,11 +1257,11 @@ python -m pytest
 | `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（校正指令算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致、沒有校正按鈕）、確認視窗（在 node 跑真的前端：5 種車的**每一顆按鈕**都照同一個規則——查詢直接送，其他先問、格式一樣、Cancel 什麼都不送；按鈕名稱寫進視窗；自訂指令、喇叭、Home & park 用同一種視窗逐步列出；先送 Home 的軸不警告、沒 Home 的警告併在同一個視窗）、鎖定（每種問題各自鎖住全部按鈕與輸入欄、寫出原因、按鈕照樣顯示；Busy 只等不鎖；Test 在 Offline / No Arduino 仍可按；鎖住時就算點到也不送）、**Pi page ↗**（有 IP 就能開、任何狀態都能開、新分頁開 `http://<host>:<port>/`、不送任何東西；沒 IP 停用） |
 | `test_positions.py` | Check all positions：讀韌體回答（數字含 `0` = Known、`Rotation: T` / `B` = Known、`needs homing` / `Rotation: U` = Needs Home、`ERROR` = No answer）、5 種車各問哪些軸（從指令表，`ERC` 不算）、位置查詢都不會動也不需要 Home、API 只送查詢、Known 記成已歸位與位置（樣本機台：攝影機滑台 0 = right、最遠 = left、Dixie T / B、HAT 旋轉、天車 X、升降）、桌子 `TP` 只記已歸位、第一個失敗後其餘不問、Pi 連不到時依車種列出全部軸、升降標成絕對位置；面板（在 node 跑真的前端：每台有 IP 的都問、不跳確認不送移動指令、馬上打開再一台台填、上方只有 `25% not done`、全部知道時綠色 `0% not done`、點名稱開那台、關閉）；Devices 頁、3D 房間、`/preview` 都載入同一個面板 |
 | `test_live.py` | 用樣本機台：升降、天車未歸位被拒絕 / 手動 Home 後才動、Home 在最大那端、各種失敗訊息、停止、確認視窗的指令 = 實際送出的指令、選項設定誰（在 node 跑 live.js）、選項照檔案順序 |
-| `test_survey.py` | 實測機台：每個量測點都落在量到的位置、直線與來回換算、Front ceiling Z 的 82 / 92 比例、Home 在哪一端、推估標記、沒有 X 滑軌的車在中線、Dixie 不動、Camera lift 的 Y 從 elevator 牆量到背板、位置的 `from` 要是那根軸的牆、Camera lift 滑台的兩個位置與 Home、不能旋轉的區域（四面牆 + camera 1）、壞檔案說出哪裡錯（含規則的 `kind`）；在 node 跑 `roomcoords.js`（房間座標 → 場景、Home 位置、到得了的範圍與離牆距離、還沒量的清單、某個位置能不能轉、追蹤點跟伺服器算的一樣、喇叭各列中心跟伺服器算的一樣（含 Settings 打字中的值）、Camera lift 的關鍵點 = 喇叭 1–8 正面中心、順序規則的上下限）和 `units.js`（cm / m、範圍） |
+| `test_survey.py` | 實測機台：每個量測點都落在量到的位置、直線與來回換算、Front ceiling Z 的 82 / 92 比例、Home 在哪一端、推估標記、沒有 X 滑軌的車在中線、Dixie 不動、Camera lift 的 Y 從 elevator 牆量到背板、位置的 `from` 要是那根軸的牆、Camera lift 滑台的兩個位置與 Home、不能旋轉的區域（四面牆 + camera 1）、壞檔案說出哪裡錯（含規則的 `kind`）；在 node 跑 `roomcoords.js`（房間座標 → 場景、Home 位置、到得了的範圍與離牆距離、還沒量的清單、某個位置能不能轉、朝向與追蹤點跟伺服器算的一樣（HAT 0° 朝 elevator 牆）、喇叭各列中心跟伺服器算的一樣（含 Settings 打字中的值）、Camera lift 的關鍵點 = 喇叭 1–8 正面中心、順序規則的上下限（含 `gap`））和 `units.js`（cm / m、範圍） |
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
 | `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、沒歸位就拒絕、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
-| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各角度的座標）、3D 房間改數字（寫回同一個檔案：改過的拿掉 `estimated` 但留著 label 且重讀後也一樣；原地寫、排版和 LF / CRLF 換行都保留，只有改的那項不一樣；沒改的保留、壞的不存、喇叭高度與底面到底面（比喇叭高度小不存）、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、量的是 elevator 牆 12 cm 卻選成 Dixie 牆時喇叭前端穿牆被擋、在 HAT 的行程兩端都檢查、`from` 要是那根軸的牆、Dixie x 沒改就照舊）、有 job 在跑回 409、API）、順序規則（設定檢查、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
+| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各朝向的座標；HAT 0° 朝 elevator 牆、沒寫 zero 的標 estimated、zero 要是側牆）、3D 房間改數字（寫回同一個檔案：改過的拿掉 `estimated` 但留著 label 且重讀後也一樣；原地寫、排版和 LF / CRLF 換行都保留，只有改的那項不一樣；沒改的保留、壞的不存、喇叭高度與底面到底面（比喇叭高度小不存）、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、量的是 elevator 牆 12 cm 卻選成 Dixie 牆時喇叭前端穿牆被擋、在 HAT 的行程兩端都檢查、`from` 要是那根軸的牆、Dixie x 沒改就照舊）、有 job 在跑回 409、API）、順序規則（設定檢查、`gap` 要 ≥ 0、有 gap 時要多隔那麼遠、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、朝向規則與自動轉（0° elevator、+90° 右牆；面向 Front table −90 … 90° 直接走、背對先轉到 0°；Rear table 反過來、±180° 走近的那邊；桌子靠過來也算；遠離不轉；setup 的角度面向它就轉到那裡、自己那步省掉；最後轉回 setup 的角度；不能轉的地方 400；位置或角度不知道 409；Apply 的計畫列出轉動與原因、模擬真的照做；規則與 `plus_90` 設定檢查）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
 | `test_keypoints.py` | 關鍵點（樣本機台）：Home 時每台在哪、Dixie 沒有、旋轉時追蹤點跟著轉、軸動了跟著動、喇叭 1–8 正面中心和滑台左右、跟 3D 房間（node 跑 `roomcoords.js`）算的一樣；setup 檢查：套用會被拒絕的原因（跟其他問題一起列出最後位置違反順序規則，只比 setup 自己設的車）、關鍵點移動（超過 0.5 cm 才算、存的時候沒記的不檢查）、存 setup 時記下 `key_points`、改了 HAT 的 `above` 後列出 setup 會標出嘴移動了 16 cm |
 | `test_bundled_survey.py` | 真正的 `mcc/rig_survey.json`（不看數字）：結構跟樣本一樣、每根軸的直線通過它的每個量測點、Home、行程和指向牆的 offset 都在房間裡、檔案就是固定排版（`format_survey` 讀進寫出一字不差）、內建範例只用存在的軸和選項 |
 | `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |

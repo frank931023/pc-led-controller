@@ -39,7 +39,7 @@ def test_at_home_every_cart_with_a_key_point_has_it(survey):
     """An axis left out is where the axis table starts it (Home): what the 3D room shows on load."""
     got = key_points(survey, {})
     assert set(got) == {'frontCeiling', 'rearCeiling', 'hat', 'frontTable', 'rearTable', 'cameraLift'}
-    assert got['hat'] == {MOUTH: [311, 90, 104]}                # turntable (311, 105, 47): 15 cm towards Dixie, 57 cm up
+    assert got['hat'] == {MOUTH: [311, 120, 104]}               # turntable (311, 105, 47): at 0° 15 cm towards the elevator, 57 cm up
     assert got['frontCeiling'] == {DOT: [32, 432, 71]}          # ring centre (32, 452, 71), 20 cm towards Dixie
     assert got['rearTable'] == {'table top': [170.5, 67, 72]}
     assert list(got['cameraLift']) == [f'Speaker {n}' for n in range(1, 9)]
@@ -49,14 +49,15 @@ def test_the_dixie_cart_has_none(survey):
     assert 'dixie' not in key_points(survey, {'dixie.camera': 'bottom'})
 
 
-@pytest.mark.parametrize('degrees, x, y', [(0, 311, 90), (90, 326, 105), (180, 311, 120), (-90, 296, 105)])
+@pytest.mark.parametrize('degrees, x, y', [(0, 311, 120), (90, 326, 105), (180, 311, 90), (-90, 296, 105)])
 def test_a_tracked_point_turns_with_the_cart(survey, degrees, x, y):
+    """The HAT faces the elevator wall at 0° (its rotation's zero), the right wall at +90° (plus_90)."""
     assert key_points(survey, {'hat.rot': degrees})['hat'][MOUTH] == [x, y, 104]
 
 
 def test_the_axes_move_the_point(survey):
     got = key_points(survey, {'hat.x': 200, 'hat.y': 250, 'hat.z': 60, 'rearTable.y': 150, 'rearTable.top': 75})
-    assert got['hat'][MOUTH] == [200, 235, 117]
+    assert got['hat'][MOUTH] == [200, 265, 117]
     assert got['rearTable']['table top'] == [170.5, 150, 75]
 
 
@@ -120,7 +121,7 @@ def test_a_key_point_moved_by_the_survey_is_listed(survey):
     saved = key_points(survey, values)
     saved['hat'][MOUTH][2] -= 16                                    # saved when the mouth was 16 cm lower
     assert moved(survey, values, saved) == [
-        'HAT cart · Mouth (HATS MRP): 16.0 cm from where it was when saved (the rig survey changed), now (311, 90, 117) cm']
+        'HAT cart · Mouth (HATS MRP): 16.0 cm from where it was when saved (the rig survey changed), now (311, 120, 117) cm']
 
 
 def test_less_than_half_a_centimetre_is_not_a_move(survey):
@@ -155,7 +156,7 @@ def save(room, axes):
 
 def test_a_saved_setup_records_its_key_points(room):
     body = save(room, {'hat.x': 200, 'hat.z': 60})
-    assert body['setup']['key_points']['hat'] == {MOUTH: [200, 90, 117]}
+    assert body['setup']['key_points']['hat'] == {MOUTH: [200, 120, 117]}
     stored = json.loads((room.tmp / 'setups' / f'{body["setup"]["id"]}.json').read_text(encoding='utf-8'))
     assert stored['key_points'] == body['setup']['key_points']
 
@@ -168,4 +169,4 @@ def test_the_list_checks_every_setup_against_the_survey_as_it_is_now(room):
     resp = room.client.patch('/api/room/survey/carts/hat', json={'tracked_point': {'above': 73}})
     assert resp.status_code == 200, resp.get_json()
     assert listed()['problems'] == [
-        'HAT cart · Mouth (HATS MRP): 16.0 cm from where it was when saved (the rig survey changed), now (311, 90, 133) cm']
+        'HAT cart · Mouth (HATS MRP): 16.0 cm from where it was when saved (the rig survey changed), now (311, 120, 133) cm']
