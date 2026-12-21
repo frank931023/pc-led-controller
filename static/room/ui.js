@@ -1,12 +1,12 @@
 /**
- * Small helpers: dialogs, formatting, toasts, JSON requests.
+ * Small helpers: dialogs, formatting, names, the cm / m switch, toasts, JSON requests.
  *
  * No window.confirm(): the move dialog has more to say than one line (which axis, from
  * where to where, how far, roughly how long, which firmware command), and confirm()
  * freezes the page, 3D render loop included.
  */
 
-import { length } from './units.js';
+import { length, getUnits, setUnits, onUnits } from './units.js';
 
 // ── Formatting ──────────────────────────────────
 export const fmt = {
@@ -15,6 +15,9 @@ export const fmt = {
   by: (unit) => (unit === 'deg' ? fmt.deg : unit === 'choice' ? (v) => String(v ?? '?') : length),
   secs: (s) => (s < 60 ? `${Math.round(s)} s` : `${Math.floor(s / 60)} min ${Math.round(s % 60)} s`),
 };
+
+/** A cart's name drawn in the 3D view: "Front ceiling cart" -> "Front ceiling" */
+export const shortName = (name) => String(name ?? '').replace(/\s+cart$/i, '');
 
 export const esc = (s) => String(s ?? '').replace(/[&<>"']/g,
   (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -57,9 +60,9 @@ export async function jsonFetch(url, opts = {}) {
 }
 
 // ── Dialogs ─────────────────────────────────────
-function shell(inner) {
+function shell(inner, light = false) {
   const ov = document.createElement('div');
-  ov.className = 'ov on';
+  ov.className = `ov on${light ? ' light' : ''}`;
   ov.innerHTML = `<div class="bx">${inner}</div>`;
   document.body.appendChild(ov);
   return ov;
@@ -96,15 +99,17 @@ export function confirmBox({ title, html = '', ok = 'OK', cancel = 'Cancel', dan
 
 /**
  * A dialog the caller fills and wires up itself (a form with a drawing). `cls` is added to the box.
- * Escape closes it (a click outside does not: typed numbers would be lost). Returns {box, close}.
+ * Escape closes it; a click outside only when `outside` (a form's typed numbers would be lost).
+ * `light`: the view behind stays visible (a box whose ticks show at once). Returns {box, close}.
  */
-export function openBox(inner, cls = '') {
-  const ov = shell(inner);
+export function openBox(inner, cls = '', { outside = false, light = false, onClose } = {}) {
+  const ov = shell(inner, light);
   const box = ov.querySelector('.bx');
   if (cls) box.classList.add(cls);
-  const close = () => teardown(ov, onKey);
+  const close = () => { teardown(ov, onKey); onClose?.(); };
   const onKey = (e) => { if (e.key === 'Escape') close(); };
   document.addEventListener('keydown', onKey);
+  if (outside) ov.addEventListener('click', (e) => { if (e.target === ov) close(); });
   return { box, close };
 }
 
@@ -174,6 +179,19 @@ export function formBox({ title, note = '', fields = [], ok = 'Save' } = {}) {
     ov.onclick = (e) => { if (e.target === ov) done(null); };
     ov.querySelector('[data-k]')?.focus();
   });
+}
+
+/** The cm / m switch (every length on the page; kept in the browser) in host. */
+export function unitsSwitch(host) {
+  const paint = () => {
+    host.innerHTML = ['cm', 'm'].map((u) => `<button data-units="${u}" class="${u === getUnits() ? 'on' : ''}">${u}</button>`).join('');
+  };
+  host.addEventListener('click', (e) => {
+    const u = e.target.closest('[data-units]');
+    if (u) setUnits(u.dataset.units);
+  });
+  onUnits(paint);
+  paint();
 }
 
 /** Short notice in the corner. Never alert(): it would freeze the 3D view. */

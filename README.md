@@ -105,11 +105,11 @@ static/catalogs.json    各車按鈕清單（Pi 專案 commands.py 的複本）�
 static/room/            3D 房間（從 ACQUA Automation 的 soundproofroom 移植，ES module）
   spec.js / look.js / config.js / builders.js / interaction.js   場景（模型尺寸、外觀、物件、拖曳），從 ACQUA 移植，註解改成英文
   carts.js                                                       7 台車的模型放在哪：軸值（房間 cm）→ 場景，拖曳 → 軸值；追蹤點；位置未知的紅光
-  main.js / live.js / setups.js / ui.js                          面板、即時模式、setup 存取、對話框（接本專案 API）
+  main.js / live.js / setups.js / ui.js                          面板、即時模式、setup 存取、對話框、cm / m 切換鈕（接本專案 API）
   overlays.js                                                    示意圓、標記點、距離（固定 / 調整時自動量測）
-  viewpanel.js                                                   3D 畫面左上角的 Show 面板：Key points（勾選哪些關鍵點標在 3D 上）、距離、示意圓
+  viewpanel.js                                                   3D 畫面左上角 Show 按鈕開的視窗：每台車一列，勾關鍵點（標在 3D 上）、距離、示意圓
   cartsettings.js                                                車的 Settings 視窗：rig_survey.json 裡這台車的每個數字
-  rig.js / roomcoords.js / units.js                              實測機台圖層、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
+  rig.js / roomcoords.js / units.js                              實測機台圖層（Measured rig 按鈕開的視窗）、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
   speakers.js                                                    Camera lift 卡片的 Speakers 區塊（跟 Devices 頁同一份喇叭計畫）
 tests/                  pytest（不需要 Pi 或 Beszel）
 deploy/ansible/         一次部署所有 Pi 並註冊到這裡（見下方「用 Ansible 部署多台 Pi」）
@@ -471,20 +471,30 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 | 示意圓 | 白色虛線圓，圓心是任一物件或標記點；多個半徑、整圈或半圈（開口朝 HATS 嘴）、畫在圓心高度或 HATS 嘴高度 |
 | 固定距離 | 任兩點一直顯示：**水平距離 · ↕ 高度差**（測試規範給的都是水平距離） |
 
-**要看哪些**（3D 畫面左上角 **Show** 面板，只影響自己的畫面、記在瀏覽器，不存進 setup；可收合）：
+**要看哪些**（3D 畫面左上角 **Show** 按鈕開的視窗，只影響自己的畫面、記在瀏覽器，不存進 setup）：
+每個物件一列（有關鍵點的 6 台車，再來是 setup 的標記點），每種要看的東西一欄，勾了 3D 馬上跟著變（視窗後面看得到畫面）。
+Esc、×、點視窗外面都會關掉。
 
-| 區塊 | 說明 |
+| 欄 | 說明 |
 |---|---|
-| Key points | 每台車的關鍵點**直接標在 3D 上**（淺藍點 + `名稱 (x, y, z)`，x 從左牆、y 從 Dixie 牆、z 從地板，單位跟著頁面的 cm / m），跟著拉桿 / 拖曳 / 實機即時更新，用來在房間裡快速定位要放的東西。面板裡每台一個勾選框決定要不要標（預設全部標，記在瀏覽器）。Camera lift 的關鍵點是**一顆喇叭的正面中心**，旁邊的選單選 Speaker 1–8（1、2 最上排，單數 = 左欄 = x 比較小那欄；兩欄距離 = 滑台左 / 右兩個位置的 x 差、各排高度 = 喇叭計畫的排列、正面 = 背板背面往房間 `speaker_front`），選哪顆會記住，距離和示意圓也用那一顆。Dixie 沒有關鍵點（螢幕中心不拿來定位；setup 的標記點照樣可以掛在它上面） |
-| Distances | 選一個基準物件（預設 HATS 嘴），勾選要一直顯示距離的物件（黃色虛線）。「While adjusting」：拖曳 / 拉桿 / 實機移動某個物件時，暫時顯示它到勾選物件的距離；沒勾任何物件時只顯示到基準物件的那一條 |
-| Circles | 每個物件都能勾一個快速示意圓、自己填半徑（例如 `1, 1.5`）；setup 帶的圓也可以個別開關 |
-| Setup marks | setup 帶的固定距離、DUT、人工道具，個別開關 |
-| Short labels | 標籤只顯示數字，畫面比較乾淨 |
+| Point | 車：關鍵點**直接標在 3D 上**（淺藍點 + `短名稱 (x, y, z)`，x 從左牆、y 從 Dixie 牆、z 從地板，單位跟著頁面的 cm / m），跟著拉桿 / 拖曳 / 實機即時更新，用來在房間裡快速定位要放的東西（預設全部標）。setup 的標記點：要不要畫 |
+| Distance · From / To | **From** 選一個基準（預設 HAT cart），**To** 勾要一直顯示距離的物件（黃色虛線；基準那列沒有 To） |
+| Circle | 每台車都能勾一個快速示意圓、自己填半徑（例如 `100, 150`） |
 
-物件參考點（= Key points）：HATS 嘴（MRP，追蹤點）、天車圓環上的黃點（追蹤點）、前 / 後桌面中心、Camera lift 選的那顆喇叭正面中心。標籤重疊時會自動錯開。
+表格下面：setup 帶的示意圓、固定距離（**This setup**，個別開關）；**While adjusting an object**：拖曳 / 拉桿 / 實機移動某個物件時，
+暫時顯示它到勾選物件的距離，沒勾任何物件時只顯示到基準的那一條；**Short labels**：標籤只顯示數字。
+
+**名稱**：清單、選單裡都只用車名（`Front ceiling cart`、`HAT cart`…，滑鼠停在 Show 那一列上會顯示是哪一點）；
+3D 畫面上的標籤用短名稱（車名去掉結尾的 `cart`：`Front ceiling (32, 432, 71) cm`、`HAT → Webcam: …`），Measured rig 的 `Front ceiling home (…)` 也一樣。
+setup 的標記點用它自己的名稱。
+
+每台車的關鍵點：天車 = 圓環上的黃點（追蹤點）、HAT = 嘴（HATS MRP，追蹤點）、前 / 後桌 = 桌面中心、
+Camera lift = **一顆喇叭的正面中心**，在它那一列的選單選 Speaker 1–8（1、2 最上排，單數 = 左欄 = x 比較小那欄；
+兩欄距離 = 滑台左 / 右兩個位置的 x 差、各排高度 = 喇叭計畫的排列、正面 = 背板背面往房間 `speaker_front`），選哪顆會記住，距離和示意圓也用那一顆。
+Dixie 沒有關鍵點（螢幕中心不拿來定位；setup 的標記點照樣可以掛在它上面）。標籤重疊時會自動錯開。
 
 **內建範例**：`mcc/setup_library/` 有 MS Teams Audio Spec V5 的 14 個 test setup（來源：`zoom和meet測試規定/teams_v5_setups`），
-附 DUT 位置、嘴到 DUT 的距離、Talker 1 / 2 圓（1 m / 1.5 m）、Talker 2、HRR 反射板、dummy 螢幕等示意。
+附 DUT 位置、嘴到 DUT 的距離、Talker 1 / 2 圓（1 m / 1.5 m）、Talker 2、HRR 反射板等示意（#07、#08 的螢幕就是 Dixie，webcam 掛在 Dixie 上面）。
 在 3D 房間的選單 **Examples · MS Teams V5** 下，可以直接載入、套用到實機，或另存一份再修改。
 推導過程與待確認事項見那個資料夾的 README（軸值標 `[推估]`、`[我的決定]` 的都還沒對過現場）。
 範例跟存好的 setup 一樣，每次列出時都用現在量的機台檢查（見上面 Setups）。
@@ -539,7 +549,7 @@ z = 參考點 z + above
 .81 上改了還沒 commit 就 `git pull`，會跟 pull 進來的數字衝突，所以先 commit 再 pull。
 舊版用的 `data/rig_survey.json` 已經不讀了（裡面的數字要先收進 `mcc/rig_survey.json` 再升級）。
 
-3D 房間右上角 **Measured rig** 面板（`GET /api/room/survey`，每次載入頁面重讀檔案）：
+3D 畫面左上角 **Measured rig** 按鈕開的視窗（`GET /api/room/survey`，每次載入頁面重讀檔案；勾了馬上看得到，Esc、×、點外面關掉）：
 
 | 項目 | 說明 |
 |---|---|
@@ -549,7 +559,7 @@ z = 參考點 z + above
 | Reach | 參考點到得了的範圍（青色方塊；有推估或一端沒量的是橘色虛線）：方塊外面就是這台車碰不到的地方 |
 | Rotation | 旋轉半徑圓 |
 | Rules | 兩張桌子：紅圈 **Fold before Home (TF)**（桌子打開時 Home 會撞到東西）；不能旋轉的地方畫紅色帶子（在車子到得了的範圍裡；剛好在行程盡頭的是一條線）：HAT 的 X 兩端、Y 盡頭（camera 1），Rear ceiling 的 Y 起點（離 Dixie 牆 20 cm = 旋轉半徑）；Rear table：沒有端點開關，撞到 HAT 才停 |
-| 面板 | 整層開關、**cm / m** 切換（所有頁共用，預設 cm）；**Show** 勾選要看哪幾項（上面幾列）、**Carts** 勾選要看哪幾台車（All / None），兩者都勾才顯示，都記在瀏覽器；**Carts: Home and reach** 列出每台車的參考點、Home 座標、到得了的範圍，以及沿著它會動的方向離每面牆最近多少（例如 Front ceiling 永遠到不了離左牆 32 cm 以內）；規則全文；還沒量的值 |
+| 視窗 | 整層開關；**Show** 勾選要看哪幾項（上面幾列）、**Carts** 勾選要看哪幾台車（All / None），兩者都勾才顯示，都記在瀏覽器；**Carts: Home and reach** 列出每台車的參考點、Home 座標、到得了的範圍，以及沿著它會動的方向離每面牆最近多少（例如 Front ceiling 永遠到不了離左牆 32 cm 以內）；規則全文；還沒量的值。**cm / m** 切換在兩個按鈕旁邊（所有頁共用，預設 cm） |
 
 3D 模型直接用這套座標：每台車的模型放在它的軸值上（`static/room/carts.js`），參考點和量測時一樣，
 距離量測（例如 HATS 嘴到 DUT）用的就是房間 cm。模型本身的大小在 `static/room/spec.js`，只影響畫面。

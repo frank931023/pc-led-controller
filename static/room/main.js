@@ -47,7 +47,7 @@ import { CONFIG as C } from './config.js';
 import { buildRoom, buildFloorRails, buildLights } from './builders.js';
 import { createInteraction } from './interaction.js';
 import { createLive, choicesSetBy } from './live.js';
-import { fmt, esc, toast, confirmBox, alertBox, jsonFetch, isOk, errorText } from './ui.js';
+import { fmt, esc, toast, confirmBox, alertBox, jsonFetch, isOk, errorText, unitsSwitch } from './ui.js';
 import { listSetups, saveCurrent, saveFromLive, removeSetup, applyToScene } from './setups.js';
 import { createOverlays, POINT_STYLES, emptyOverlays } from './overlays.js';
 import { createViewPanel, parseRadii } from './viewpanel.js';
@@ -931,7 +931,7 @@ function snapshotAxes() {
 const OBJECTS = carts.objects;
 // a setup's point hangs from an object's anchor, whatever key point is picked to measure from
 const OBJECT_OPTIONS = () => Object.entries(OBJECTS)
-  .map(([k, o]) => `<option value="${k}">${esc(o.anchorLabel)}</option>`).join('');
+  .map(([k, o]) => `<option value="${k}">${esc(o.label)}</option>`).join('');
 const REF_OPTIONS = () => overlays.refs()
   .map((r) => `<option value="${esc(r.ref)}">${esc(r.label)}</option>`).join('');
 const num = (sel) => parseFloat($(sel).value);
@@ -947,7 +947,7 @@ function renderOverlayPanel() {
 
   host.innerHTML = `<h2>Setup overlays</h2>
     <div class="lim">Circles, points and pinned distances that belong to this setup: saved with it,
-      nothing on the rig moves. Choose what to see in the <b>Show</b> panel at the top left of the view.</div>
+      nothing on the rig moves. Choose what to see with <b>Show</b> at the top left of the view.</div>
 
     <div class="ovlist">
       <div class="ovh">Circles</div>
@@ -958,7 +958,7 @@ function renderOverlayPanel() {
       ${cfg.distances.map((d, i) => row('distances', i,
         `${esc(overlays.refLabel(d.from))} → ${esc(overlays.refLabel(d.to))}`)).join('') || '<div class="ovnone">None</div>'}
       <div class="ovh">Points</div>
-      ${cfg.points.map((p, i) => row('points', i, `${esc(p.label || p.id)} · on ${esc(OBJECTS[p.on]?.anchorLabel || p.on)}
+      ${cfg.points.map((p, i) => row('points', i, `${esc(p.label || p.id)} · on ${esc(OBJECTS[p.on]?.label || p.on)}
         (${p.offset.map(fromCm).join(', ')} ${u})`)).join('') || '<div class="ovnone">None</div>'}
     </div>
 
@@ -1127,8 +1127,9 @@ live = createLive({
 
 renderOverlayPanel();
 overlays.onChange(renderOverlayPanel);
-createViewPanel($('#viewpanel'), overlays);
-createRig({ scene, host: $('#rigpanel'), survey });
+createViewPanel($('#vb-show'), overlays);
+createRig({ scene, button: $('#vb-rig'), survey });
+unitsSwitch($('#vb-units'));
 
 onUnits(() => {
   texts.forEach(([el, fn]) => { el.innerHTML = fn(); });

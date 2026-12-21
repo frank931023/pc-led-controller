@@ -9,7 +9,7 @@
  *                    circles   white dashed reference circles around an object or point (radii cm)
  *                    distances pinned pairs ("HATS mouth -> DUT")
  *
- *   view             what this viewer chooses to see (the "Show" panel, viewpanel.js; kept in the
+ *   view             what this viewer chooses to see (the Show box, viewpanel.js; kept in the
  *                    browser, never saved with a setup):
  *                    - each cart's key point, a dot labelled with its room coordinates (x, y, z)
  *                    - distances from a reference object to the ticked objects (yellow)
@@ -20,7 +20,8 @@
  *                    - short labels (numbers only)
  *
  * The objects (carts.js: one per cart, keyed by cart id) each have a point computed from the axes,
- * so everything follows moving carts. Positions are room cm (roomcoords.js), drawn in the scene's
+ * so everything follows moving carts. Lists name a cart as it is named ("Front ceiling cart"); the
+ * 3D view draws its short name ("Front ceiling"). Positions are room cm (roomcoords.js), drawn in the scene's
  * metres; lengths are shown in the page's units (units.js). Ported and generalised from the Teams
  * V5 setup preview (annotations.js).
  */
@@ -47,7 +48,6 @@ const CFG_KEY = 'mccRoomOverlays2';
 export const QUICK_RADIUS = 100;   // cm: a quick circle's radius until one is typed
 
 const defaultView = (from) => ({
-  open: true,
   from,                            // reference object of the distance lines
   to: [],                          // ticked objects / points: always show their distance to `from`
   whileAdjusting: true,
@@ -165,6 +165,7 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
     return plus(OBJECTS[p.on].anchor(), p.offset);
   }
   const refLabel = (ref) => OBJECTS[ref]?.label || cfg.points.find((x) => x.id === ref)?.label || ref;
+  const refShort = (ref) => OBJECTS[ref]?.short || refLabel(ref);     // in the 3D view
   /** Objects with a key point, then the setup's points: everything a circle or distance can use */
   const refs = () => [
     ...measured.map((key) => ({ ref: key, label: OBJECTS[key].label, object: true })),
@@ -320,7 +321,7 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
       const at = S(p);
       m.mesh.position.copy(at);
       m.lab.position.set(at.x, at.y + 0.08, at.z);
-      setText(m.lab, short ? triple(p) : `${OBJECTS[m.key].label} ${triple(p)}`);
+      setText(m.lab, short ? triple(p) : `${OBJECTS[m.key].short} ${triple(p)}`);
     }
 
     for (const b of built.points) {
@@ -359,7 +360,7 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
       if (!visible) continue;
       setSegment(b.line, S(a), S(c));
       setText(b.lab, short ? distanceText(a, c, true)
-        : `${refLabel(b.def.from)} → ${refLabel(b.def.to)}: ${distanceText(a, c)}`);
+        : `${refShort(b.def.from)} → ${refShort(b.def.to)}: ${distanceText(a, c)}`);
       b.lab.position.copy(S(a)).lerp(S(c), 0.5).add(new THREE.Vector3(0, 0.07, 0));
     }
 
@@ -368,7 +369,7 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
       const center = S(OBJECTS[key].at());
       q.group.position.copy(center);
       placeCircleLabel(q.lab, center, q.radii, Math.PI,
-        `${short ? '' : `${OBJECTS[key].label} · `}${radiiText(q.radii)}`);
+        `${short ? '' : `${OBJECTS[key].short} · `}${radiiText(q.radii)}`);
     }
 
     updateLines(short);
@@ -403,7 +404,7 @@ export function createOverlays({ scene, objects: OBJECTS, room }) {
       setSegment(m.line, S(a), S(b));
       m.line.material.opacity = 0.9 * fade;
       m.lab.userData.ann.el.style.opacity = fade;
-      setText(m.lab, short ? distanceText(a, b, true) : `${refLabel(toRef)} ${distanceText(a, b)}`);
+      setText(m.lab, short ? distanceText(a, b, true) : `${refShort(toRef)} ${distanceText(a, b)}`);
       m.lab.position.copy(S(a)).lerp(S(b), 0.62).add(new THREE.Vector3(0, 0.05, 0));
     }
   }

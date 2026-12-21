@@ -17,7 +17,7 @@
  *
  * Each model has an anchor (`point` / `at`: the HATS mouth, the table top, the display centre, ...,
  * from the cart's offsets in the survey): setup marks hang from it. Its key points are what the
- * overlays measure from and the Key points list shows: the anchor, except where `points` says
+ * overlays measure from and the Show box lists: the anchor, except where `points` says
  * otherwise (the camera lift: each speaker; the Dixie: none). A cart that turns has a tracked
  * point (survey cart.tracked_point: the mic ring's yellow dot, the HATS mouth), which turns with
  * it (trackedOffset in roomcoords.js); the side panel edits it live.
@@ -28,6 +28,7 @@
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { CONFIG as C } from './config.js';
+import { shortName } from './ui.js';
 import {
   buildSpeakerRail, buildSpeakerArray, setArrayLift, setArrayRows,
   buildHats, setHatsAngle, setHatsHeight, setHatsCross, setHatsRail,
@@ -193,7 +194,7 @@ const MODELS = {
     },
     // the speaker front, in the array's middle: the array faces the room (-y) from its back plate
     at: (k) => { const p = k.pos(); return { x: p.x, y: p.y - k.off('speaker_front'), z: p.z + speakerStack(k.cart).top / 2 }; },
-    // each speaker's front centre: the one to place things by is picked in the Key points list
+    // each speaker's front centre: the one to place things by is picked in the Show box
     points: (k) => Array.from({ length: speakerStack(k.cart).rows.length * 2 }, (_, i) => ({
       name: `Speaker ${i + 1}`, at: () => speakerFront(k.cart, k.pos(), i + 1, k.off('speaker_front')) })),
   },
@@ -382,12 +383,12 @@ export function createCarts({ scene, survey, axes, onDrag, onPlace }) {
 
   /**
    * cart id -> what the overlays use, following the drawn values (room cm):
-   *   cart        the cart's name
- *   points      its key points' names: what distances and circles measure from and the Key points
-   *               list shows (none: the cart is not offered there)
+   *   label       the cart's name, the one name it has in every list; short: drawn in the 3D view
+   *   points      its key points' names: what distances and circles measure from and the Show box
+   *               lists (none: the cart is not offered there)
    *   pick, choose(i)  which key point is used now (the camera lift: which speaker)
-   *   label, at() that key point (a cart without one: its anchor)
-   *   anchorLabel, anchor()  where setup marks hang, whatever is picked, so saved marks stay put
+   *   point, at() that key point's name and place (a cart without one: its anchor)
+   *   anchor()    where setup marks hang, whatever is picked, so saved marks stay put
    */
   const objects = Object.fromEntries(Object.values(carts).filter((k) => k.model).map((k) => {
     const anchorName = k.cart.tracked_point?.label ?? k.model.point;
@@ -395,14 +396,14 @@ export function createCarts({ scene, survey, axes, onDrag, onPlace }) {
     const points = k.model.points ? k.model.points(k) : [{ name: anchorName, at: anchor }];
     let pick = 0;
     return [k.id, {
-      cart: k.cart.label,
+      label: k.cart.label,
+      short: shortName(k.cart.label),
       model: k.cart.model,
       points: points.map((p) => p.name),
       get pick() { return pick; },
       choose(i) { if (points[i]) pick = i; },
-      get label() { return points.length ? `${k.cart.label} · ${points[pick].name}` : k.cart.label; },
+      get point() { return points.length ? points[pick].name : anchorName; },
       at: () => (points.length ? points[pick].at() : anchor()),
-      anchorLabel: `${k.cart.label} · ${anchorName}`,
       anchor,
     }];
   }));

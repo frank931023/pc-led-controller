@@ -3,7 +3,7 @@
  * GET /api/room/survey, mcc/rig_survey.json), drawn in the same scene as the model.
  *
  * Everything drawn belongs to one cart (or to the room) and one of these layers, and is shown
- * when both are ticked in the panel:
+ * when both are ticked in its box (the Measured rig button at the top left of the 3D view):
  *   origin     the room's (0, 0, 0), its x / y / z arrows and the four walls by name
  *   home       each cart's reference point where Home leaves it
  *   travel     every axis's travel (estimated parts dashed orange), the Home end (yellow) and the
@@ -19,8 +19,8 @@
  */
 import * as THREE from 'three';
 import { CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
-import { esc } from './ui.js';
-import { getUnits, setUnits, onUnits, length, lengthRange, triple } from './units.js';
+import { esc, openBox, shortName } from './ui.js';
+import { onUnits, length, lengthRange, triple } from './units.js';
 import { roomToScene, homePose, reach, estimates, choiceHome, wallAxis, WALLS } from './roomcoords.js';
 
 const KEY = 'mccRoomRig';
@@ -99,8 +99,9 @@ function box(a, b, color, dashed) {
   return g;
 }
 
-/** survey: the survey (GET /api/room/survey), or null when it could not be loaded (error says why). */
-export function createRig({ scene, host, survey, error = null }) {
+/** survey: the survey (GET /api/room/survey), or null when it could not be loaded (error says why);
+ *  button opens the box. */
+export function createRig({ scene, button, survey, error = null }) {
   const group = new THREE.Group();
   group.name = 'measured-rig';
   scene.add(group);
@@ -240,7 +241,7 @@ export function createRig({ scene, host, survey, error = null }) {
       add(ring(ref, cart.rotation_radius / 100, cart.rotation_estimated ? COLORS.estimated : COLORS.rotation), cart.id, 'rotation');
     }
     add(dot(ref, COLORS.home), cart.id, 'home');
-    text(ref.clone().add(new THREE.Vector3(0, 0.1, 0)), 'cart', () => `<b>${esc(cart.label)}</b> home ${triple(pose)}`, cart.id, 'home');
+    text(ref.clone().add(new THREE.Vector3(0, 0.1, 0)), 'cart', () => `<b>${esc(shortName(cart.label))}</b> home ${triple(pose)}`, cart.id, 'home');
     drawRules(cart, pose);
   }
 
@@ -255,7 +256,9 @@ export function createRig({ scene, host, survey, error = null }) {
     applyVisibility();
   }
 
-  // ── Panel ─────────────────────────────────────
+  // ── Box ───────────────────────────────────────
+  let host = null;                      // the open box
+  let closeBox = null;
   const opened = new Set();             // folding lists that are open (kept across re-rendering)
   const list = (cls, title, items) => (items.length ? `<details class="rp-list ${cls}" data-list="${cls}"${opened.has(cls) ? ' open' : ''}>
     <summary>${title}</summary><ul>${items.map((i) => `<li>${i}</li>`).join('')}</ul></details>` : '');
@@ -281,12 +284,12 @@ export function createRig({ scene, host, survey, error = null }) {
   }
 
   function renderPanel() {
-    const units = getUnits();
+    if (!host) return;
     const carts = survey ? Object.values(survey.carts) : [];
     const est = survey ? estimates(survey) : [];
     host.innerHTML = `
       <div class="rp-row">${check('data-rig', 'show', state.show, '<b>Measured rig</b>')}
-        <span class="rp-units">${['cm', 'm'].map((u) => `<button data-units="${u}" class="${u === units ? 'on' : ''}">${u}</button>`).join('')}</span></div>
+        <button class="ghost x" data-act="close" title="Close (Esc)">×</button></div>
       ${error ? `<div class="rp-err">${esc(error)}</div>` : ''}
       ${survey && state.show ? `
         <div class="rp-h">Show</div>
@@ -300,16 +303,15 @@ export function createRig({ scene, host, survey, error = null }) {
   }
 
   const changed = () => { saveState(state); applyVisibility(); renderPanel(); };
-  host.addEventListener('click', (e) => {
-    const u = e.target.closest('[data-units]');
-    if (u) setUnits(u.dataset.units);
+  const onClick = (e) => {
+    if (e.target.closest('[data-act="close"]')) { closeBox(); return; }
     const all = e.target.closest('[data-carts]');
     if (all && survey) {
       state.hidden = all.dataset.carts === 'all' ? {} : Object.fromEntries(Object.keys(survey.carts).map((k) => [k, true]));
       changed();
     }
-  });
-  host.addEventListener('change', (e) => {
+  };
+  const onChange = (e) => {
     const d = e.target.dataset;
     if (d.rig === 'show') state.show = e.target.checked;
     else if (d.layer) state.layers[d.layer] = e.target.checked;
@@ -318,12 +320,19 @@ export function createRig({ scene, host, survey, error = null }) {
       else state.hidden[d.cart] = true;
     } else return;
     changed();
-  });
-  host.addEventListener('toggle', (e) => {
+  };
+  const onToggle = (e) => {
     const k = e.target.dataset?.list;
     if (k) (e.target.open ? opened.add(k) : opened.delete(k));
-  }, true);
-  for (const type of ['pointerdown', 'wheel']) host.addEventListener(type, (e) => e.stopPropagation());
+  };
+  button.addEventListener('click', () => {
+    if (host) return;
+    ({ box: host, close: closeBox } = openBox('', 'rm', { outside: true, light: true, onClose: () => { host = null; } }));
+    host.addEventListener('click', onClick);
+    host.addEventListener('change', onChange);
+    host.addEventListener('toggle', onToggle, true);
+    renderPanel();
+  });
   onUnits(() => { refreshTexts(); renderPanel(); });
 
   draw();

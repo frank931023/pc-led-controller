@@ -1,7 +1,7 @@
 {
   "id": "teams-v5-08",
   "name": "T5-08-RR-PERSONAL-SPK",
-  "description": "HATS to DUT 1 m. Gantry 1 next to the DUT microphone; height 1.40 assumes a webcam clipped on top of a 24\" monitor.\n[Derived] mouth z=0.15, height 1.25; table centre z=1.15, height 0.95\n[Manual] Adjust gantry 1 height to the actual DUT microphone height\n[Spec] Teams Audio Spec V5 §4.4.2 Fig.37 p.72",
+  "description": "HATS to DUT 1 m. Gantry 1 next to the DUT microphone; height 1.40 assumes a webcam on top of a 24\" monitor (to redo: the webcam is on top of the Dixie).\n[Derived] mouth z=0.15, height 1.25; table centre z=1.15, height 0.95\n[Manual] Adjust gantry 1 height to the actual DUT microphone height\n[Spec] Teams Audio Spec V5 §4.4.2 Fig.37 p.72",
   "group": "MS Teams V5",
   "created": "2026-11-21T16:40:51.574",
   "updated": "2026-11-21T16:40:51.574",
@@ -29,25 +29,14 @@
     "points": [
       {
         "id": "dut",
-        "label": "Webcam (top of dummy monitor)",
-        "on": "rearTable",
+        "label": "Webcam (top of the Dixie)",
+        "on": "dixie",
         "offset": [
           0.0,
-          -0.0,
-          45.0
+          0.0,
+          37.0
         ],
         "style": "dut"
-      },
-      {
-        "id": "monitor",
-        "label": "24\" dummy monitor (manual)",
-        "on": "rearTable",
-        "offset": [
-          0.0,
-          -2.0,
-          26.0
-        ],
-        "style": "ghost"
       }
     ],
     "circles": [],

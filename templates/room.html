@@ -55,8 +55,12 @@
   <div id="app">
     <div id="viewport">
       <div id="hint"></div>
-      <div id="viewpanel"></div>
-      <div id="rigpanel"></div>
+      <!-- what the 3D view shows (viewpanel.js), the measured-rig layer (rig.js), the page's units -->
+      <div id="viewbar">
+        <button id="vb-show" title="Choose what the 3D view shows">Show</button>
+        <button id="vb-rig" title="The rig as measured: walls, Home, travel, reach, rules">Measured rig</button>
+        <span id="vb-units" class="units"></span>
+      </div>
     </div>
     <aside id="panel"></aside>
   </div>
