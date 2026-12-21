@@ -93,24 +93,7 @@ class AlertEngine:
     def evaluate(self, devices, health):
         """devices: id -> device dict, health: id -> health dict or None."""
         with self._lock:
-            rules = self._settings['rules']
-            firing = {}
-            for device_id, h in health.items():
-                if not h or device_id not in devices:
-                    continue
-                name = _label(device_id, devices[device_id])
-                if rules['agent_down']['enabled'] and h.get('status') == 'down':
-                    firing[(device_id, 'agent_down')] = (f'{name}: monitoring agent is down', None)
-                    continue   # the other values are stale while the agent is down
-                if h.get('status') != 'up':
-                    continue
-                for key, (title, field, unit) in METRICS.items():
-                    rule = rules[key]
-                    value = h.get(field)
-                    if rule['enabled'] and value is not None and value >= rule['threshold']:
-                        firing[(device_id, key)] = (
-                            f'{name}: {title} {round(value)}{unit} (limit {rule["threshold"]:g}{unit})', value)
-
+            firing = over_limits(self._settings['rules'], devices, health)
             now = time.time()
             notify = []
             for key, (text, value) in firing.items():
@@ -200,7 +183,7 @@ def validate(data):
                 try:
                     threshold = float(given.get('threshold', default['threshold']))
                 except (TypeError, ValueError):
-                    raise AlertError(f'rules.{key}.threshold must be a number')
+                    raise AlertError(f'rules.{key}.threshold must be a number') from None
                 limit = 150 if key == 'temp' else 100
                 if not 1 <= threshold <= limit:
                     raise AlertError(f'rules.{key}.threshold must be between 1 and {limit}')
@@ -214,6 +197,28 @@ def validate(data):
             raise AlertError('webhook_url is too long')
         out['webhook_url'] = url
     return out
+
+
+def over_limits(rules, devices, health):
+    """What fires now: {(device id, rule): (text, value)}. rules: the settings' rules, devices: id ->
+    device dict, health: id -> health dict or None. A device whose agent is down fires only that
+    (its other values are stale); one that is not up fires nothing."""
+    firing = {}
+    for device_id, h in health.items():
+        if not h or device_id not in devices:
+            continue
+        name = _label(device_id, devices[device_id])
+        if rules['agent_down']['enabled'] and h.get('status') == 'down':
+            firing[(device_id, 'agent_down')] = (f'{name}: monitoring agent is down', None)
+            continue
+        if h.get('status') != 'up':
+            continue
+        for key, (title, field, unit) in METRICS.items():
+            rule, value = rules[key], h.get(field)
+            if rule['enabled'] and value is not None and value >= rule['threshold']:
+                firing[(device_id, key)] = (
+                    f'{name}: {title} {round(value)}{unit} (limit {rule["threshold"]:g}{unit})', value)
+    return firing
 
 
 def _label(device_id, device):

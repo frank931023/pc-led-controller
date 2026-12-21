@@ -606,26 +606,35 @@ def _rule(rule, carts, where):
     for cid in rule_carts(rule):
         if cid not in carts:
             raise SurveyError(f'{where}: no cart {cid!r}')
-    if rule['kind'] == 'order':
-        if rule.get('axis') not in ROOM_AXES or len(rule.get('carts') or []) < 2:
-            raise SurveyError(f'{where}: an order rule needs "axis" (x, y or z) and at least two "carts"')
-        if _number(rule.get('gap', 0), f'{where}.gap') < 0:
-            raise SurveyError(f'{where}.gap: must be 0 or more (cm)')
-        for cid in rule['carts']:
-            if not carts[cid].axis_along(rule['axis']):
-                raise SurveyError(f'{where}: {cid} has no axis along {rule["axis"]}')
-        return
-    if rule['kind'] == 'facing':
-        if rule.get('axis') not in ('x', 'y') or not rule.get('toward'):
-            raise SurveyError(f'{where}: a facing rule needs "axis" (x or y), "cart" (it turns) and "toward" (carts)')
-        if not carts[rule['cart']].rotation:
-            raise SurveyError(f'{where}: {rule["cart"]} has no rotation axis')
-        for cid in rule_carts(rule):
-            if not carts[cid].axis_along(rule['axis']):
-                raise SurveyError(f'{where}: {cid} has no axis along {rule["axis"]}')
-        return
-    if rule['kind'] != 'no-rotation':
-        return
+    check = _RULE_CHECKS.get(rule['kind'])
+    if check:
+        check(rule, carts, where)
+
+
+def _carts_along(rule, carts, where):
+    """Every cart of the rule moves along the rule's axis."""
+    for cid in rule_carts(rule):
+        if not carts[cid].axis_along(rule['axis']):
+            raise SurveyError(f'{where}: {cid} has no axis along {rule["axis"]}')
+
+
+def _order_rule(rule, carts, where):
+    if rule.get('axis') not in ROOM_AXES or len(rule.get('carts') or []) < 2:
+        raise SurveyError(f'{where}: an order rule needs "axis" (x, y or z) and at least two "carts"')
+    if _number(rule.get('gap', 0), f'{where}.gap') < 0:
+        raise SurveyError(f'{where}.gap: must be 0 or more (cm)')
+    _carts_along(rule, carts, where)
+
+
+def _facing_rule(rule, carts, where):
+    if rule.get('axis') not in ('x', 'y') or not rule.get('toward'):
+        raise SurveyError(f'{where}: a facing rule needs "axis" (x or y), "cart" (it turns) and "toward" (carts)')
+    if not carts[rule['cart']].rotation:
+        raise SurveyError(f'{where}: {rule["cart"]} has no rotation axis')
+    _carts_along(rule, carts, where)
+
+
+def _no_rotation_rule(rule, carts, where):
     if rule.get('from') not in ('walls', *SIDE_WALLS):
         raise SurveyError(f'{where}: "from" must be walls or one of {", ".join(SIDE_WALLS)}, got {rule.get("from")!r}')
     if rule['from'] != 'walls':
@@ -634,6 +643,10 @@ def _rule(rule, carts, where):
         cart = carts[cid]
         if cart.rotation_radius is None or not any(a.is_angle for a in cart.axes.values()):
             raise SurveyError(f'{where}: {cid} has no rotation (a rotation axis and a rotation_radius)')
+
+
+# What each rule kind needs beyond id / label / reason / known carts (before-home and note: nothing).
+_RULE_CHECKS = {'order': _order_rule, 'facing': _facing_rule, 'no-rotation': _no_rotation_rule}
 
 
 def parse_survey(raw):
@@ -658,7 +671,8 @@ def load_survey(path=SURVEY_FILE):
 
 
 def _edit_number(value, name, low, high=EDIT_LIMITS[1], unit=' cm'):
-    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value)             or not low <= value <= high:
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) \
+            or not low <= value <= high:
         raise SurveyError(f'{name} must be a number {low:g} … {high:g}{unit}')
     return int(value) if float(value).is_integer() else float(value)
 
@@ -711,16 +725,19 @@ def cart_edits(changes):
         numbers += [(('tracked_point', k), _edit_number(v, f'tracked_point.{k}', low[k]), None) for k, v in point.items()]
     if 'rotation_radius' in changes:
         numbers.append((('rotation_radius',), _edit_number(changes['rotation_radius'], 'rotation_radius', EDIT_LIMITS[0]), None))
-    for k, v in _object(changes['offsets'], 'offsets', '{name: cm} for offsets the cart has').items()             if 'offsets' in changes else ():
+    for k, v in _object(changes['offsets'], 'offsets', '{name: cm} for offsets the cart has').items() \
+            if 'offsets' in changes else ():
         numbers.append((('offsets', str(k)), _edit_number(v, f'offsets.{k}', EDIT_LIMITS[0]), None))
     for k, v in _object(changes['fixed'], 'fixed', '{room axis: {"cm", "from"}}').items() if 'fixed' in changes else ():
         numbers.append(((str(k),), *_edit_position(v, f'fixed.{k}', k)))
-    for choice, options in _object(changes['places'], 'places', '{choice: {option: {room axis: {"cm", "from"}}}}').items()             if 'places' in changes else ():
+    for choice, options in _object(changes['places'], 'places', '{choice: {option: {room axis: {"cm", "from"}}}}').items() \
+            if 'places' in changes else ():
         for option, place in _object(options, f'places.{choice}', '{option: {room axis: {"cm", "from"}}}').items():
             for k, v in _object(place, f'places.{choice}.{option}', '{room axis: {"cm", "from"}}').items():
                 numbers.append((('choices', str(choice), 'options', str(option), 'at', str(k)),
                                 *_edit_position(v, f'places.{choice}.{option}.{k}', k)))
-    for axis, given in _object(changes['points'], 'points', '{axis: [{"fw", "cm", "from"}, ...]}').items()             if 'points' in changes else ():
+    for axis, given in _object(changes['points'], 'points', '{axis: [{"fw", "cm", "from"}, ...]}').items() \
+            if 'points' in changes else ():
         if not isinstance(given, list) or not given or not all(isinstance(p, dict) for p in given):
             raise SurveyError(f'points.{axis}: send a list of {{"fw", "cm", "from"}}')
         points[str(axis)] = [{'fw': _edit_number(p.get('fw'), f'points.{axis}[{i}].fw', -math.inf, math.inf, ''),
@@ -874,50 +891,67 @@ class RoomConfig:
             basis = f'set in the 3D room on {date.today().isoformat()}'
             for keys, value, wall in numbers:
                 _check_edit_target(cart_id, cart, keys)
-                host = host_cart
-                for key in keys[:-1]:
-                    host = host.setdefault(key, {})
-                prev = host.get(keys[-1])
-                if wall is None:
-                    same, number = _maybe_estimated(prev)[0] == value, {'value': value}
-                else:                           # a position: cm from a wall of its axis
-                    axis, name = keys[-1], _position_name(keys)
-                    if value > room.get(axis, 0):
-                        raise SurveyError(f'{name}: {value:g} cm from the {wall} wall is outside the room (0 … {room.get(axis, 0):g} cm)')
-                    old = _position(prev, axis, room, name)
-                    same, number = (old.cm, old.wall) == (value, wall), {'value': value, 'from': wall}
-                if not same:      # a measurement now: keeps its label, loses "estimated" and the old basis
-                    keep = {k: v for k, v in prev.items() if k not in ('value', 'from', 'estimated', 'basis')} \
-                        if isinstance(prev, dict) else {}
-                    host[keys[-1]] = {**keep, **number, 'basis': basis}
+                _set_number(host_cart, keys, value, wall, room, basis)
             for name, new in points.items():
-                axis = (host_cart.get('axes') or {}).get(name)
-                if not isinstance(axis, dict) or not axis.get('points'):
-                    raise SurveyError(f'{cart_id} has no measured axis {name!r}')
-                if len(new) != len(axis['points']):
-                    raise SurveyError(f'points.{name}: send all {len(axis["points"])} of its points')
-                limits = CHANNELS[axis['ch']].limits if axis.get('ch') in CHANNELS else None
-                for i, p in enumerate(new):
-                    if p['from'] in WALLS and p['cm'] > room.get(WALLS[p['from']][0], 0):
-                        raise SurveyError(f'points.{name}[{i}]: {p["cm"]:g} cm from the {p["from"]} wall is outside the room')
-                    if limits and not limits[0] <= p['fw'] <= limits[1]:
-                        raise SurveyError(f'points.{name}[{i}].fw: {CHANNELS[axis["ch"]].move} takes {limits[0]} … {limits[1]}')
-                axis['points'] = [old if (old.get('fw'), old.get('cm'), old.get('from')) == (p['fw'], p['cm'], p['from'])
-                                  else {**p, 'basis': basis} for old, p in zip(axis['points'], new)]
+                _set_points(host_cart, cart_id, name, new, room, basis)
             try:
                 survey = parse_survey(changed)
             except (SurveyError, ValueError, TypeError) as e:
                 raise SurveyError(f'Not saved: {e}') from e
-            edited = survey.carts[cart_id]
-            problems = edited.offsets_beyond_walls(survey.room)
-            if edited.model == 'speakers':
-                try:
-                    stack_of(edited)
-                except SpeakerError as e:
-                    problems.append(str(e))
+            problems = _edited_cart_problems(survey, cart_id)
             if problems:
                 raise SurveyError('Not saved: ' + '; '.join(problems))
             write_in_place(self._path, format_survey(changed))
             self._signature = None
             self._reload()
             return survey
+
+
+def _set_number(host_cart, keys, value, wall, room, basis):
+    """Write one typed number (cart_edits) into the raw cart at `keys`; wall: a position's wall, else
+    None. A changed value is a measurement now: it keeps its label, loses "estimated" and the old basis."""
+    host = host_cart
+    for key in keys[:-1]:
+        host = host.setdefault(key, {})
+    prev = host.get(keys[-1])
+    if wall is None:
+        same, number = _maybe_estimated(prev)[0] == value, {'value': value}
+    else:                                   # a position: cm from a wall of its axis
+        axis, name = keys[-1], _position_name(keys)
+        if value > room.get(axis, 0):
+            raise SurveyError(f'{name}: {value:g} cm from the {wall} wall is outside the room (0 … {room.get(axis, 0):g} cm)')
+        old = _position(prev, axis, room, name)
+        same, number = (old.cm, old.wall) == (value, wall), {'value': value, 'from': wall}
+    if not same:
+        keep = {k: v for k, v in prev.items() if k not in ('value', 'from', 'estimated', 'basis')} \
+            if isinstance(prev, dict) else {}
+        host[keys[-1]] = {**keep, **number, 'basis': basis}
+
+
+def _set_points(host_cart, cart_id, name, new, room, basis):
+    """Replace all measured points of axis `name` (cart_edits); a point that changed gets the new basis."""
+    axis = (host_cart.get('axes') or {}).get(name)
+    if not isinstance(axis, dict) or not axis.get('points'):
+        raise SurveyError(f'{cart_id} has no measured axis {name!r}')
+    if len(new) != len(axis['points']):
+        raise SurveyError(f'points.{name}: send all {len(axis["points"])} of its points')
+    limits = CHANNELS[axis['ch']].limits if axis.get('ch') in CHANNELS else None
+    for i, p in enumerate(new):
+        if p['from'] in WALLS and p['cm'] > room.get(WALLS[p['from']][0], 0):
+            raise SurveyError(f'points.{name}[{i}]: {p["cm"]:g} cm from the {p["from"]} wall is outside the room')
+        if limits and not limits[0] <= p['fw'] <= limits[1]:
+            raise SurveyError(f'points.{name}[{i}].fw: {CHANNELS[axis["ch"]].move} takes {limits[0]} … {limits[1]}')
+    axis['points'] = [old if (old.get('fw'), old.get('cm'), old.get('from')) == (p['fw'], p['cm'], p['from'])
+                      else {**p, 'basis': basis} for old, p in zip(axis['points'], new, strict=True)]
+
+
+def _edited_cart_problems(survey, cart_id):
+    """What the parsed survey still refuses about the edited cart: offsets beyond the walls, a speaker stack."""
+    edited = survey.carts[cart_id]
+    problems = edited.offsets_beyond_walls(survey.room)
+    if edited.model == 'speakers':
+        try:
+            stack_of(edited)
+        except SpeakerError as e:
+            problems.append(str(e))
+    return problems

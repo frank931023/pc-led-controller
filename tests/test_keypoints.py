@@ -14,7 +14,7 @@ import os
 
 import pytest
 
-from helpers import SAMPLE_SURVEY
+from helpers import ROOT, SAMPLE_SURVEY, needs_node
 from mcc import services
 from mcc.room import Room, RoomConfig, RoomState, Simulation, load_survey
 from mcc.room.keypoints import key_points, speaker_columns
@@ -23,7 +23,6 @@ from mcc.setups import SetupStore
 
 from conftest import short_sleep
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOUTH = 'Mouth (HATS MRP)'
 DOT = 'Yellow dot on the mic ring'
 
@@ -67,10 +66,10 @@ def test_speakers_follow_the_elevator_and_the_slider(survey):
     right = key_points(survey, {'cameraLift.z': 50})['cameraLift']           # Home: cameras right
     assert right['Speaker 1'] == [124.5, 482, 50 + 78.5] and right['Speaker 8'] == [170.5, 482, 50 + 6.5]
     left = key_points(survey, {'cameraLift.z': 50, 'cameraLift.cameras': 'left'})['cameraLift']
-    assert [p[0] - q[0] for p, q in zip(left.values(), right.values())] == [46] * 8
+    assert [p[0] - q[0] for p, q in zip(left.values(), right.values(), strict=True)] == [46] * 8
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_the_3d_room_computes_the_same_speakers(survey):
     """roomcoords.js speakerFront, for the reference point the server computes, gives the server's points."""
     ref = {'x': 193.5, 'y': 503, 'z': 40}                          # cameras left, elevator at 40 cm

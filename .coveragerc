@@ -1,0 +1,11 @@
+# Coverage of the control center's own code (python scripts/check.py runs it).
+[run]
+source = mcc, app
+branch = true
+
+[report]
+skip_empty = true
+precision = 1
+
+[html]
+directory = htmlcov

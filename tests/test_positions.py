@@ -5,18 +5,16 @@ recorded as the control center's own, and nothing moves.
 """
 import json
 import os
-import shutil
 import subprocess
 
 import pytest
 
-from helpers import SAMPLE_SURVEY
+from helpers import ROOT, SAMPLE_SURVEY, read_text, require_node
 from mcc import pi_client, services
 from mcc.positions import queries, read_answer
 from mcc.room import Room, RoomConfig, RoomState, Simulation
-from mcc.room.axes import CHANNELS, QUERY_KEYS, home_needed, parse_command
+from mcc.room.axes import QUERY_KEYS, home_needed, parse_command
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CATALOGS_FILE = os.path.join(ROOT, 'static', 'catalogs.json')
 with open(CATALOGS_FILE, encoding='utf-8') as f:
     CATALOGS = json.load(f)
@@ -162,7 +160,7 @@ def test_the_table_height_query_only_says_homed(rig, monkeypatch):
 def real(tmp_path):
     """The room of the sample rig survey; every Pi has reported its Arduino session."""
     path = tmp_path / 'survey.json'
-    path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
+    path.write_text(read_text(SAMPLE_SURVEY), encoding='utf-8')
     room = Room(RoomConfig(str(path)), RoomState(str(tmp_path / 'state.json')), Simulation(str(tmp_path / 'sim.json')))
     for device in {a.device for a in room.config.axes()}:
         room.state.note_session(device, 's1')
@@ -270,10 +268,9 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 
 @pytest.fixture(scope='module')
 def panel():
-    if shutil.which('node') is None:
-        pytest.skip('node not installed')
+    require_node()
     out = subprocess.run(['node', '-e', NODE_PANEL, os.path.join(ROOT, 'static', 'positions.js')],
-                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+                         check=False, capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -312,6 +309,6 @@ def test_every_page_with_the_button_has_the_panel(rig, page):
 
 
 def test_both_buttons_start_the_same_check():
-    index = open(os.path.join(ROOT, 'templates', 'index.html'), encoding='utf-8').read()
-    room = open(os.path.join(ROOT, 'static', 'room', 'main.js'), encoding='utf-8').read()
+    index = read_text('templates', 'index.html')
+    room = read_text('static', 'room', 'main.js')
     assert 'data-check-positions' in index and 'data-check-positions' in room

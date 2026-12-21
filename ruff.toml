@@ -1,0 +1,20 @@
+# Lint rules of the quality gate (python scripts/check.py). Real bugs only, no style churn:
+#   F     pyflakes: unused / undefined names, imports
+#   E9    syntax errors
+#   B     bugbear: likely bugs (unused loop variables, raise without from, mutable defaults, ...)
+#   PLE   pylint errors
+#   SIM115  a file opened without `with` (left open)
+#   C901  complexity: a function above 15 branches is split before it grows further
+target-version = "py311"
+line-length = 130
+extend-exclude = ["arduino_script", "deploy", "beszel_data", "data", "static"]
+
+[lint]
+select = ["F", "E9", "B", "PLE", "SIM115", "C901"]
+
+[lint.mccabe]
+max-complexity = 15
+
+[lint.per-file-ignores]
+# the browser tests keep each server's log file open for as long as that server runs
+"e2e/*" = ["SIM115"]

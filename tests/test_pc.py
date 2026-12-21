@@ -12,7 +12,7 @@ import requests
 
 import app as entry
 from mcc import pi_client, services
-from mcc.alerts import AlertEngine
+from mcc.alerts import DEFAULT_RULES, AlertEngine, over_limits
 from mcc.beszel import BeszelClient, BeszelSync
 from mcc.devices import DeviceStore
 from helpers import FixedInventory
@@ -105,6 +105,26 @@ def test_http_wait_is_longer_than_the_pi_timeout(monkeypatch):
         pi_client.send_command(DEVICE, 'SXC', 130)
     assert seen['body'] == {'command': 'SXC', 'timeout': 130}
     assert seen['timeout'] > 130
+
+
+@pytest.mark.parametrize('error, status, message', [
+    (requests.exceptions.Timeout(), 504, 'Pi did not answer in time'),
+    (requests.exceptions.ConnectionError(), 502, 'Cannot reach Pi: ConnectionError'),
+])
+def test_an_unreachable_pi_is_offline_with_its_http_status(monkeypatch, error, status, message):
+    def fail(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(requests, 'request', fail)
+    with pytest.raises(pi_client.PiError) as e:
+        pi_client.send_command(DEVICE, 'SXC', 10)
+    assert (str(e.value), e.value.pi_status, e.value.http_status) == (message, pi_client.OFFLINE, status)
+
+
+def test_a_pi_without_an_address_is_not_asked(monkeypatch):
+    monkeypatch.setattr(requests, 'request', lambda *a, **k: pytest.fail('asked a Pi with no address'))
+    with pytest.raises(pi_client.PiError) as e:
+        pi_client.send_command({**DEVICE, 'host': ''}, 'SXC', 10)
+    assert (e.value.pi_status, e.value.http_status) == (pi_client.NO_IP, 503)
 
 
 # ----- busy -----
@@ -271,6 +291,26 @@ def test_agent_down_alert_and_disabled_rules(tmp_path):
     for _ in range(2):
         engine.evaluate(devices, hot)
     assert engine.active() == []                                    # cpu rule switched off
+
+
+def test_over_limits_fires_at_the_threshold_and_skips_what_it_cannot_judge():
+    devices = {'pi-01': {'name': 'pi-01'}, 'pi-02': {'name': 'pi-02'}, 'pi-03': {'name': 'pi-03'}}
+    health = {
+        'pi-01': {'status': 'up', 'cpu': 90, 'mem': 89.9, 'disk': None, 'temp': 80},   # at the limit fires
+        'pi-02': {'status': 'down', 'cpu': 99},                                          # only agent_down
+        'pi-03': {'status': 'pending', 'cpu': 99},                                       # not judged
+        'pi-04': {'status': 'up', 'cpu': 99},                                            # not a device (removed)
+        'pi-05': None,
+    }
+    firing = over_limits(DEFAULT_RULES, devices, health)
+    assert sorted(firing) == [('pi-01', 'cpu'), ('pi-01', 'temp'), ('pi-02', 'agent_down')]
+    assert firing[('pi-01', 'cpu')] == ('pi-01: CPU 90% (limit 90%)', 90)
+    assert firing[('pi-02', 'agent_down')] == ('pi-02: monitoring agent is down', None)
+
+
+def test_over_limits_with_agent_down_switched_off_ignores_a_down_agent():
+    rules = {**DEFAULT_RULES, 'agent_down': {'enabled': False}}
+    assert over_limits(rules, {'pi-01': {'name': 'pi-01'}}, {'pi-01': {'status': 'down', 'cpu': 99}}) == {}
 
 
 def test_alert_api_validates_and_saves(client, tmp_path, monkeypatch):

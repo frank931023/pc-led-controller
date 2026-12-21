@@ -3,20 +3,19 @@ import copy
 import json
 import os
 import re
-import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from helpers import SAMPLE_SURVEY
+from helpers import ROOT, SAMPLE_SURVEY, needs_node, read_json
 from mcc import services
 from mcc.room import RoomConfig
 from mcc.room.survey import SurveyError, load_survey, parse_survey
 from mcc.room.axes import CHANNELS
 from mcc.speakers import stack_of
 
-RAW = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
+RAW = read_json(SAMPLE_SURVEY)
 
 
 @pytest.fixture(scope='module')
@@ -193,7 +192,7 @@ def test_every_cart_names_a_model_the_3d_room_draws(survey):
 
 # ── the 3D room's side: static/room/roomcoords.js and units.js, run in node ──
 
-ROOM_JS = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'static', 'room')
+ROOM_JS = os.path.join(ROOT, 'static', 'room')
 
 
 def _node(script, data):
@@ -212,7 +211,7 @@ def survey_view(survey):
     return json.loads(json.dumps(survey.view()))     # as the page gets it
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_the_page_puts_room_coordinates_where_the_scene_expects_them(survey_view):
     got = _node(f'''
 import {{ roomToScene, sceneToRoom, homePose, reach, estimates }} from '{_module('roomcoords.js')}';
@@ -254,7 +253,7 @@ console.log(JSON.stringify({{
     assert not any('far end not measured' in e for e in est)
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_each_speaker_is_a_key_point_of_the_camera_lift(survey_view):
     """The 3D room's Key points: speaker n's front centre. Columns as far apart as the slider moves
     the array (193.5 - 147.5 = 46 cm), rows as the Speakers section stacks them (13 cm speakers,
@@ -273,7 +272,7 @@ console.log(JSON.stringify({{ columns: speakerColumns(cart), p,
                                for z in (78.5, 54.5, 30.5, 6.5) for x in (left, right)]
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_lengths_show_in_cm_or_m():
     got = _node(f'''
 import {{ length, lengthRange, triple, setUnits, getUnits }} from '{_module('units.js')}';
@@ -287,7 +286,7 @@ console.log(JSON.stringify(out));''', None)
                    'm', '4.52 m', '0.32 – 3.05 m', '(0.32, 4.52, 0.71) m', 'cm']
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_the_page_knows_where_a_cart_must_not_turn(survey_view):
     """rotationStops: at the X ends (30 cm from a wall = the rotation radius) and at the end of Y
     near camera 1 the HAT must not turn; in the middle it may."""
@@ -305,7 +304,7 @@ console.log(JSON.stringify({{ middle: at(170, 250), left: at(30, 250), right: at
     assert sorted(got['corner']) == ['hat-no-rotation-near-camera:elevator', 'no-rotation-near-walls:left']
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 @pytest.mark.parametrize('degrees', [0, 30, 90, 135, -90, 180])
 def test_the_page_turns_the_tracked_point_as_the_server_does(survey, survey_view, degrees):
     """heading and trackedOffset (the sliders, the 3D model) and Cart.heading and TrackedPoint.at
@@ -322,7 +321,7 @@ console.log(JSON.stringify(Object.fromEntries(Object.entries(s.carts).map(([k, c
         assert got[cart_id] == pytest.approx(want, abs=1e-9), cart_id
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_the_page_stacks_the_speaker_rows_as_the_server_does(survey, survey_view):
     """speakerStack (the 3D array, the Settings drawing) and stack_of (the buttons' ESP) agree,
     also with numbers typed in Settings."""
@@ -338,7 +337,7 @@ console.log(JSON.stringify([speakerStack(s.carts.cameraLift), speakerStack(s.car
     assert got[1]['rows'] == [90, 66, 37, 5] and got[1]['top'] == 95
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_the_page_stops_a_slider_where_an_order_rule_would_break(survey, survey_view):
     """orderBounds: an axis of an order rule may go between its neighbours (both rules for the HAT)."""
     got = _node(f'''
@@ -356,7 +355,7 @@ console.log(JSON.stringify({{
     assert got['free'] == [None, None]
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_a_slider_stops_the_rule_gap_away_from_its_neighbour(survey_view):
     """orderBounds with a gap (Front ceiling Y >= Rear ceiling Y + 35): the gap short of each neighbour."""
     view = {**survey_view, 'rules': [{'id': 'g', 'kind': 'order', 'axis': 'y', 'carts': ['frontCeiling', 'rearCeiling'],

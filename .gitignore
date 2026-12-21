@@ -15,3 +15,9 @@ beszel_data/
 
 # Ansible 的實際 inventory（含每台 Pi 的 IP），範本是 deploy/ansible/inventory.example.yml
 deploy/ansible/inventory.yml
+
+# 品質檢查的產出（python scripts/check.py）
+.coverage
+htmlcov/
+.ruff_cache/
+e2e/out/

@@ -1,0 +1,7 @@
+# Development and the quality gate (python scripts/check.py); the container uses requirements.txt only.
+-r requirements.txt
+pytest==8.4.2
+coverage==7.18.0
+ruff==0.12.11
+# browser tests (e2e/): after installing, once: python -m playwright install chromium
+playwright==1.62.0

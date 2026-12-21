@@ -7,18 +7,16 @@ Live / ACQUA refusing an axis that is not homed: test_room.py, test_live.py, tes
 import json
 import os
 import re
-import shutil
 import subprocess
 import sys
 
 import pytest
 
-from helpers import SAMPLE_SURVEY
+from helpers import ROOT, SAMPLE_SURVEY, needs_node, read_json, read_text, require_node
 from mcc import speakers
 from mcc.room import load_survey
 from mcc.room.axes import home_needed
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PI_PROJECT = os.path.join(os.path.dirname(ROOT), 'pi-arduino-connection-test-0717')
 CATALOGS = os.path.join(ROOT, 'static', 'catalogs.json')
 NEEDS = [
@@ -150,10 +148,9 @@ ctx.RUN.then(() => console.log(JSON.stringify(vm.runInContext('RESULT', ctx))),
 @pytest.fixture(scope='module')
 def confirmations():
     """What the Devices page asks and sends for each kind of button (the real front end in node)."""
-    if shutil.which('node') is None:
-        pytest.skip('node not installed')
+    require_node()
     out = subprocess.run(['node', '-e', NODE_CONFIRM, os.path.join(ROOT, 'static', 'js'), CATALOGS],
-                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+                         check=False, capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -167,7 +164,7 @@ def test_a_typed_value_is_emptied_once_sent_and_kept_when_cancelled(confirmation
 def _button_ids():
     """cart:command for every button of every catalog (the same list the node run presses)."""
     ids = []
-    for cart, catalog in json.load(open(CATALOGS, encoding='utf-8')).items():
+    for cart, catalog in read_json(CATALOGS).items():
         for g in catalog['groups']:
             ids += [f"{cart}:{a['cmd']}" for a in g['actions']]
             ids += [f"{cart}:{m['prefix']}" for m in (g.get('move'), g.get('move_by')) if m]
@@ -297,10 +294,9 @@ ctx.RUN.then(() => console.log(JSON.stringify(vm.runInContext('RESULT', ctx))),
 @pytest.fixture(scope='module')
 def locks():
     """The lock rules of the Devices page, run in node with the real front end."""
-    if shutil.which('node') is None:
-        pytest.skip('node not installed')
+    require_node()
     out = subprocess.run(['node', '-e', NODE_LOCK, os.path.join(ROOT, 'static', 'js'), CATALOGS],
-                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+                         check=False, capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -377,10 +373,9 @@ console.log(JSON.stringify(vm.runInContext('RESULT', ctx)));
 @pytest.fixture(scope='module')
 def pi_page():
     """The Devices page's "Pi page ↗" button, run in node with the real front end."""
-    if shutil.which('node') is None:
-        pytest.skip('node not installed')
+    require_node()
     out = subprocess.run(['node', '-e', NODE_PI_PAGE, os.path.join(ROOT, 'static', 'js')],
-                         capture_output=True, text=True, encoding='utf-8', timeout=60)
+                         check=False, capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert out.returncode == 0, out.stderr
     return json.loads(out.stdout)
 
@@ -415,7 +410,7 @@ def test_preview_catalogs_match_the_pi_project():
         import commands as pi_commands
     finally:
         sys.path.remove(PI_PROJECT)
-    copy = json.load(open(CATALOGS, encoding='utf-8'))
+    copy = read_json(CATALOGS)
     assert copy == {c: pi_commands.catalog(c, 130) for c in pi_commands.CARTS}, \
         'static/catalogs.json is out of date: regenerate it from the Pi project (see README)'
 
@@ -455,7 +450,7 @@ vm.runInContext(fs.readFileSync(process.argv[1], 'utf8'), ctx);
 '''
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     preview_js = os.path.join(ROOT, 'static', 'js', 'preview.js')
     lift = speakers.lift_of(load_survey(SAMPLE_SURVEY))
@@ -471,7 +466,7 @@ def test_preview_answers_everything_in_the_browser_and_sends_nothing():
     assert {pis[i]['cart'] for i in pis} == {'camera-lift', 'ceiling', 'dixie', 'hat', 'table'}
 
     # the Test cart has every group of every cart (identical ones once)
-    copy = json.load(open(CATALOGS, encoding='utf-8'))
+    copy = read_json(CATALOGS)
     every = {json.dumps(g, sort_keys=True) for c in copy.values() for g in c['groups']}
     got = r['testCart']['data']['groups']
     assert len(got) == len(every)
@@ -498,7 +493,7 @@ def test_preview_answers_everything_in_the_browser_and_sends_nothing():
 @pytest.mark.parametrize('command, channel', NEEDS + [(c, None) for c in FREE])
 def test_preview_home_rules_match_the_server(command, channel):
     """preview.js copies home_needed's rules: keep them the same (checked as text, no node needed)."""
-    src = open(os.path.join(ROOT, 'static', 'js', 'preview.js'), encoding='utf-8').read()
+    src = read_text('static', 'js', 'preview.js')
     fixed = dict(re.findall(r"(\w+): '(\w+)'", re.search(r'PREVIEW_FIXED = \{([^}]*)\}', src).group(1)))
     m = re.match(r'^(S[XYZ])MA,-?\d+$', command)
     js = m.group(1) if m else 'R' if re.match(r'^RM,-?\d+$', command) else 'T' if re.match(r'^TO,-?\d+$', command) \

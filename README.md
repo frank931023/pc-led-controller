@@ -111,7 +111,9 @@ static/room/            3D 房間（從 ACQUA Automation 的 soundproofroom 移�
   cartsettings.js                                                車的 Settings 視窗：rig_survey.json 裡這台車的每個數字
   rig.js / roomcoords.js / units.js                              實測機台圖層（Measured rig 按鈕開的視窗）、房間座標 ↔ 場景（追蹤點公式、順序規則的上下限）、cm / m 顯示切換
   speakers.js                                                    Camera lift 卡片的 Speakers 區塊（跟 Devices 頁同一份喇叭計畫）
-tests/                  pytest（不需要 Pi 或 Beszel）
+tests/                  pytest（不需要 Pi 或 Beszel），見 TESTING.md
+e2e/                    瀏覽器測試（Playwright）：每支開一份暫時的伺服器，python e2e/run_all.py 全部跑
+scripts/check.py        品質檢查：lint + JS 語法 + pytest + coverage（--e2e 再加瀏覽器測試）
 deploy/ansible/         一次部署所有 Pi 並註冊到這裡（見下方「用 Ansible 部署多台 Pi」）
 docker-compose.yml      控制中心 + Beszel hub
 ```
@@ -136,7 +138,7 @@ docker compose down       # 停止
 - Beszel 管理頁：http://\<PC 的 IP\>:8090（帳密是 `.env` 的 `BESZEL_EMAIL` / `BESZEL_PASSWORD`），
   只有要設定告警通知這類進階功能時才需要開
 
-> 修改程式或網頁之後要 `docker compose up -d --build`，見[故障排除](#改了程式或網頁但畫面沒變)。
+> 修改程式或網頁之後要 `docker compose up -d --build`，見[故障排除](TROUBLESHOOTING.md#改了程式或網頁但畫面沒變)。
 
 ### 方法 2：直接執行（適合開發）
 
@@ -1237,144 +1239,19 @@ ansible-playbook site.yml
 ## 測試
 
 ```bash
-pip install -r requirements.txt pytest
-python -m pytest
+pip install -r requirements-dev.txt
+python scripts/check.py           # lint + JS 語法 + pytest + coverage
+python scripts/check.py --e2e     # 再加瀏覽器測試（e2e/）
 ```
 
-不需要 Pi 或 Beszel hub（共用的假 Pi 和小型實測機台 `rig_survey.json` 在 `tests/conftest.py`）。
-
-**重新量機台不會讓測試壞掉**：要用整台機台的測試讀的是 `tests/rig_survey_sample.json`（`helpers.SAMPLE_SURVEY`），
-`mcc/rig_survey.json` 某一版凍結的複本，所以預期的數字固定；程式不讀它。真正的 `mcc/rig_survey.json` 由
-`test_bundled_survey.py` 檢查，只查跟數字無關的事。改 `mcc/rig_survey.json` 的數字不用動任何測試；
-改它的**結構**（加車、加軸、加欄位）時，樣本也要照樣改，否則 `test_bundled_survey.py` 會說哪裡不一樣。
-
-
-| 檔案 | 內容 |
-|---|---|
-| `test_pc.py` | 裝置清單、逾時決定方式、Pi 的 busy / 409 對應、指令表與指令紀錄（`/log`，含舊版 Pi 的 404）轉發、健康歷史、容器、停車位置、告警、API token |
-| `test_room.py` | 從 `rig_survey.json` 建出的軸對應表（21 軸、哪幾軸還沒量完、每台車的 Pi 和韌體軸）、移動順序、未歸位就拒絕（不會自動歸位）、Arduino 重開後要重新手動歸位、移動中 / 兩軸之間 Arduino 重開、失敗與停止、送出前的檢查、setup 存取、overlays（cm）、Teams 範例的 HATS 嘴與喇叭高度 |
-| `test_choices.py` | 兩個位置的機構：桌子 folded / open（open = 設定桌面高度，收著時一定送 `TO`）、模擬裡的狀態、Home 在最大那端；舊 setup 轉換（公尺 → 房間 cm、到不了的值改成端點並警告、overlays、存檔前留備份） |
-| `test_homing.py` | 哪些指令需要先歸位（絕對移動、`SXML` / `SXMR` / `RT` / `RB`；相對移動、升降不用）、Devices 頁的 home-check（校正指令算、Home 失敗不算、重開後忘記）、`/preview` 頁（只讀假資料、不送任何指令、按鈕與 Pi 指令表一致、沒有校正按鈕）、確認視窗（在 node 跑真的前端：5 種車的**每一顆按鈕**都照同一個規則——查詢直接送，其他先問、格式一樣、Cancel 什麼都不送；按鈕名稱寫進視窗；自訂指令、喇叭、Home & park 用同一種視窗逐步列出；先送 Home 的軸不警告、沒 Home 的警告併在同一個視窗）、鎖定（每種問題各自鎖住全部按鈕與輸入欄、寫出原因、按鈕照樣顯示；Busy 只等不鎖；Test 在 Offline / No Arduino 仍可按；鎖住時就算點到也不送）、**Pi page ↗**（有 IP 就能開、任何狀態都能開、新分頁開 `http://<host>:<port>/`、不送任何東西；沒 IP 停用） |
-| `test_positions.py` | Check all positions：讀韌體回答（數字含 `0` = Known、`Rotation: T` / `B` = Known、`needs homing` / `Rotation: U` = Needs Home、`ERROR` = No answer）、5 種車各問哪些軸（從指令表，`ERC` 不算）、位置查詢都不會動也不需要 Home、API 只送查詢、Known 記成已歸位與位置（樣本機台：攝影機滑台 0 = right、最遠 = left、Dixie T / B、HAT 旋轉、天車 X、升降）、桌子 `TP` 只記已歸位、第一個失敗後其餘不問、Pi 連不到時依車種列出全部軸、升降標成絕對位置；面板（在 node 跑真的前端：每台有 IP 的都問、不跳確認不送移動指令、馬上打開再一台台填、上方只有 `25% not done`、全部知道時綠色 `0% not done`、點名稱開那台、關閉）；Devices 頁、3D 房間、`/preview` 都載入同一個面板 |
-| `test_live.py` | 用樣本機台：升降、天車未歸位被拒絕 / 手動 Home 後才動、Home 在最大那端、各種失敗訊息、停止、確認視窗的指令 = 實際送出的指令、選項設定誰（在 node 跑 live.js）、選項照檔案順序 |
-| `test_survey.py` | 實測機台：每個量測點都落在量到的位置、直線與來回換算、Front ceiling Z 的 82 / 92 比例、Home 在哪一端、推估標記、沒有 X 滑軌的車在中線、Dixie 不動、Camera lift 的 Y 從 elevator 牆量到背板、位置的 `from` 要是那根軸的牆、Camera lift 滑台的兩個位置與 Home、不能旋轉的區域（四面牆 + camera 1）、壞檔案說出哪裡錯（含規則的 `kind`）；在 node 跑 `roomcoords.js`（房間座標 → 場景、Home 位置、到得了的範圍與離牆距離、還沒量的清單、某個位置能不能轉、朝向與追蹤點跟伺服器算的一樣（HAT 0° 朝 elevator 牆）、喇叭各列中心跟伺服器算的一樣（含 Settings 打字中的值）、Camera lift 的關鍵點 = 喇叭 1–8 正面中心、順序規則的上下限（含 `gap`））和 `units.js`（cm / m、範圍） |
-| `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
-| `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
-| `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、沒歸位就拒絕、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
-| `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各朝向的座標；HAT 0° 朝 elevator 牆、沒寫 zero 的標 estimated、zero 要是側牆）、3D 房間改數字（寫回同一個檔案：改過的拿掉 `estimated` 但留著 label 且重讀後也一樣；原地寫、排版和 LF / CRLF 換行都保留，只有改的那項不一樣；沒改的保留、壞的不存、喇叭高度與底面到底面（比喇叭高度小不存）、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、量的是 elevator 牆 12 cm 卻選成 Dixie 牆時喇叭前端穿牆被擋、在 HAT 的行程兩端都檢查、`from` 要是那根軸的牆、Dixie x 沒改就照舊）、有 job 在跑回 409、API）、順序規則（設定檢查、`gap` 要 ≥ 0、有 gap 時要多隔那麼遠、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、朝向規則與自動轉（0° elevator、+90° 右牆；面向 Front table −90 … 90° 直接走、背對先轉到 0°；Rear table 反過來、±180° 走近的那邊；桌子靠過來也算；遠離不轉；setup 的角度面向它就轉到那裡、自己那步省掉；最後轉回 setup 的角度；不能轉的地方 400；位置或角度不知道 409；Apply 的計畫列出轉動與原因、模擬真的照做；規則與 `plus_90` 設定檢查）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
-| `test_keypoints.py` | 關鍵點（樣本機台）：Home 時每台在哪、Dixie 沒有、旋轉時追蹤點跟著轉、軸動了跟著動、喇叭 1–8 正面中心和滑台左右、跟 3D 房間（node 跑 `roomcoords.js`）算的一樣；setup 檢查：套用會被拒絕的原因（跟其他問題一起列出最後位置違反順序規則，只比 setup 自己設的車）、關鍵點移動（超過 0.5 cm 才算、存的時候沒記的不檢查）、存 setup 時記下 `key_points`、改了 HAT 的 `above` 後列出 setup 會標出嘴移動了 16 cm |
-| `test_bundled_survey.py` | 真正的 `mcc/rig_survey.json`（不看數字）：結構跟樣本一樣、每根軸的直線通過它的每個量測點、Home、行程和指向牆的 offset 都在房間裡、檔案就是固定排版（`format_survey` 讀進寫出一字不差）、內建範例只用存在的軸和選項 |
-| `test_scripts.py` | 每個腳本都要通過、只能同時跑一個、有 setup 在動時拒絕、停止、還原模擬設定、腳本失敗 / 當掉、log 上限、速度邊界、API token |
-| `test_inventory.py` | 裝置清單 = inventory.yml：讀名稱 / 車種 / IP / port（含 group_vars、`register_host`、Jinja 忽略）、改檔不用重啟、寫錯會列出但不藏起那台、壞檔保留上一份；網頁設定分開存、跟著 ID 走、從舊 `pi_config.json` 只接手設定；No IP yet 不會去連；兩台同 IP 會標出；Beszel 重灌後自動改綁新 agent、舊紀錄只在 down 且沒人用時刪、可用的 agent 不會被換掉、Unlink 過的不動；inventory 的車種跟 Pi 實際跑的不同會標出（`cart_problem`） |
-| `test_speakers.py` | 升降就是 `rig_survey.json` 量到的那條線（`ESP` 82 → 26 cm、182 → 125 cm，每列中心 78.5 / 54.5 / 30.5 / 6.5 cm 標推估）、各列由喇叭高度和兩列底面到底面疊出來（實測 10 cm、24 / 29 / 32 → 90 / 66 / 37 / 5、兩列剛好貼著也可以、高度 0 或底面到底面比喇叭高度小不行、缺欄位說出哪個）、喇叭編號、130 cm 時 8 顆各送什麼、每個計畫的參考點高度與左右指令（3D 房間用）、四捨五入、升降範圍兩端與 ±1、8 顆共同的高度、對調左右欄、沒有量過的升降就沒有計畫、設定驗證（舊的 `row_offsets_cm` 不收、存檔裡的被略過）、API（指定高度、存設定、壞設定不存、別的車沒有喇叭） |
-
-Pi 端的序列埠協定測試在 Pi 專案裡。
+不需要 Pi 或 Beszel hub；重新量機台不會讓測試壞掉（測試讀凍結的 `tests/rig_survey_sample.json`）。
+每個測試檔測什麼、e2e 怎麼跑、coverage 基準、哪些只能在實機驗證：見 [TESTING.md](TESTING.md)。
 
 ---
 
 ## 故障排除
 
-### 裝置顯示 🔴 Offline
-
-1. Pi 和 PC 在同一個網路嗎？`ping <pi_host>`
-2. Pi 上的容器在跑嗎？`sudo docker compose ps`
-3. 連接埠 5000 被防火牆擋了嗎？在 Pi 上：`sudo ufw allow 5000`
-4. 裝置設定的 IP 對嗎？在 Pi 上用 `hostname -I` 確認
-
-### 裝置顯示 🟡 No Arduino
-
-網路是通的，問題在 Pi 與 Arduino 之間。到那台 Pi 上查：
-
-```bash
-sudo docker compose logs -f      # 看 Serial 的錯誤訊息
-ls -la /dev/tty*                 # Arduino 真的在嗎
-curl http://localhost:5000/api/ping
-```
-
-也可以按 Devices 頁的 **Pi page ↗**，開那台 Pi 的唯讀網頁（`http://<Pi IP>:5000/`）看 Arduino 狀態、最近錯誤與指令紀錄。詳見 Pi 端 README 的「故障排除」。
-
-### 顯示 🟢 Online，但車沒有動
-
-綠燈代表指令有送到 Arduino 並收到 `OK`／`ERROR`，問題多半在韌體狀態或設定（指令紀錄裡看得到 Arduino 回的每一行）：
-
-1. 紀錄顯示 **Error**，Arduino 的回應說看不懂指令：那台 Pi 的車種設錯了，按鈕跟韌體對不起來。
-   檢查 inventory 的 `cart`（標題下小字、Pi page ↗ 開的 Pi 網頁的 Cart 欄位），改好重跑 Ansible
-2. 紀錄顯示 **Out of range**（`Exceeded Max travel.`、`Range must be between …`）：目標超出校正行程或韌體範圍；**Not calibrated**：那一軸還沒校正，從 Custom command 送一次那一軸的校正指令（例如 `SXC`；錯誤訊息會寫是哪一個）。這是正常行為
-3. Arduino 重開機（Pi 重開、重新部署、USB 拔插）之後，滑軌 / 旋轉 / 桌面要先 **Home** 才能用絕對位置移動；
-   什麼都不會自動歸位：Devices 頁會先跳 **Axis not homed** 提醒，Live / ACQUA 會拒絕，都要自己按 Home
-4. Camera lift 的升降只收 82 ~ 182 cm、桌面只收 725 ~ 775 mm，超出的值網頁不會送出
-
-### 指令顯示 Busy
-
-那台裝置正在跑另一個指令（可能是別的分頁、Home & park、ACQUA，或直接打 Pi API 的腳本）。等它結束即可；
-清單上那台的圓點會轉圈，面板上的按鈕也會鎖住。
-
-### Controls 顯示「Cannot load the controls from this Pi」
-
-那台 Pi 的程式是舊版，還沒有 `/api/commands`。更新那台 Pi（`git pull && docker compose up -d --build`，
-或重跑 Ansible）即可。
-
-### 網頁跳出「API token required」
-
-控制中心的 `.env` 設了 `API_TOKEN`。輸入同一個值，瀏覽器會記住；輸入錯誤時下次操作會再問一次。
-
-### Health 顯示「Not linked to a monitoring agent」
-
-這台被手動 **Unlink** 過，不會自動綁定。從下拉選單選 agent 按 **Link**，或按 **Auto-link** 恢復自動綁定。
-
-### 同一台 Pi 在 Unlinked agents 一直出現
-
-刪除裝置時勾了「從 Beszel 移除」，但那台 Pi 的 agent 還在跑，所以又重新註冊了。按 **Add** 重新加回來，
-或在那台 Pi 上停用 agent（`.env` 拿掉 `COMPOSE_PROFILES=monitoring`，再 `docker compose up -d --remove-orphans`）。
-
-### Health 顯示「No monitoring agent found」
-
-1. 那台 Pi 的 `.env` 有 `COMPOSE_PROFILES=monitoring` 嗎？`docker compose ps` 應該看得到 `beszel-agent`
-2. `docker compose logs beszel-agent` 要看到 `WebSocket connected`。連不上的話在 Pi 上
-   `curl http://<PC IP>:8090` 試試——多半是 Windows 防火牆沒開 8090，或 `BESZEL_HUB_URL` 寫成 localhost
-3. 連上了還是沒對應到：看裝置清單下方的 **Unlinked agents** 有沒有它——有的話，在 Health 區塊的下拉選單選它按
-   **Link** 即可（之後就會一直記住）。根本原因通常是 Pi 的 `PI_ID` 跟這裡的 Device ID 不一樣
-
-### Health 顯示「Beszel login failed」
-
-`.env` 的 `BESZEL_EMAIL` / `BESZEL_PASSWORD` 跟 hub 裡的帳號不一致，多半是 hub 建好之後才改了 `.env`
-（帳密只在第一次啟動時生效，見 [注意事項](#注意事項)）。Beszel 網頁也會因此登不進去。
-
-**不刪資料、把 hub 帳號改成 `.env` 的值**（PC 上執行，指令要跑幾十秒）：
-
-```bash
-# 1. 用 .env 的帳密建立 / 更新 hub 的超級管理員（Git Bash；PowerShell 不需要 MSYS_NO_PATHCONV=1）
-set -a; . ./.env; set +a
-MSYS_NO_PATHCONV=1 docker exec beszel /beszel superuser upsert "$BESZEL_EMAIL" "$BESZEL_PASSWORD"
-```
-
-2. 開 `http://localhost:8090/_/`，用剛才的帳密登入 PocketBase 管理後台 → **users** →
-   點那個 admin 使用者，把 email 和 password 改成 `.env` 的值 → Save。
-3. 回到 `http://localhost:8090` 用 `.env` 的帳密登入；控制中心 10 秒內會自動重新連上。
-
-**如果還沒有任何 Pi 接上、不在乎歷史資料**，也可以直接重建：`docker compose down`、刪掉 `beszel_data/`、
-`docker compose up -d`。hub 會用 `.env` 的帳密重新建立帳號——但 `KEY` 與 token 會換新，已經設定過的 Pi
-要再跑一次 `ansible-playbook site.yml`（手動設定的 Pi 重新貼一次 **⚙** 給的四行）。
-
-### 網頁打不開
-
-```bash
-docker compose ps                # 容器在跑嗎
-docker compose logs              # 有錯誤嗎
-```
-
-`HOST_PORT`（預設 5001）或 `BESZEL_PORT`（預設 8090）被別的程式佔用的話，改 `.env` 換一個埠。
-
-### 改了程式或網頁，但畫面沒變
-
-Dockerfile 是 `COPY . .`，程式、`templates/`、`static/` 是 build 時**烤進 image** 的（只有 `data/` 是掛載的）：
-
-```bash
-docker compose up -d --build
-```
-
-直接用 `python app.py` 跑時，非 debug 模式下 Flask 會快取模板，一樣要重啟。（Docker 裡是 gunicorn。）
-JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不需要清快取。
+見 [TROUBLESHOOTING.md](TROUBLESHOOTING.md)：裝置燈號、Pi 與 Beszel 的問題、setup 被拒絕的原因、測試與開發環境。
 
 ---
 
@@ -1431,15 +1308,22 @@ JS/CSS 網址帶有版本號，重啟後瀏覽器一定會拿到新檔案，不�
 - **`API_TOKEN` 只是共用密碼**：沒有使用者帳號，也沒有 HTTPS；讀取類的 API（狀態、健康資料）不需要 token。
   請只在受信任的區網使用。Pi 的 API 本身沒有驗證。
 - **Ansible 不會刪除裝置**：從 inventory 拿掉的 Pi 要在網頁上 Remove。
-- **順序規則會擋掉大部分內建範例**：job 照軸對應表的順序一次動一軸（Front ceiling → Rear ceiling → HAT → 桌子…），
-  每一步之後都檢查順序。從 Home 套用 14 個 Teams 範例時，12 個會被拒絕（`on the way`：例如 Rear ceiling 先移到 205 cm，
-  那時 HAT 還在 105 cm）；`teams-v5-10`、`teams-v5-14` 連最後的位置都違反（HAT Y 140 < 後面的車 205）。
-  範例的數字和移動順序都還沒改。10、14 在 Setups 選單上標 ⚠（最後位置的那兩條）；中途才違反的要看套用時車在哪，選單上看不出來。
+- **順序規則擋掉兩個內建範例**：job 照軸對應表的順序一次動一軸（Front ceiling → Rear ceiling → HAT → 桌子…），
+  每一步之後都檢查順序。用現在的 `rig_survey.json` 從 Home（模擬）套用 14 個 Teams 範例，`teams-v5-10`、`teams-v5-14`
+  被拒絕：最後的位置就違反 Front table ≥ HAT ≥ Rear table（HAT Y 140 < Rear table 205），在 Setups 選單上標 ⚠；
+  其他 12 個可以套用。不是從 Home 開始時，途中會不會違反要看套用時車在哪，選單上看不出來，Apply 會擋。
+  範例的數字還沒改（等 setup 庫重建）。
 
 ---
 
 ## 相關文件
 
+- [ARCHITECTURE.md](ARCHITECTURE.md)：分層、單一資料來源、一個 setup 怎麼走完、擴充時改哪裡
+- [DEVELOPMENT.md](DEVELOPMENT.md)：開發環境、沒有 Pi 怎麼跑、程式規則、改完要做什麼
+- [TESTING.md](TESTING.md)：測試分層、每個測試檔、e2e、coverage、只能在實機驗證的項目
+- [SOP.md](SOP.md)：開機後第一次動實機、套用 setup、重新量機台、更新控制中心、加一台 Pi
+- [TROUBLESHOOTING.md](TROUBLESHOOTING.md)：故障排除
+- [CHANGELOG.md](CHANGELOG.md)：變更紀錄
 - **Raspberry Pi 端**：`../pi-arduino-connection-test-0717/`——Pi 的部署、韌體指令表、Pi API、
   beszel-agent 啟用方式，以及單台 Pi 的唯讀本機網頁（`http://<Pi IP>:5000/`，Devices 頁的 Pi page ↗）
 - **Beszel**：https://github.com/henrygd/beszel ・ 文件 https://beszel.dev

@@ -59,23 +59,11 @@ def check_targets(by_id, targets):
         raise RoomError('No axes to move: send {"axes": {"<axis id>": <target>, ...}}', 400)
     problems, wanted = [], {}
     for aid, raw in targets.items():
-        ax = by_id.get(aid)
-        if ax is None:
-            problems.append(f'Unknown axis "{aid}"')
-        elif ax.is_choice:
-            if raw in ax.options:
-                wanted[aid] = raw
-            else:
-                problems.append(f'{aid} ({ax.label}): must be one of {", ".join(ax.options)}, got {raw!r}')
-        elif isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
-            problems.append(f'{aid}: target must be a number, got {raw!r}')
-        elif not ax.min <= raw <= ax.max:
-            problems.append(f'{aid} ({ax.label}): {raw:g} is outside {ax.min:g} … {ax.max:g} {ax.unit}')
-        elif ax.firmware_limits_problem(ax.to_device(raw)):
-            problems.append(f'{aid} ({ax.label}): {raw:g} {ax.unit} — '
-                            f'{ax.firmware_limits_problem(ax.to_device(raw))}')
+        problem = _target_problem(aid, by_id.get(aid), raw)
+        if problem:
+            problems.append(problem)
         else:
-            wanted[aid] = float(raw)
+            wanted[aid] = raw if by_id[aid].is_choice else float(raw)
     for aid, option in list(wanted.items()):
         ax = by_id[aid]
         if not ax.is_choice:
@@ -88,6 +76,22 @@ def check_targets(by_id, targets):
     if problems:
         raise RoomError('The setup has invalid axes', 400, problems)
     return wanted
+
+
+def _target_problem(aid, ax, raw):
+    """Why `raw` is not a target axis `ax` can go to; None when it is."""
+    if ax is None:
+        return f'Unknown axis "{aid}"'
+    if ax.is_choice:
+        if raw in ax.options:
+            return None
+        return f'{aid} ({ax.label}): must be one of {", ".join(ax.options)}, got {raw!r}'
+    if isinstance(raw, bool) or not isinstance(raw, (int, float)) or not math.isfinite(raw):
+        return f'{aid}: target must be a number, got {raw!r}'
+    if not ax.min <= raw <= ax.max:
+        return f'{aid} ({ax.label}): {raw:g} is outside {ax.min:g} … {ax.max:g} {ax.unit}'
+    firmware = ax.firmware_limits_problem(ax.to_device(raw))
+    return f'{aid} ({ax.label}): {raw:g} {ax.unit} — {firmware}' if firmware else None
 
 
 def check_ready_for_rig(by_id, wanted):
@@ -165,25 +169,7 @@ def job_moves(survey, by_id, wanted, now):
     not turn (a no-rotation rule), or a step that needs it to face two carts: 400. now: axis id -> room
     value, None = not known: 409, home it first.
     """
-    rules, unknown = [], []
-    for rule in survey.rules:
-        if rule['kind'] != 'facing':
-            continue
-        cart = survey.carts[rule['cart']]
-        mover, rot = cart.axis_along(rule['axis']).id, cart.rotation.id
-        others = {survey.carts[cid].axis_along(rule['axis']).id: survey.carts[cid].label for cid in rule['toward']}
-        if not any(aid in wanted for aid in (mover, *others)):
-            continue
-        place = [a.id for a in cart.axes.values() if a.room_axis]          # where it turns: all of it
-        missing = [aid for aid in dict.fromkeys((mover, rot, *others, *place)) if now.get(aid) is None]
-        if missing:
-            unknown.append(f'{rule["label"]}: where {", ".join(by_id[a].label for a in missing)} is, is not known')
-        else:
-            rules.append((rule, cart, mover, rot, others))
-    if unknown:
-        raise RoomError('Which way the carts face cannot be checked: home the carts whose place is not known first',
-                        409, unknown)
-
+    rules = _facing_rules(survey, by_id, wanted, now)
     state, moves, broken, turned = dict(now), [], [], set()
 
     def backs_into(axis, cart, mover, rot, others, aid, target):
@@ -218,13 +204,38 @@ def job_moves(survey, by_id, wanted, now):
         moves.append((ax.id, target, ''))
         if not ax.is_choice:
             state[ax.id] = target
-    for rule, cart, mover, rot, others in rules:
-        if rot in turned and rot in wanted and abs(state[rot] - wanted[rot]) > 1e-9:
+    for rot in (aid for aid in by_id if aid in turned and aid in wanted):     # axis-table order
+        if abs(state[rot] - wanted[rot]) > 1e-9:
             moves.append((rot, wanted[rot], "turns to the setup's angle at the end"))
             state[rot] = wanted[rot]
     if broken:
         raise RoomError('The setup cannot keep a cart facing the carts it gets closer to', 400, broken)
     return moves
+
+
+def _facing_rules(survey, by_id, wanted, now):
+    """The facing rules this setup touches: [(rule, cart, mover, rot, others)], mover / rot: the
+    turning cart's axis along the rule's axis and its rotation axis, others: {axis id: cart label} of
+    the carts it faces. Every place they need must be known, else RoomError 409."""
+    rules, unknown = [], []
+    for rule in survey.rules:
+        if rule['kind'] != 'facing':
+            continue
+        cart = survey.carts[rule['cart']]
+        mover, rot = cart.axis_along(rule['axis']).id, cart.rotation.id
+        others = {survey.carts[cid].axis_along(rule['axis']).id: survey.carts[cid].label for cid in rule['toward']}
+        if not any(aid in wanted for aid in (mover, *others)):
+            continue
+        place = [a.id for a in cart.axes.values() if a.room_axis]          # where it turns: all of it
+        missing = [aid for aid in dict.fromkeys((mover, rot, *others, *place)) if now.get(aid) is None]
+        if missing:
+            unknown.append(f'{rule["label"]}: where {", ".join(by_id[a].label for a in missing)} is, is not known')
+        else:
+            rules.append((rule, cart, mover, rot, others))
+    if unknown:
+        raise RoomError('Which way the carts face cannot be checked: home the carts whose place is not known first',
+                        409, unknown)
+    return rules
 
 
 def _side(at, mover, other):
@@ -270,7 +281,6 @@ def _out_of_order(chain, at, gap=0.0):
 
 def _behind(gap):
     return f'less than {gap:g} cm ahead of' if gap else 'behind'
-
 
 
 def home_plan(sequence, rules, cart_id):

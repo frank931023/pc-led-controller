@@ -1,14 +1,39 @@
 """Small helpers shared by the test files (the fixtures are in conftest.py)."""
 
 import copy
+import json
 import os
+import shutil
 import time
 
+import pytest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))     # the project
 # The rig survey the tests use: a frozen copy of mcc/rig_survey.json, so what they expect does not
 # change when the real rig is re-measured (the real file has its own checks: test_bundled_survey.py).
 SAMPLE_SURVEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'rig_survey_sample.json')
 
 FINISHED = ('done', 'error', 'aborted')
+
+# Tests that run the real front end in node: skipped where node is not installed.
+needs_node = pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+
+
+def require_node():
+    """In a fixture (where marks do not apply): skip when node is not installed."""
+    if shutil.which('node') is None:
+        pytest.skip('node not installed')
+
+
+def read_text(*parts):
+    """A project file as text; parts: its path from the project folder (or one absolute path)."""
+    with open(os.path.join(ROOT, *parts), encoding='utf-8') as f:
+        return f.read()
+
+
+def read_json(*parts):
+    """A project file's JSON (a fresh copy each time); parts as read_text."""
+    return json.loads(read_text(*parts))
 
 
 def wait_until(condition, timeout=5, what='condition'):

@@ -13,7 +13,7 @@ import time
 import pytest
 import yaml
 
-from helpers import FixedInventory
+from helpers import ROOT, FixedInventory
 from mcc import pi_client, services
 from mcc.beszel import UNLINKED, BeszelSync
 from mcc.devices import DeviceStore
@@ -21,7 +21,6 @@ from mcc.inventory import CARTS, Inventory, parse_inventory
 from mcc.room import RoomError
 from mcc.room.jobs import check_devices
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ANSIBLE = os.path.join(ROOT, 'deploy', 'ansible')
 
 INVENTORY = """

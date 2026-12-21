@@ -21,7 +21,7 @@ import os
 
 import pytest
 
-from helpers import SAMPLE_SURVEY, apply, finished, simulate
+from helpers import SAMPLE_SURVEY, apply, finished, read_json, read_text, simulate
 from mcc import pi_client, services, speakers
 from mcc.room import RoomConfig, SurveyError, load_survey, parse_survey
 from mcc.room.jobs import RoomError, ends_out_of_order, home_plan, job_moves
@@ -85,7 +85,7 @@ def test_where_a_rotation_faces_at_0_is_in_the_view():
 
 
 def test_a_rotation_faces_a_side_wall_at_0():
-    raw = json.loads(open(SAMPLE_SURVEY, encoding='utf-8').read())
+    raw = read_json(SAMPLE_SURVEY)
     raw['carts']['hat']['axes']['rot']['zero'] = 'floor'
     with pytest.raises(SurveyError, match='zero: the wall it faces at 0°'):
         parse_survey(raw)
@@ -105,14 +105,14 @@ def test_survey_view_has_the_tracked_point():
     ('mouth', 'must be an object'),
 ])
 def test_a_bad_tracked_point_says_where(point, message):
-    raw = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
+    raw = read_json(SAMPLE_SURVEY)
     raw['carts']['hat']['tracked_point'] = point
     with pytest.raises(SurveyError, match=message):
         parse_survey(raw)
 
 
 def test_only_a_cart_that_turns_has_a_tracked_point():
-    raw = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
+    raw = read_json(SAMPLE_SURVEY)
     raw['carts']['frontTable']['tracked_point'] = {'distance': 5}
     with pytest.raises(SurveyError, match='only a cart with a rotation axis'):
         parse_survey(raw)
@@ -125,7 +125,7 @@ class SurveyCopy:
 
     def __init__(self, tmp_path):
         self.path = tmp_path / 'rig_survey.json'
-        self.path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
+        self.path.write_text(read_text(SAMPLE_SURVEY), encoding='utf-8')
         self.before = self.path.read_bytes()
 
     def unchanged(self):
@@ -158,7 +158,7 @@ def test_a_save_changes_only_its_lines_in_place(tmp_path, newline):
     """git diff shows the numbers that changed: the file keeps its layout (format_survey) and its
     line endings (CRLF in a Windows checkout), and stays the same file (Docker mounts it)."""
     path = tmp_path / 'rig_survey.json'
-    raw = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
+    raw = read_json(SAMPLE_SURVEY)
     path.write_bytes(format_survey(raw).replace('\n', newline).encode('utf-8'))
     inode = os.stat(path).st_ino
     RoomConfig(str(path)).edit_cart('hat', {'tracked_point': {'above': 60}})
@@ -283,7 +283,7 @@ def test_the_camera_lift_as_measured_from_the_elevator_wall(config):
 
 def test_an_offset_is_checked_from_every_place_the_cart_reaches():
     """Along an axis it moves: from the end of its travel nearest the wall it points to."""
-    raw = json.load(open(SAMPLE_SURVEY, encoding='utf-8'))
+    raw = read_json(SAMPLE_SURVEY)
     raw['carts']['hat']['offsets'] = {'arm': {'label': 'Arm', 'toward': 'elevator', 'value': 150}}
     survey = parse_survey(raw)                                      # HAT y 105 … 397 of 520
     assert survey.carts['hat'].offsets_beyond_walls(survey.room) == [
@@ -529,7 +529,7 @@ def test_the_plan_apply_shows_has_the_turns_and_why(sample_room):
 
 
 def test_a_facing_rule_needs_a_cart_that_turns_and_carts_along_its_axis():
-    raw = json.loads(open(SAMPLE_SURVEY, encoding='utf-8').read())
+    raw = read_json(SAMPLE_SURVEY)
     rule = next(r for r in raw['rules'] if r['kind'] == 'facing')
     for change, error in (({'cart': 'frontTable'}, 'frontTable has no rotation axis'),
                           ({'toward': []}, 'a facing rule needs "axis"'),
@@ -541,7 +541,7 @@ def test_a_facing_rule_needs_a_cart_that_turns_and_carts_along_its_axis():
 
 
 def test_plus_90_is_a_wall_next_to_zero():
-    raw = json.loads(open(SAMPLE_SURVEY, encoding='utf-8').read())
+    raw = read_json(SAMPLE_SURVEY)
     raw['carts']['hat']['axes']['rot']['plus_90'] = 'dixie'             # opposite the elevator wall
     with pytest.raises(SurveyError, match='plus_90: the wall it faces at \\+90°, next to the one at 0°'):
         parse_survey(raw)
@@ -591,7 +591,7 @@ def test_before_home_rules_go_right_before_the_command_that_needs_them():
 
 
 def test_the_real_tables_fold_before_their_y_homes():
-    catalogs = json.load(open('static/catalogs.json', encoding='utf-8'))
+    catalogs = read_json('static', 'catalogs.json')
     survey = load_survey(SAMPLE_SURVEY)
     assert home_plan(catalogs['table']['home_sequence'], survey.rules, 'frontTable') == ['TH', 'TF', 'SYH']
     assert home_plan(catalogs['hat']['home_sequence'], survey.rules, 'hat') == ['SXH', 'SYH', 'SZH', 'RH']

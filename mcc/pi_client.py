@@ -82,9 +82,9 @@ def _request(method, device, endpoint, timeout, **kwargs):
     try:
         resp = requests.request(method, _url(device, endpoint), timeout=timeout, **kwargs)
     except requests.exceptions.Timeout:
-        raise PiError('Pi did not answer in time', OFFLINE, 504)
+        raise PiError('Pi did not answer in time', OFFLINE, 504) from None
     except requests.exceptions.RequestException as e:
-        raise PiError(f'Cannot reach Pi: {e.__class__.__name__}', OFFLINE, 502)
+        raise PiError(f'Cannot reach Pi: {e.__class__.__name__}', OFFLINE, 502) from e
 
     if resp.status_code == 200:
         return _json(resp)

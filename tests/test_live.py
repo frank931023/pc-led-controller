@@ -13,19 +13,17 @@ What the 3D room's Live mode relies on, end to end, without hardware:
 import json
 import os
 import re
-import shutil
 import subprocess
 
 import pytest
 
-from helpers import SAMPLE_SURVEY, finished
+from helpers import ROOT, SAMPLE_SURVEY, finished, needs_node, read_text
 from mcc import pi_client, services
 from mcc.room import Room, RoomConfig, RoomState, Simulation, firmware_failure, load_survey
 from mcc.room.jobs import check_targets
 
 from conftest import short_sleep
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ESTIMATED = {'rearCeiling.y', 'frontTable.y', 'rearTable.y'}
 
 
@@ -33,7 +31,7 @@ ESTIMATED = {'rearCeiling.y', 'frontTable.y', 'rearTable.y'}
 def today(rig, tmp_path, monkeypatch):
     """The rig fixture, but with the sample rig survey (a copy: tests may edit it)."""
     path = tmp_path / 'today_survey.json'
-    path.write_text(open(SAMPLE_SURVEY, encoding='utf-8').read(), encoding='utf-8')
+    path.write_text(read_text(SAMPLE_SURVEY), encoding='utf-8')
     monkeypatch.setattr(services, 'room', Room(RoomConfig(str(path)), RoomState(str(tmp_path / 'today_state.json')),
                                                Simulation(str(tmp_path / 'today_sim.json')), sleep=short_sleep))
     rig.path = path
@@ -358,13 +356,13 @@ def test_firmware_answers(lines, result, expect):
 # ═════════════════════════ the confirmation shows the real command ═════════════════════════
 
 def _live_js_functions():
-    src = open(os.path.join(ROOT, 'static', 'room', 'live.js'), encoding='utf-8').read()
+    src = read_text('static', 'room', 'live.js')
     funcs = [re.search(r'export function %s\(.*?\n}\n' % name, src, re.S).group(0).replace('export ', '')
              for name in ('roundHalfEven', 'firmwareValue', 'moveCommand', 'choicesSetBy', 'setupTargets', 'setupSteps')]
     return '\n'.join(funcs)
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_confirmation_command_matches_what_is_sent():
     """Run live.js's moveCommand in node for many targets on every bundled axis, choices included,
     and compare with the command the server would send."""
@@ -392,7 +390,7 @@ console.log(JSON.stringify(bad));
     assert json.loads(out.stdout) == []
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_the_moves_a_setup_lists_are_what_apply_sends_in_its_order():
     """live.js setupSteps (the Moves box): the axes Apply moves, in its order (axis-table order; a
     table open is its height's move, a table folded leaves its height out), with the same commands."""
@@ -418,7 +416,7 @@ console.log(JSON.stringify(cases.map((c) => setupSteps(axes, c.values).map(([id,
     assert json.loads(out.stdout) == [c['expect'] for c in cases]
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_setting_a_table_height_opens_the_table_in_the_page_too():
     """live.js choicesSetBy: what the 3D room sets with an axis is what the rig does (TO opens)."""
     axes = {a.id: a.view() for a in load_survey(SAMPLE_SURVEY).axes()}
@@ -430,7 +428,7 @@ console.log(JSON.stringify(['frontTable.top', 'rearTable.top', 'hat.z'].map((id)
     assert json.loads(out.stdout) == [[['frontTable.table', 'open']], [['rearTable.table', 'open']], []]
 
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 def test_round_half_even_matches_python():
     values = [x / 2 for x in range(-21, 22)] + [130.49999999999997, 130.50000000000003, -0.5, 0.5]
     script = _live_js_functions() + '''
@@ -458,7 +456,7 @@ def test_axis_view_tells_the_page_how_to_build_the_command(today):
 
 
 def test_live_js_has_no_leftover_old_command_names():
-    src = open(os.path.join(ROOT, 'static', 'room', 'live.js'), encoding='utf-8').read()
+    src = read_text('static', 'room', 'live.js')
     assert "}M," not in src and 'ax.ch}H' not in src and "'no-ip'" in src
 
 
@@ -485,20 +483,20 @@ def test_every_three_import_is_vendored():
     imports = set()
     for name in os.listdir(os.path.join(ROOT, 'static', 'room')):
         if name.endswith('.js'):
-            src = open(os.path.join(ROOT, 'static', 'room', name), encoding='utf-8').read()
+            src = read_text('static', 'room', name)
             imports |= set(re.findall(r"from 'three/addons/([^']+)'", src))
     for addon in imports:
         assert os.path.exists(os.path.join(ROOT, 'static', 'vendor', 'three-0.169.0', 'examples', 'jsm', addon)), addon
 
 
 def test_vendored_three_is_not_excluded_from_the_image():
-    ignored = open(os.path.join(ROOT, '.dockerignore'), encoding='utf-8').read().split()
+    ignored = read_text('.dockerignore').split()
     assert not any(i.strip('/') in ('static', 'static/vendor') for i in ignored)
 
 
 # ═════════════════════════ Devices page: what a command result is called ═════════════════════════
 
-@pytest.mark.skipif(shutil.which('node') is None, reason='node not installed')
+@needs_node
 @pytest.mark.parametrize('response, text', [
     ({'arduino_result': 'OK', 'arduino_response': ['Calling move x', 'OK']}, 'Done'),
     ({'arduino_result': 'ERROR', 'arduino_response': ['Max Travel = -1', 'Exceeded Max travel.', 'ERROR']}, 'Not calibrated'),
@@ -507,7 +505,7 @@ def test_vendored_three_is_not_excluded_from_the_image():
     ({'arduino_result': 'ERROR', 'arduino_response': ['limit switch timeout on pin 5', 'ERROR']}, 'Error'),
 ])
 def test_devices_page_names_the_result(response, text):
-    src = open(os.path.join(ROOT, 'static', 'js', 'devices.js'), encoding='utf-8').read()
+    src = read_text('static', 'js', 'devices.js')
     funcs = ''.join(re.search(rf'function {name}\(.*?\n}}\n', src, re.S).group(0)
                     for name in ('resultLabel', 'interpretResult'))
     script = funcs + "\nconsole.log(interpretResult(JSON.parse(require('fs').readFileSync(0, 'utf8'))).text);"

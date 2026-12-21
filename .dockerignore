@@ -19,3 +19,14 @@ pytest.ini
 .pytest_cache/
 deploy/
 arduino_script/
+
+# 開發與品質檢查用，不進 image
+e2e/
+scripts/
+ruff.toml
+.coveragerc
+requirements-dev.txt
+.coverage
+htmlcov/
+.ruff_cache/
+*.md
