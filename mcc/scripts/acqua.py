@@ -1,13 +1,15 @@
 """
 A stand-in for ACQUA Automation: talks to the motion API exactly as ACQUA's HttpCrane
-does (acqua/crane.py, docs/MCC_MOTION_API.md):
+does (acqua/crane.py, docs/MCC_MOTION_API.md), with the token of the ⚙ Settings page:
 
-    POST /api/motion/jobs   {"label", "targets": {"pi-05": {"SZMA": 350, ...}}}
+    POST /api/motion/check      {"setup_id"}                  before a run, for every setup it uses
+    POST /api/motion/jobs       {"setup_id", "request_id"}
     GET  /api/motion/jobs/<id>  once per poll interval, until done / error / aborted
 
 It goes through Flask's test client instead of the network on purpose: every request
-takes the real path (routing, API token, JSON parsing, validation, status codes) with no
+takes the real path (routing, token, JSON parsing, validation, status codes) with no
 port, address or firewall to configure, so a script tests what ACQUA will really hit.
+It sends no report_url: there is no ACQUA here to receive the report.
 """
 
 import time
@@ -32,32 +34,21 @@ class AcquaClient:
         self._headers = {'Authorization': f'Bearer {token}'} if token else {}
         self._ctx = ctx
 
-    # ----- building requests -----
-
-    @staticmethod
-    def targets(axes, room_targets):
-        """Room units by axis id -> ACQUA's format {device: {"SZMA": firmware value}}.
-        Choices (two positions, no value) cannot be addressed by ACQUA and are left out."""
-        by_id = {a.id: a for a in axes}
-        out = {}
-        for aid, value in room_targets.items():
-            ax = by_id.get(aid)
-            if ax is not None and ax.move_key:
-                out.setdefault(ax.device, {})[ax.move_key] = ax.to_device(value)
-        return out
-
     # ----- HTTP -----
 
-    def post(self, label, targets, source='script'):
-        return self.send({'label': label, 'targets': targets, 'source': source})
+    def check(self, setup_id):
+        return self.send({'setup_id': setup_id}, path='/api/motion/check')
 
-    def send(self, body=None, raw=None):
-        """POST anything (raw: a string sent as is, for broken-JSON tests)."""
+    def post(self, setup_id):
+        return self.send({'setup_id': setup_id, 'request_id': f'{int(time.time() * 1000):x}'})
+
+    def send(self, body=None, raw=None, path='/api/motion/jobs', headers=None):
+        """POST anything (raw: a string sent as is, for broken-JSON tests; headers: instead of the token)."""
+        headers = self._headers if headers is None else headers
         if raw is not None:
-            resp = self._client.post('/api/motion/jobs', data=raw, headers=self._headers,
-                                     content_type='application/json')
+            resp = self._client.post(path, data=raw, headers=headers, content_type='application/json')
         else:
-            resp = self._client.post('/api/motion/jobs', json=body, headers=self._headers)
+            resp = self._client.post(path, json=body, headers=headers)
         return Answer(resp.status_code, resp.get_json(silent=True) or {})
 
     def get(self, job_id):

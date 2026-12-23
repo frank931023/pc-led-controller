@@ -62,7 +62,7 @@ mcc/                    應用程式本體
   rig_survey.json         實測機台：房間尺寸、每台車量到的位置（cm）、規則。所有現場數字只寫在這裡（3D 房間的 Settings 直接改這份，git diff 看得到）
   scripts/                測試腳本（沒有 Pi 也能測整條 ACQUA → 控制中心）
     runner.py               一次跑一個、記錄 log、可停止；跑完把模擬設定還原
-    acqua.py                假的 ACQUA：照 ACQUA 的 HttpCrane 送 POST、每秒輪詢
+    acqua.py                假的 ACQUA：照 ACQUA 的 HttpCrane 先預檢、送 setup_id、每秒輪詢（用 ⚙ 的 Token）
     catalog.py              腳本本身（一個函式一個，用 @script 註冊）
   setups.py               存好的 setup（data/setups/）與內建範例（setup_library/），含 overlays
   setup_library/          內建範例 setup（唯讀）：MS Teams V5 的 14 個 test setup
@@ -73,6 +73,7 @@ mcc/                    應用程式本體
   pi_client.py            呼叫 Pi 的 HTTP（錯誤統一轉成 PiError，附帶它代表的裝置狀態）
   beszel.py               Beszel：健康資料、歷史、容器、與裝置清單雙向同步、agent 設定
   alerts.py               告警規則、觸發 / 解除判斷、webhook 通知（data/alerts.json）
+  acqua.py                ACQUA 的連線設定（data/acqua.json：IP + Token）、motion API 的 Token 檢查、作業結束的回報
   storage.py              data/ 下 JSON 檔的原子寫入
   web.py                  路由共用：JSON 回應、請求解析、輸入驗證
   routes/                 HTTP 路由，依功能分成 Blueprint
@@ -82,7 +83,8 @@ mcc/                    應用程式本體
     monitoring.py           健康監控：綁定 agent、歷史、容器、agent 設定
     alerts.py               告警規則與 webhook 測試
     room.py                 3D 房間頁、套用 setup、工作進度、存好的 setup、模擬開關
-    motion.py               給 ACQUA 的移動作業 API（/api/motion/jobs）：韌體數值 → 軸 → 同一個 setup 工作
+    motion.py               給 ACQUA 的移動作業 API（/api/motion/check、/api/motion/jobs）：setup_id → 存好的 setup → 同一個 setup 工作
+    settings.py             ⚙ Settings 的 API（/api/settings/acqua）
     scripts.py              測試腳本 API（/api/scripts）
     speakers.py             喇叭按鈕的規劃（/api/pi/<id>/speakers）
 templates/index.html    頁面骨架與對話框
@@ -99,6 +101,7 @@ static/js/              前端，依功能分檔、照順序載入、不需要 b
   park.js                 停車位置、Home & park
   speakers.js             Camera lift cart 的 Speakers 區塊：1–8 號喇叭按鈕、設定
   scripts.js              Test scripts 頁：執行腳本、看即時 log
+  settings.js             ⚙ Settings 頁：ACQUA 的 IP 和 Token、最近的回報
   main.js                 定時刷新、事件處理、啟動
   preview.js              只在 /preview 載入：假裝置、所有 API 在瀏覽器裡回答（按鈕不送任何指令）
 static/catalogs.json    各車按鈕清單（Pi 專案 commands.py 的複本）：Pi 還沒回應前先畫出按鈕（鎖住），以及 /preview
@@ -158,7 +161,7 @@ python app.py
    網頁直接讀它，見[裝置清單 = inventory.yml](#裝置清單--inventoryyml)
 4. **多台 Pi（推薦）**：用 [Ansible](#用-ansible-部署多台-pi) 一次部署——自動產生每台的 `.env`、啟用健康監控，第 5、6 步都不用做
 5. 手動的話：每台 Pi 照 Pi 專案 README 部署，`.env` 的 `PI_ID` 設成跟 inventory 的主機名稱一樣（例如 `pi-01`）
-6. （手動時選用）網頁左側 **⚙** 展開 **Pi deployed without Ansible?** 取得 agent 設定，貼到每台 Pi 的 `.env` 啟用健康監控
+6. （手動時選用）Monitoring 頁的 **Set up agents** 展開 **Pi deployed without Ansible?** 取得 agent 設定，貼到每台 Pi 的 `.env` 啟用健康監控
 
 ---
 
@@ -185,7 +188,7 @@ python app.py
 
 | 區塊 | 功能 |
 |---|---|
-| 左側欄 | **▦** Devices 頁、**◔** Monitoring 頁（紅色數字 = 目前的告警數）、**⬚** 3D 房間與 setup（見[3D 房間與 setup](#3d-房間與-setup)）、**⚙** 健康監控怎麼裝（`site.yml` 自動裝；沒用 Ansible 時的手動四行）、底部圓點 = 與控制中心伺服器的連線 |
+| 左側欄 | **▦** Devices 頁、**◔** Monitoring 頁（紅色數字 = 目前的告警數）、**⬚** 3D 房間與 setup（見[3D 房間與 setup](#3d-房間與-setup)）、**▷** 測試腳本、**⚙** Settings（ACQUA 那台電腦的 IP 和 Token、最近的回報，見 [API](#post-apimotionjobs給-acqua-automation-用)；健康監控怎麼裝改到 Monitoring 頁的 **Set up agents**）、底部圓點 = 與控制中心伺服器的連線 |
 | 裝置清單 | 就是 `deploy/ansible/inventory.yml` 裡的 Pi（見[裝置清單 = inventory.yml](#裝置清單--inventoryyml)），沒填 `ansible_host` 的顯示 **No IP yet**；inventory 有錯（找不到檔案、車種打錯、兩台同 IP）時清單上方顯示紅框；點一台切換右邊面板；顯示狀態徽章、IP、CPU／溫度、⚠ 告警數；正在跑指令時圓點變成轉圈 |
 | Check all positions | **不會動**，所以不跳確認。問每台有 IP 的裝置每一軸在哪裡（`SXP` / `SYP` / `SZP` / `RP` / `EGP` / `TP`，那台指令表裡的位置查詢），右邊跳出一個**不擋操作的面板**：一台一台填進來，每軸列出指令、韌體的原始回答、狀態。回答位置 = **Known**，已 Home：數字（升降是絕對位置，不用 Home；Camera lift 的攝影機滑軌 `SXP` 只會回 0 或最遠端，兩個都是位置）、Dixie 旋轉 `Rotation: T` / `B`；回答別的（`Slider_X needs homing`、`Rotation: U`）= **Needs Home**；Pi 連不到、忙、韌體回 `ERROR` = **No answer**（第一個失敗之後那台其餘的軸就不再問）。**Known 的軸記進控制中心**：那一軸算已歸位、位置就是韌體回答的那個（左 / 右、上 / 下也一樣），所以在 Pi 網頁或腳本做的 Home，Check 一次之後 3D 房間和 Live 也知道。桌子的 `TP` 例外：韌體回的是高度 ÷ 586（0 或 1），只證明 Home 過，記成已歸位、高度和打開 / 收起不改。上方只寫 `n% not done`（每一軸都知道位置時是綠色的 `0% not done`）和進度條，每一軸的回答在各台底下；點裝置名稱打開那台；**Check again** 重問、× 關閉。3D 房間側欄最上面也有同一顆（同一個面板）。見[歸位與停車位置](#歸位與停車位置) |
 | Test all connections | 先跳確認視窗說明會做什麼（不會動），再測試所有有 IP 的裝置，結束時顯示「幾台 online」 |
@@ -386,8 +389,9 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
   - 也可以選一個存好的 setup **Apply to the rig**，或把目前實機位置存成 setup；確認清單是控制中心排好的計畫
     （含自動插入的 HAT 轉動，每一步寫原因，例如 `turns to face Rear table cart first (Never backs into a table)`）
 
-**setup 由這個專案執行**：ACQUA Automation 送「擺位名稱 + 每台 Pi 的目標（韌體數值）」到
-`POST /api/motion/jobs`，再每秒輪詢直到完成，見 [API](#post-apimotionjobs給-acqua-automation-用)。
+**setup 由這個專案執行**：ACQUA Automation 只送擺位名稱（`setup_id`，這裡存的 setup 的 id 或名稱）到
+`POST /api/motion/jobs`，再每秒輪詢直到完成，見 [API](#post-apimotionjobs給-acqua-automation-用)；
+ACQUA 那台電腦的 IP 和 Token 在左側欄 **⚙** 設定。
 （`POST /api/room/apply` 是同一件事、用房間座標 cm / 度和軸 id 表示，3D 房間用它。）
 控制中心負責：
 
@@ -428,9 +432,12 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 （直接寫進 `mcc/rig_survey.json`，見下面「追蹤點」那段最後）。其他的（規則、車、軸、說明）直接編輯同一個檔案，也是幾秒內生效；寫壞時會沿用上一版並在 3D 房間顯示錯誤。
 下面這些也算寫壞，錯誤訊息會說是哪一台哪一軸：韌體軸跟單位不合、量到的 `fw` 範圍和韌體接受的範圍
 （例如 `TO` 725 ~ 775 mm）沒有重疊、同一台車兩根軸用同一個韌體軸、同一台 Pi 出現在兩台車。
-⚠️ ACQUA 是用「Pi + 指令」送目標（韌體數值）的，不受房間座標影響；但車和 Pi 的對應改了，ACQUA 的 `acqua/crane.py` 也要改成一樣。
+ACQUA 只送擺位名稱，車、軸、Pi 的對應改了 ACQUA 不用跟著改。
 
 #### 工作視窗（ACQUA 送擺位時跳出來）
+
+⚙ 的 **Ask before running** 開著時，ACQUA 的作業先以 **Run / Cancel** 的 modal 出現（見 [API](#post-apimotionjobs給-acqua-automation-用)），
+按 Run 之後才是下面的進度視窗。
 
 每一頁（儀表板、3D 房間）都有。有 setup 工作時：
 
@@ -460,18 +467,19 @@ SPEAKERS  to the middle at [130] cm  Update                 Settings
 #### 測試腳本（左側欄 ▷）
 
 沒有 Pi 也能把「ACQUA → 控制中心」整條路跑一遍。每個腳本都扮演 ACQUA：照 ACQUA 的格式
-`POST /api/motion/jobs`、每秒輪詢，並檢查 ACQUA 會依賴的結果。跑的時候自動開模擬，跑完把模擬設定還原。
+先 `POST /api/motion/check`、再 `POST /api/motion/jobs`（送範例 setup 的 id）、每秒輪詢，並檢查 ACQUA 會依賴的結果。
+用 ⚙ 設定的 Token，所以**要先在 ⚙ 設定 ACQUA**，否則每個腳本都會拿到 `503`。不送 `report_url`（這裡沒有 ACQUA 收）。
+跑的時候自動開模擬、每一軸當成已 Home 且位置已知，跑完把模擬設定還原。
 
 | 腳本 | 測什麼 |
 |---|---|
-| ACQUA sends one setup | 送一個擺位（第一個 Teams 範例），等到 done，回報的位置 = 送出的目標 |
-| Every example setup, one after another | 14 個 Teams 範例依序送，前一個 done 才送下一個 |
-| The same setup twice | 第二次全部已到位：馬上 done、一軸都不動 |
-| A move fails halfway | 第 2 軸回「Exceeded Max travel.」：ACQUA 拿到 error 和看得懂的原因、後面的軸跳過、失敗的軸不算到位 |
+| ACQUA sends one setup | 第一個現在走得了的範例：預檢、送出、等到 done，之後再預檢一次 = 0 軸要動（每根軸都在 setup 說的位置） |
+| Every example setup, one after another | 14 個 Teams 範例依序：每個先預檢，前一個 done 才送下一個；從當下位置被拒絕的寫出原因、整個算失敗 |
+| The same setup twice | 第二次用大寫送（名稱大小寫不分），全部已到位：馬上 done、一軸都不動 |
+| A move fails halfway | 第 2 軸回「Exceeded Max travel.」：ACQUA 拿到 error 和看得懂的原因、後面的軸跳過、失敗的軸不在 setup 的位置 |
 | Stop a setup halfway | 第 2 軸移動中按停止：那一軸走完、後面跳過、ACQUA 看到 aborted |
-| A second setup while one is still moving | 第一個還在跑時再送：回 409，第一個不受影響 |
-| Bad requests are refused | 不存在的 Pi、不認得的指令、行程 ±1 的邊界、文字數字、true、空的、不是 JSON：全部 400 且沒有工作開始 |
-| Both ends of the travel | 行程的兩端（0 mm 和最遠）都接受、都到得了 |
+| A second setup while one is still moving | 第一個還在跑時預檢、再送：都回 409，第一個不受影響 |
+| Bad requests are refused | 沒有 / 不合規則的 `setup_id`、不存在的 setup、不是 http 的 `report_url`、不是 JSON、沒帶 / 帶錯 Token：各自 400 / 404 / 401 且沒有工作開始 |
 | Wait for you: Mark as done | 手動模式：視窗跳出等你按（標 **needs you**） |
 
 右邊顯示即時 log（✓ 通過、✗ 失敗、每次輪詢的進度），上方可選速度。一次只能跑一個；有真的 setup 在動時不能跑。
@@ -709,7 +717,7 @@ z = 參考點 z + above
 agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，不需要在 Beszel 網頁上手動新增系統。
 
 **沒用 Ansible 部署的 Pi**（備用做法）：用 PC 的區網 IP 開控制中心（不要用 localhost，否則給 Pi 的 `HUB_URL`
-會指向 Pi 自己，視窗會警告；或在 `.env` 設 `BESZEL_PUBLIC_URL`），點左側 **⚙**，展開
+會指向 Pi 自己，視窗會警告；或在 `.env` 設 `BESZEL_PUBLIC_URL`），在 Monitoring 頁按 **Set up agents**，展開
 **Pi deployed without Ansible?**，按 **Copy** 複製那四行貼到 Pi 專案的 `.env`，確認 `PI_ID` 等於 Device ID，
 再 `docker compose up -d`。也可以直接開 `http://<PC IP>:5001/#monitoring`。之後用 Ansible 部署那台時，`.env` 會被覆蓋。
 
@@ -773,7 +781,7 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `INVENTORY_FILE` | 裝置清單（Ansible inventory）的位置；Docker 裡是掛進來的 `deploy/ansible` | `deploy/ansible/inventory.yml` |
 | `DATA_DIR` | `data/` 的位置（舊的 `CONFIG_FILE=/app/data/pi_config.json` 也還認得，取它的目錄） | `data` |
 | `FLASK_DEBUG` | Flask debug 模式（只影響 `python app.py`），**請保持 `0`** | `0` |
-| `API_TOKEN` | 選填。設定後，所有會改變東西的 API（和 agent 設定）都要帶 `Authorization: Bearer <API_TOKEN>`；網頁第一次操作時會要求輸入並記在瀏覽器裡 | 空（不驗證） |
+| `API_TOKEN` | 選填。設定後，所有會改變東西的 API（和 agent 設定）都要帶 `Authorization: Bearer <API_TOKEN>`；網頁第一次操作時會要求輸入並記在瀏覽器裡。`/api/motion/*` 不看它，看 ⚙ 設定的 ACQUA Token | 空（不驗證） |
 | `DEFAULT_COMMAND_TIMEOUT` / `MAX_COMMAND_TIMEOUT` | 指令逾時預設值與上限（秒）。每台 Pi 會在 `/api/status` 回報自己的值並以 Pi 為準，這兩個只在還沒成功檢測過那台時使用 | `130` / `300` |
 | `DOCKER_SUBNET` | Docker 內部網路的子網段，跟實體 LAN 撞網段時才需要改 | `192.168.250.0/24` |
 | `BESZEL_EMAIL` | Beszel 管理員帳號；控制中心也用它讀健康資料 | `admin@example.com` |
@@ -860,8 +868,12 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 | `GET` | `/api/alerts` | 告警規則、觸發中的告警、最近的觸發 / 解除紀錄 |
 | `PUT` | `/api/alerts` | 儲存告警規則 / webhook URL |
 | `POST` | `/api/alerts/test` | 對 webhook 送一則測試訊息 |
-| `POST` | `/api/motion/jobs` | **ACQUA 送擺位**：`{label, targets: {pi: {SZMA: 350}}}`，馬上回 `job_id` |
+| `POST` | `/api/motion/check` | **ACQUA 預檢**：`{setup_id}`，什麼都不動，`200` = 現在送得出去（要 ACQUA 的 Token） |
+| `POST` | `/api/motion/jobs` | **ACQUA 送擺位**：`{setup_id, request_id, report_url}`，馬上回 `job_id`；結束時回報給 ⚙ 綁定的 IP |
 | `GET` | `/api/motion/jobs/<id>` | ACQUA 輪詢：`running` / `done` / `error` / `aborted` + `positions` |
+| `GET`/`PUT` | `/api/settings/acqua` | ⚙ Settings：ACQUA 的 PC、Token、Ask before running（`{host, token, ask}`；Token 永遠不回傳，只回 `token_set`）、最近的回報 |
+| `POST` | `/api/room/jobs/<id>/run` | modal 的 **Run**：等著的作業重新檢查後開始（`202`）；被拒絕回原因、繼續等 |
+| `POST` | `/api/room/jobs/<id>/cancel` | modal 的 **Cancel**：等著的作業取消（ACQUA 拿到 `aborted`） |
 | `GET` | `/api/room/axes` | 軸對應表（順序 = 移動順序） |
 | `GET` | `/api/room/survey` | 實測機台（cm）：每根軸的兩端、Home 端與座標、`scale`、推估標記、規則、追蹤點 |
 | `PATCH` | `/api/room/survey/carts/<id>` | 3D 房間改一台車的數字（都任選）：`{"tracked_point": {"distance": 15, "above": 57}, "rotation_radius": 30, "offsets": {"speaker_height": 13}, "points": {"x": [{"fw": 0, "cm": 30, "from": "left"}, {"fw": 2808, "cm": 30, "from": "right"}]}, "fixed": {"y": {"cm": 17, "from": "elevator"}}, "places": {"cameras": {"left": {"x": {"cm": 193.5, "from": "left"}}}}}`。cm 0 ~ 500（`above` −500 ~ 500）；`points` 要送那根軸全部的點、cm 不能超出房間、`fw` 在那個 channel 的範圍內（例如 `E` 82 ~ 182）；`fixed` / `places` 是離 `from` 牆幾 cm（`from` 要是那根軸的牆）；`fixed` / `places` / offsets 只能改那台車已經有的、不能超出房間；指向某面牆的 offset（喇叭前端、螢幕正面）從車能在的任何位置量都不能穿過那面牆。喇叭兩列底面到底面不能小於喇叭高度。寫進 `mcc/rig_survey.json`（原地寫，保留排版和換行），回新的 survey；不合規則回 `400`、有 job 在跑回 `409`，什麼都不存 |
@@ -1083,60 +1095,82 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
 
 ### `POST /api/motion/jobs`（給 ACQUA Automation 用）
 
-規格在 ACQUA 專案的 `docs/MCC_MOTION_API.md`，ACQUA 的 `acqua/crane.py`（`HttpCrane`）就是照這個送：
+規格在 ACQUA 專案的 `docs/MCC_MOTION_API.md`，ACQUA 的 `acqua/crane.py`（`HttpCrane`）就是照這個送。
+**ACQUA 只送擺位名稱**（`setup_id`）；哪些軸、什麼順序、會不會撞、有沒有歸位，全部由控制中心決定，
+跟 3D 房間的 Apply 走**同一個 setup 工作**。
+
+**綁定 ACQUA（⚙ Settings）**：左側欄 **⚙** 填 ACQUA 那台電腦的 IP（或主機名稱）和 Token，Save。
+存在 `data/acqua.json`（不進 git）；ACQUA 的 ⚙ 設定頁 Token 欄填**同一個值**。
+
+- `/api/motion/*` 每個請求都要 `Authorization: Bearer <Token>`：沒帶或帶錯 `401`；還沒在 ⚙ 設定 IP + Token 時一律 `503`，誰都不收
+- 為什麼不只看來源 IP：Docker Desktop 會把每個連進來的連線改成它自己的 gateway（`172.17.0.1`），控制中心看不到真正的來源
+- IP 用在**回報**：作業結束只回報給那台電腦（見下面）
+- 這個 Token 跟 `.env` 的 `API_TOKEN` 是兩回事：motion API 只認 ACQUA 的 Token；其他 API 照舊看 `API_TOKEN`
+- 網頁不顯示存好的 Token；Token 欄空著按 Save = 保留原本的，PC 欄清空 = 解除綁定
+- **Ask before running**（預設打勾）：ACQUA 送來的作業先不動，Devices 頁和 3D 房間**每一頁都跳 modal**
+  （setup 名稱、誰送的、每一步從哪到哪、倒數），只有 **Run** / **Cancel** 兩個按鈕，Esc 或點外面關不掉；
+  在任何一頁按都算數，其他頁跟著關。按 Run 時**重新檢查、重新規劃一次**（等的時候 rig 可能變了）：
+  被拒絕就照樣等，modal 顯示原因，修好（Home、Check all positions）再按 Run。等的時候那台 Pi 不鎖，可以去修。
+  **5 分鐘沒人按自動取消**。取消掉 ACQUA 拿到 `aborted` 和原因（`Cancelled on the control center` /
+  `No one pressed Run on the control center within 5 min`）。取消勾選 = 收到就跑（全自動）。
+  沒有東西要動的 setup 直接 done、不問；預檢不問；測試腳本跑的時候不問（它扮演 ACQUA，跑完恢復）
+
+**預檢** `POST /api/motion/check {"setup_id": "RR_2m3"}`：**什麼都不動**，回 `200 {"setup_id", "steps", "eta_seconds"}` = 現在送得出去；
+不行時回的錯誤跟送作業一模一樣（下表）。ACQUA 按 Run 之前會對每個用到的擺位各問一次。
+
+**送作業**：
 
 ```json
-{ "label": "location2",
-  "targets": { "pi-05": { "SXMA": 300, "SYMA": 1100, "SZMA": 450, "RM": 0 },
-               "pi-01": { "ESP": 120 } } }
+{ "setup_id": "RR_2m3", "request_id": "18f3a2b4c5d",
+  "report_url": "http://192.168.1.20:5000/acqua/api/mcc/report" }
 ```
 
-指令鍵就是韌體的**絕對移動指令**：
+- `setup_id`：這裡存的 setup 的 **id 或名稱，大小寫不分**（先比 id 再比名稱）。ACQUA 的名稱規則：英文字母、數字、`_`、`-`，
+  1–32 字，字母或數字開頭（不能有空白）。所以 3D 房間存給 ACQUA 用的 setup，名稱要照這個規則取（例如 `RR_2m3`），
+  範例 setup 用 id（例如 `teams-v5-01`）
+- `request_id`：ACQUA 的作業編號，回報時原樣帶回
+- `report_url`：只取它的 **port 和路徑**，主機一律換成 ⚙ 綁定的 IP（沒寫 port 用 5000）；不帶就不回報
+- 其他欄位忽略
 
-| 鍵 | 軸 | 數值 |
-|---|---|---|
-| `SXMA` / `SYMA` / `SZMA` | 滑軌 | 離歸位開關幾 mm |
-| `RM` | 旋轉（HAT、ceiling cart） | 角度，-180 ~ 180 |
-| `ESP` | Camera lift 升降 | 韌體數值 82 ~ 182（不是離地 cm：82 → 喇叭 7、8 底面 26 cm、182 → 125 cm） |
-| `TO` | 桌面打開的高度（table cart） | mm，725 ~ 775 |
+先全部檢查，有任何一項不通過就整個拒絕、一軸都不動，`error` 是一句看得懂的原因（ACQUA 會原樣顯示）：
 
-⚠️ 舊的 `SXM` / `SYM` / `SZM` / `TM` 已經不收（回 `400`，訊息會列出正確的鍵）；ACQUA 的 `acqua/crane.py` 要改成上面的鍵，
-裝置 ID 也要用 `pi-01` ~ `pi-07`。
+| 狀態碼 | 什麼時候 |
+|---|---|
+| `400` | 不是 JSON 物件、沒有 `setup_id`、`setup_id` 不合名稱規則、`report_url` 不是 `http://…`、setup 裡的軸超出行程、違反順序規則 |
+| `401` | 沒帶或帶錯 Token |
+| `404` | 沒有這個 setup |
+| `409` | 已經有工作在跑、某台裝置正在執行別的指令、有軸自 Arduino 重開後還沒 Home、**有任何一台車有軸位置未知**（`Cart B: Z not known`：先 Check all positions 或 Home）、兩個 setup 同名 |
+| `503` | ⚙ 還沒設定 ACQUA、某台裝置不在清單 / offline / no-arduino、某根軸還沒量完（`rig_survey.json` 還有 `estimated`） |
 
-收到之後控制中心這樣處理：
+通過就照軸對應表的順序**一次一軸**（不會自動歸位；已經在目標的軸不送指令），回 `202 {"status": "success", "job_id": "4766a66731a7"}`。
 
-1. **翻譯**：每個「裝置 + 指令」對照軸對應表（`rig_survey.json`；`pi-05` + `SZMA` → `hat.z`），
-   韌體數值換回房間 cm / 度，交給和 3D 房間**同一個 setup 工作**。送來的順序不重要
-2. **先全部檢查**，有任何一項不通過就整個拒絕、一軸都不動，`error` 是一句看得懂的原因（ACQUA 會照抄記錄）：
-
-   | 狀態碼 | 什麼時候 |
-   |---|---|
-   | `400` | 裝置不在軸對應表（例如 `pi-003`）、不認得的指令鍵、那台 Pi 沒有這個軸、不是數字、超出行程或韌體範圍（例如 `ESP,200`） |
-   | `409` | 已經有工作在跑、某台裝置正在執行別的指令（例如有人在網頁手動操作）、**某根軸自 Arduino 重開後還沒 Home**（`error` 寫是哪根、要按哪個 Home） |
-   | `503` | 某台裝置不在清單 / offline / no-arduino，或某根軸還沒量完（`rig_survey.json` 裡還有 `estimated`） |
-   | `401` | 有設 `API_TOKEN` 但沒帶或帶錯 |
-
-3. **執行**：照軸對應表的順序**一次一軸**；不會自動歸位（還沒歸位的軸在第 2 步就被拒絕）；已經在目標的軸不送指令
-4. 回 `202 {"status": "success", "job_id": "4766a66731a7"}`
-
-然後 ACQUA 每秒 `GET /api/motion/jobs/<job_id>`：
+然後 ACQUA 每秒 `GET /api/motion/jobs/<job_id>`（也要 Token）：
 
 ```json
 { "status": "success",
-  "job": { "job_id": "4766a66731a7", "label": "location2", "state": "done", "error": null,
+  "job": { "job_id": "4766a66731a7", "setup_id": "RR_2m3", "request_id": "18f3a2b4c5d", "label": "RR_2m3",
+           "state": "done", "error": null,
            "positions": { "pi-05": { "SXMA": 300, "SYMA": 1100, "SZMA": 450, "RM": 0 }, "pi-01": { "ESP": 120 } },
            "progress": { "done": 5, "total": 5, "unchanged": 0 }, "eta_seconds": 36.0,
            "simulated": false } }
 ```
 
-- `state`：`running` → `done` / `error` / `aborted`（不會出現 `queued`，收到就開始）
+- `state`：`queued`（Ask before running 開著、等人按 Run）→ `running` → `done` / `error` / `aborted`；
+  關掉時不會出現 `queued`，收到就開始
 - `done` 的條件：每個指令都回 `OK`。韌體回 `ERROR`（超出範圍、超出行程）就是 `error`，例如 `"pi-05 HAT cart — Z: SZMA,450: beyond the calibrated travel (...)"`
-- `positions` 只在結束時給：每根要求的軸最後在哪（韌體數值）；失敗那一軸位置未知就不列
-- `progress`、`eta_seconds`、`simulated` 是額外資訊，ACQUA 不需要讀
+- `positions` 只在結束時給：setup 裡每根軸最後在哪（每台 Pi 的韌體數值）；失敗那一軸位置未知就不列
+- `label`（setup 名稱）、`positions`、`progress`、`eta_seconds`、`simulated` 是額外資訊，ACQUA 不讀
 - 找不到 job（控制中心重啟過）回 `404`
 
-> ⚠️ ACQUA 的 `acqua/crane.py` 目前寫 `pi-001` ~ `pi-007`，這邊是 `pi-01` ~ `pi-07`，要改成兩位數才對得上
-> （現在送三位數會回 `400 "pi-003: no such device"`）。
+**回報**：作業結束（`done` / `error` / `aborted`，包括一送來就 done 的）時，控制中心
+`POST http://<綁定的 IP>:<report_url 的 port><report_url 的路徑>`，帶 `Authorization: Bearer <Token>`：
+
+```json
+{ "request_id": "18f3a2b4c5d", "job_id": "4766a66731a7", "setup_id": "RR_2m3", "state": "done", "error": null }
+```
+
+送一次、等 5 秒；送不到不重送、不影響作業（ACQUA 目前只記錄，成功與否以輪詢為準）。最近 10 筆顯示在 ⚙ 的 **Reports**
+（`HTTP 200` 或 `not delivered: …`）。⚠️ ACQUA 預設只聽 `127.0.0.1`，要在它的 `.env` 設 `ACQUA_WEB_HOST=0.0.0.0` 才收得到。
 
 ### `POST /api/room/apply`（3D 房間 / 用房間座標表示的 setup）
 
@@ -1152,7 +1186,8 @@ agent 用的是 hub 的**永久 universal token**，連進來時自動註冊，�
   - `400`：違反順序規則 → `problems` 例如 `Y: Front table ≥ HAT ≥ Rear table: moving … leaves … behind …`（途中才違反的加 `on the way`）
   - `409`：有 setup 正在跑、裝置正在執行別的指令 → `problems` 列出每一台；
     有軸自 Arduino 重開後還沒 Home → `problems` 是 `Not homed: <軸> (<裝置> <Home 指令>)`；
-    順序規則裡有車位置未知 → `where <軸> is, is not known`
+    **任何一台車有軸位置未知**（Home 之後也不知道的：升降、Dixie 攝影機、Calibrate 過的軸）→ `<車>: <軸> not known`，
+    先 **Check all positions**（什麼都不動）或 Home 那台車；收起的桌子的高度不算
   - `503`：裝置不在清單 / 不在線上，或軸還沒量完（`rig_survey.json` 還有 `estimated`）→ `problems` 列出
 - `"check": true`：同樣的檢查，通過就回 `200` 和會執行的 job（`check: true`），**什麼都不動**（3D 房間跳確認視窗前先問這個）
 - 通過就回 `202` 和 job（這時還沒動完）：

@@ -6,6 +6,7 @@ routes read them as `services.store`, `services.monitor`, ... (tests swap them o
 import logging
 import os
 
+from .acqua import AcquaLink
 from .alerts import AlertEngine
 from .beszel import BeszelClient, BeszelSync
 from .devices import DeviceStore
@@ -28,10 +29,11 @@ alerts = None       # alerts.AlertEngine    — alert rules and active alerts
 room = None         # room.Room             — axis table, homed state, setup jobs
 setups = None       # setups.SetupStore     — saved setups (data/setups/)
 scripts = None      # scripts.ScriptRunner  — test scripts (Scripts page)
+acqua = None        # acqua.AcquaLink       — ACQUA's PC + token (⚙ Settings), job reports
 
 
 def init(app_settings):
-    global settings, store, monitor, health, alerts, room, setups, scripts
+    global settings, store, monitor, health, alerts, room, setups, scripts, acqua
     settings = app_settings
     # The Pis are the ones in deploy/ansible/inventory.yml (read again whenever it changes).
     store = DeviceStore(settings.settings_file, Inventory(settings.inventory_file),
@@ -42,6 +44,8 @@ def init(app_settings):
     health.on_sync = alerts.evaluate      # alerts are re-evaluated after every health sync
     room = Room(RoomConfig(settings.survey_file), RoomState(settings.room_state_file),
                 Simulation(settings.simulation_file))
+    acqua = AcquaLink(settings.acqua_file)
+    room.on_finish = acqua.job_ended      # a finished ACQUA job is reported to ACQUA's PC
     setups = SetupStore(settings.setups_dir, SETUP_LIBRARY)
     _migrate_setups()
     scripts = ScriptRunner(SCRIPTS)

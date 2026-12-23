@@ -11,6 +11,7 @@
  *   monitoring.js  Monitoring page, containers, alert rules
  *   park.js        parking position, "Home & park"
  *   scripts.js     Test scripts page: run a script, follow its log
+ *   settings.js    Settings page: the ACQUA PC and its token, the reports sent to it
  *   main.js        views, refresh loop, the one delegated event handler, start-up
  * They share one global scope; only main.js runs code at load time.
  *

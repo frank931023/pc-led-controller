@@ -347,8 +347,7 @@ def test_with_a_gap_each_cart_stays_that_far_ahead():
 
 def test_a_step_closer_than_the_gap_is_refused(rig):
     write_survey(rig, with_rules({**ORDER, 'gap': 0.3}))
-    rig.home('pi-01', 'SYH')
-    rig.home('pi-02', 'SZH')                        # a.lift 0.5, b.z 0
+    rig.ready()                                     # a.lift 0.5, b.z 0
     resp = apply(rig, {'b.z': 0.7})
     assert resp.status_code == 400 and rig.sent == []
     assert resp.get_json()['problems'] == [
@@ -365,8 +364,7 @@ def test_the_real_rig_keeps_ceiling_and_table_carts_in_order_along_y():
 
 def test_a_setup_that_breaks_the_order_is_refused(rig):
     write_survey(rig, with_rules(ORDER))
-    rig.home('pi-01', 'SYH')
-    rig.home('pi-02', 'SZH')                        # a.lift 0.5, b.z 0: B is below A already
+    rig.ready()                                     # a.lift 0.5, b.z 0: B is below A already
     resp = apply(rig, {'a.lift': 1.0, 'b.z': 0.5})
     assert resp.status_code == 400 and rig.sent == []
     assert resp.get_json()['problems'] == [
@@ -380,8 +378,7 @@ def test_a_setup_listed_as_ending_out_of_order_is_refused_wherever_the_carts_sta
     setup = {'a.lift': 1.0, 'b.z': 0.5}
     assert ends_out_of_order(survey, {a.id: a for a in survey.axes()}, setup) == refused(survey, setup) == [
         'Z: B ≥ A: Cart B — Z at 0.5 cm ends behind Cart A — lift at 1 cm']
-    rig.home('pi-01', 'SYH')
-    rig.home('pi-02', 'SZH')
+    rig.ready()
     for b_start in (0.5, 1.5):                      # B level with A at Home (0.5), then above where A goes
         assert finished(rig, apply(rig, {'b.z': b_start}).get_json()['job']['id'])['state'] == 'done'
         rig.sent.clear()
@@ -392,8 +389,7 @@ def test_a_setup_listed_as_ending_out_of_order_is_refused_wherever_the_carts_sta
 def test_every_step_is_checked_not_only_the_end(rig):
     """b.z comes after a.lift in the axis table: lifting A first would pass B on the way."""
     write_survey(rig, with_rules(ORDER))
-    rig.home('pi-01', 'SYH')
-    rig.home('pi-02', 'SZH')
+    rig.ready()
     resp = apply(rig, {'b.z': 1.5, 'a.lift': 1.2})
     assert resp.status_code == 400
     assert resp.get_json()['problems'][0].endswith('on the way (the axes move one at a time, in axis-table order)')
@@ -404,14 +400,14 @@ def test_every_step_is_checked_not_only_the_end(rig):
 
 def test_a_cart_whose_place_is_unknown_cannot_be_passed(rig):
     write_survey(rig, with_rules(ORDER))
-    rig.home('pi-01', 'SYH')                        # B not homed: where it is is not known
+    rig.ready('pi-02 SZ')                           # B not homed: where it is is not known
     resp = apply(rig, {'a.lift': 0.6})
-    assert resp.status_code == 409 and 'where Cart B — Z is, is not known' in resp.get_json()['problems'][0]
+    assert resp.status_code == 409 and resp.get_json()['problems'] == ['Cart B: Z not known'] and rig.sent == []
 
 
 def test_axes_outside_the_rule_are_not_checked(rig):
     write_survey(rig, with_rules(ORDER))
-    rig.home('pi-01', 'SXH')
+    rig.ready()
     assert finished(rig, apply(rig, {'a.x': 0.5}).get_json()['job']['id'])['state'] == 'done'
 
 
@@ -551,7 +547,7 @@ def test_plus_90_is_a_wall_next_to_zero():
 
 def test_a_check_plans_the_job_and_moves_nothing(rig):
     """The 3D room asks "check": true before its confirmation dialog: the same plan, nothing sent."""
-    rig.home('pi-01', 'SYH')
+    rig.ready()
     resp = rig.client.post('/api/room/move', json={'axis': 'a.lift', 'target': 1.0, 'check': True})
     assert resp.status_code == 200 and resp.get_json()['check'] is True
     job = resp.get_json()['job']
@@ -561,9 +557,9 @@ def test_a_check_plans_the_job_and_moves_nothing(rig):
 
 def test_a_check_refuses_what_the_move_would(rig):
     write_survey(rig, with_rules(ORDER))
-    rig.home('pi-01', 'SYH')
+    rig.ready('pi-02 SZ')
     unknown = apply(rig, {'a.lift': 0.6}, check=True)                 # B not homed
-    assert unknown.status_code == 409 and 'where Cart B — Z is, is not known' in unknown.get_json()['problems'][0]
+    assert unknown.status_code == 409 and unknown.get_json()['problems'] == ['Cart B: Z not known']
     rig.home('pi-02', 'SZH')
     broken = apply(rig, {'a.lift': 1.0}, check=True)
     assert broken.status_code == 400 and broken.get_json()['problems'][0].startswith('Z: B ≥ A')
@@ -645,6 +641,10 @@ def test_home_in_simulation_uses_the_catalog_copy_and_sends_nothing(rig):
     assert job['state'] == 'done' and [s['command'] for s in job['steps']] == ['SXH'] and rig.sent == []
     live = rig.client.get('/api/room/live').get_json()['axes']
     assert live['a.x']['homed'] and live['a.x']['known'] and not live['a.lift']['homed']
+    resp = apply(rig, {'a.x': 0.5})                                   # the other carts are not known yet
+    assert resp.status_code == 409 and resp.get_json()['problems'] == ['Cart A: lift, cam not known',
+                                                                       'Cart B: Z, lift not known']
+    services.room.home_all_simulated()
     assert finished(rig, apply(rig, {'a.x': 0.5}).get_json()['job']['id'])['state'] == 'done'
 
 

@@ -273,6 +273,19 @@ class SetupStore:
         except (OSError, ValueError):
             return self._library().get(setup_id)
 
+    def find(self, name):
+        """The setup ACQUA means by `name` (its setup_id): the one with that id, else with that name,
+        case not counted. None when there is none; SetupError when two setups go by it."""
+        key = str(name).casefold()
+        setups = self.list()
+        for field in ('id', 'name'):
+            hits = [s for s in setups if str(s.get(field) or '').casefold() == key]
+            if len(hits) > 1:
+                raise SetupError(f'{len(hits)} setups are called "{name}": rename all but one')
+            if hits:
+                return hits[0]
+        return None
+
     def is_library(self, setup_id):
         return setup_id in self._library() and not os.path.isfile(self._path(setup_id))
 

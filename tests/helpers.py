@@ -89,12 +89,26 @@ def finished(rig, job_id, timeout=5):
 
 # ----- ACQUA's API (/api/motion/...) -----
 
-def motion(rig, targets, label='location2', **extra):
-    return rig.client.post('/api/motion/jobs', json={'label': label, 'targets': targets, **extra})
+ACQUA_TOKEN = 'acqua-test-token'               # the rig fixture's ⚙ Settings: ACQUA on acqua.test
+ACQUA = {'Authorization': f'Bearer {ACQUA_TOKEN}'}
+
+
+def save_setup(setup_id, axes, name=None):
+    """A setup saved on the control center (room units), as the 3D room saves one."""
+    from mcc import services
+    os.makedirs(services.setups.dir, exist_ok=True)
+    with open(os.path.join(services.setups.dir, f'{setup_id}.json'), 'w', encoding='utf-8') as f:
+        json.dump({'id': setup_id, 'name': name or setup_id, 'axes': axes}, f)
+
+
+def motion(rig, axes, setup_id='location2', **extra):
+    """ACQUA asks for a setup by its name; it is saved here first with these axes."""
+    save_setup(setup_id, axes)
+    return rig.client.post('/api/motion/jobs', json={'setup_id': setup_id, **extra}, headers=ACQUA)
 
 
 def motion_job(rig, job_id):
-    return rig.client.get(f'/api/motion/jobs/{job_id}').get_json()['job']
+    return rig.client.get(f'/api/motion/jobs/{job_id}', headers=ACQUA).get_json()['job']
 
 
 def motion_finished(rig, job_id, timeout=5):

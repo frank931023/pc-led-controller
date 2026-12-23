@@ -34,7 +34,14 @@ def live(rig):
     return rig.client.get('/api/room/live').get_json()['axes']
 
 
+def ready_open(rig):
+    """Homed and known, the table open at 75 cm (TO,755 sent from the Devices page)."""
+    rig.ready()
+    rig.home('pi-02', 'TO,755')
+
+
 def test_folding_sends_its_own_command_and_needs_no_home(table):
+    ready_open(table)
     job = finished(table, apply(table, {'b.table': 'folded'}).get_json()['job']['id'])
     assert job['state'] == 'done' and table.commands() == ['TF']
     assert live(table)['b.table'] == {'value': 'folded', 'estimated': False, 'known': True, 'homed': True,
@@ -49,7 +56,7 @@ def test_opening_needs_the_height_it_opens_to(table):
 
 
 def test_opening_is_setting_the_height(table):
-    table.home('pi-02', 'TH')
+    table.ready()                                                     # folded after TH
     job = finished(table, apply(table, {'b.table': 'open', 'b.top': 75}).get_json()['job']['id'])
     assert job['state'] == 'done' and table.commands() == ['TO,755']      # 72 cm at 725
     assert [s['axis'] for s in job['steps']] == ['b.top']             # "open" itself sends nothing
@@ -57,6 +64,7 @@ def test_opening_is_setting_the_height(table):
 
 
 def test_a_folded_setup_drops_the_height(table):
+    ready_open(table)
     job = finished(table, apply(table, {'b.table': 'folded', 'b.top': 75}).get_json()['job']['id'])
     assert table.commands() == ['TF'] and [s['axis'] for s in job['steps']] == ['b.table']
 
@@ -82,6 +90,7 @@ def test_opening_at_the_height_it_already_has_still_moves(table):
 
 
 def test_home_leaves_the_rail_at_the_end_the_survey_says(table):
+    table.ready()
     table.home('pi-02', 'SYH')                                        # b.y homes at its maximum
     assert live(table)['b.y'] == {'value': 2.0, 'estimated': False, 'known': True, 'homed': True, 'ready': True}
     job = finished(table, apply(table, {'b.y': 1.5}).get_json()['job']['id'])

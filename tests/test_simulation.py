@@ -141,7 +141,11 @@ def test_simulation_moves_nothing_before_it_is_homed_as_the_rig(rig):
 
 
 def test_camera_elevator_has_nothing_to_home(rig):
+    """Not homed is never its reason; it waits only until every cart is known, as every axis does."""
     simulate(rig, homed=False, mode='auto', speed=100)
+    resp = apply(rig, {'a.cam': 1.2})
+    assert resp.status_code == 409 and not any('Not homed' in p for p in resp.get_json()['problems'])
+    services.room.home_all_simulated()
     job = finished(rig, apply(rig, {'a.cam': 1.2}).get_json()['job']['id'])
     assert job['state'] == 'done'
 
@@ -225,7 +229,7 @@ def test_a_fault_waits_for_the_next_auto_job(rig):
 def test_acqua_sees_an_auto_job_like_a_real_one(rig):
     simulate(rig, mode='auto', speed=100)
     services.monitor.set('pi-02', 'offline')                     # no Pi needed
-    job = motion_finished(rig, motion(rig, {'pi-01': {'SYMA': 450}, 'pi-02': {'SZMA': 1500}}).get_json()['job_id'])
+    job = motion_finished(rig, motion(rig, {'a.lift': 0.95, 'b.z': 1.5}).get_json()['job_id'])
     assert job['state'] == 'done' and job['simulated']
     assert job['positions'] == {'pi-01': {'SYMA': 450}, 'pi-02': {'SZMA': 1500}}
 
@@ -236,8 +240,8 @@ def test_acqua_sees_an_auto_job_like_a_real_one(rig):
 
 def test_manual_job_waits_for_the_page_then_reports_done(rig):
     simulate(rig, mode='manual')
-    job_id = motion(rig, {'pi-01': {'SYMA': 450}, 'pi-02': {'SZMA': 1500}}).get_json()['job_id']
-    assert rig.client.get(f'/api/motion/jobs/{job_id}').get_json()['job']['state'] == 'running'
+    job_id = motion(rig, {'a.lift': 0.95, 'b.z': 1.5}).get_json()['job_id']
+    assert motion_job(rig, job_id)['state'] == 'running'
     assert rig.client.get('/api/room/simulation').get_json()['job']['id'] == job_id
     assert rig.client.post(f'/api/room/jobs/{job_id}/finish', json={'result': 'done'}).status_code == 200
     job = motion_job(rig, job_id)
@@ -247,7 +251,7 @@ def test_manual_job_waits_for_the_page_then_reports_done(rig):
 
 def test_manual_job_can_be_marked_failed_with_a_reason(rig):
     simulate(rig, mode='manual')
-    job_id = motion(rig, {'pi-01': {'SYMA': 450}}).get_json()['job_id']
+    job_id = motion(rig, {'a.lift': 0.95}).get_json()['job_id']
     rig.client.post(f'/api/room/jobs/{job_id}/finish', json={'result': 'error', 'error': 'Jammed'})
     job = motion_job(rig, job_id)
     assert job['state'] == 'error' and 'Jammed' in job['error'] and 'simulated' in job['error']
@@ -255,14 +259,14 @@ def test_manual_job_can_be_marked_failed_with_a_reason(rig):
 
 def test_failed_without_a_reason_still_says_why(rig):
     simulate(rig, mode='manual')
-    job_id = motion(rig, {'pi-01': {'SYMA': 450}}).get_json()['job_id']
+    job_id = motion(rig, {'a.lift': 0.95}).get_json()['job_id']
     rig.client.post(f'/api/room/jobs/{job_id}/finish', json={'result': 'error'})
     assert 'Simulated failure' in motion_job(rig, job_id)['error']
 
 
 def test_stopping_a_manual_job_is_immediate(rig):
     simulate(rig, mode='manual')
-    job_id = motion(rig, {'pi-01': {'SYMA': 450}, 'pi-02': {'SZMA': 10}}).get_json()['job_id']
+    job_id = motion(rig, {'a.lift': 0.95, 'b.z': 0.01}).get_json()['job_id']
     assert rig.client.post('/api/room/stop').get_json()['job']['state'] == 'aborted'
     job = motion_job(rig, job_id)
     assert job['state'] == 'aborted' and job['error']
@@ -272,14 +276,14 @@ def test_stopping_a_manual_job_is_immediate(rig):
 @pytest.mark.parametrize('body', [{}, {'result': 'maybe'}, {'result': True}])
 def test_finish_needs_done_or_error(rig, body):
     simulate(rig, mode='manual')
-    job_id = motion(rig, {'pi-01': {'SYMA': 450}}).get_json()['job_id']
+    job_id = motion(rig, {'a.lift': 0.95}).get_json()['job_id']
     assert rig.client.post(f'/api/room/jobs/{job_id}/finish', json=body).status_code == 400
 
 
 def test_finish_refuses_unknown_finished_and_non_manual_jobs(rig):
     assert rig.client.post('/api/room/jobs/nope/finish', json={'result': 'done'}).status_code == 404
     simulate(rig, mode='manual')
-    job_id = motion(rig, {'pi-01': {'SYMA': 450}}).get_json()['job_id']
+    job_id = motion(rig, {'a.lift': 0.95}).get_json()['job_id']
     rig.client.post(f'/api/room/jobs/{job_id}/finish', json={'result': 'done'})
     assert rig.client.post(f'/api/room/jobs/{job_id}/finish', json={'result': 'done'}).status_code == 409
     simulate(rig, mode='auto', speed=100)
@@ -294,7 +298,7 @@ def test_finish_refuses_unknown_finished_and_non_manual_jobs(rig):
 
 def test_switching_on_or_off_is_refused_while_a_job_runs_but_mode_and_speed_are_not(rig):
     simulate(rig, mode='manual')
-    motion(rig, {'pi-01': {'SYMA': 450}})
+    motion(rig, {'a.lift': 0.95})
     assert rig.client.post('/api/room/simulation', json={'on': False}).status_code == 409
     resp = rig.client.post('/api/room/simulation', json={'speed': 20, 'mode': 'auto'})
     assert resp.status_code == 200 and resp.get_json()['speed'] == 20 and resp.get_json()['on'] is True

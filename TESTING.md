@@ -55,7 +55,7 @@ python e2e/run_all.py sidebar tracking                # 名字有這些字的 e2
 | `test_live.py` | 用樣本機台：升降、天車未歸位被拒絕 / 手動 Home 後才動、Home 在最大那端、各種失敗訊息、停止、確認視窗的指令 = 實際送出的指令、選項設定誰（在 node 跑 live.js）、選項照檔案順序 |
 | `test_survey.py` | 實測機台：每個量測點都落在量到的位置、直線與來回換算、Front ceiling Z 的 82 / 92 比例、Home 在哪一端、推估標記、沒有 X 滑軌的車在中線、Dixie 不動、Camera lift 的 Y 從 elevator 牆量到背板、位置的 `from` 要是那根軸的牆、Camera lift 滑台的兩個位置與 Home、不能旋轉的區域（四面牆 + camera 1）、壞檔案說出哪裡錯（含規則的 `kind`）；在 node 跑 `roomcoords.js`（房間座標 → 場景、Home 位置、到得了的範圍與離牆距離、還沒量的清單、某個位置能不能轉、朝向與追蹤點跟伺服器算的一樣（HAT 0° 朝 elevator 牆）、喇叭各列中心跟伺服器算的一樣（含 Settings 打字中的值）、Camera lift 的關鍵點 = 喇叭 1–8 正面中心、順序規則的上下限（含 `gap`））和 `units.js`（cm / m、範圍） |
 | `test_channels.py` | 韌體軸（`SXMA` / `RM` / `ESP` / `TO`）：送出的指令與單位換算、四捨五入、韌體範圍的兩端與 ±1（82 / 182 cm、725 / 775 mm、±180°）、`ch` 與 `unit` 不合、手動送的指令怎麼影響已知位置（相對移動、`TF` 收桌、Camera 的 `SXMR` 不是相對移動） |
-| `test_motion_api.py` | ACQUA 的 API：翻譯與順序、行程兩端與 ±1 的邊界、小數四捨五入、各種壞資料（文字數字、true、null、陣列、NaN、不是 JSON）、401 / 404 / 409 / 503、韌體回 `ERROR`（原因行、超出行程）、Pi 中途斷線 |
+| `test_motion_api.py` | ACQUA 的 API（只送 `setup_id`）：用 id 或名稱找、大小寫不分、同名拒絕、不合規則的名稱、預檢不動且拒絕跟送作業一樣、未歸位 / 位置未知、Token（沒帶、帶錯、沒設定 = 503、跟 `API_TOKEN` 分開）、回報只送綁定的 IP（含一送來就 done、失敗、送不到）、Ask before running（等 Run、Cancel、5 分鐘沒人按、Run 時重新檢查且被拒絕繼續等、等的時候別的不收但 Pi 不鎖、沒東西要動不問、預檢不問、只有 ACQUA 的作業會等、舊設定檔預設會問）、⚙ Settings 不回傳 Token、壞設定檔；韌體回 ERROR、超出行程、Pi 中途斷線 |
 | `test_simulation.py` | 模擬設定（速度 1 / 100 邊界、0.99、100.01、inf、NaN…）、存檔與壞檔、自動模式（進度、時間依速度縮放、沒歸位就拒絕、停止、在第 1 / 中間 / 最後一軸注入失敗、注入只用一次）、手動模式、各路由 |
 | `test_tracking.py` | 追蹤點（HAT 嘴 15 cm、天車黃點 20 cm、各朝向的座標；HAT 0° 朝 elevator 牆、沒寫 zero 的標 estimated、zero 要是側牆）、3D 房間改數字（寫回同一個檔案：改過的拿掉 `estimated` 但留著 label 且重讀後也一樣；原地寫、排版和 LF / CRLF 換行都保留，只有改的那項不一樣；沒改的保留、壞的不存、喇叭高度與底面到底面（比喇叭高度小不存）、只能改車子有的 offset、量測點（要送全部、不能超出房間、韌體範圍、改遠端那點整根軸變 measured）、固定座標與選項位置（從哪面牆量、Camera lift 從 elevator 牆、量的是 elevator 牆 12 cm 卻選成 Dixie 牆時喇叭前端穿牆被擋、在 HAT 的行程兩端都檢查、`from` 要是那根軸的牆、Dixie x 沒改就照舊）、有 job 在跑回 409、API）、順序規則（設定檢查、`gap` 要 ≥ 0、有 gap 時要多隔那麼遠、樣本機台的兩條、清單列出最後位置違反的 setup 從哪裡開始套用都被拒絕、最終與途中違反、位置未知、不相關的軸）、朝向規則與自動轉（0° elevator、+90° 右牆；面向 Front table −90 … 90° 直接走、背對先轉到 0°；Rear table 反過來、±180° 走近的那邊；桌子靠過來也算；遠離不轉；setup 的角度面向它就轉到那裡、自己那步省掉；最後轉回 setup 的角度；不能轉的地方 400；位置或角度不知道 409；Apply 的計畫列出轉動與原因、模擬真的照做；規則與 `plus_90` 設定檢查）、`"check": true`（回計畫不動、拒絕的跟真的一樣、不吃掉注入的失敗）、一台車的 Home（規則插在需要的指令前、桌子 `TH → TF → SYH`、實機送 Pi 自己的順序、要在線且沒有別的 job、失敗就停、模擬用 catalog 不送、手動模擬）、Camera 滑台 Home 後在 right |
 | `test_keypoints.py` | 關鍵點（樣本機台）：Home 時每台在哪、Dixie 沒有、旋轉時追蹤點跟著轉、軸動了跟著動、喇叭 1–8 正面中心和滑台左右、跟 3D 房間（node 跑 `roomcoords.js`）算的一樣；setup 檢查：套用會被拒絕的原因（跟其他問題一起列出最後位置違反順序規則，只比 setup 自己設的車）、關鍵點移動（超過 0.5 cm 才算、存的時候沒記的不檢查）、存 setup 時記下 `key_points`、改了 HAT 的 `above` 後列出 setup 會標出嘴移動了 16 cm |
@@ -78,11 +78,13 @@ python e2e/run_all.py sidebar tracking                # 名字有這些字的 e2
 | `e2e_preview_check.py` | `/preview`：Test cart 的每顆按鈕、未 Home 警告、Home 與移動都先確認、喇叭計畫、不打任何 API |
 | `e2e_preview_positions.py` | `/preview` 的 Check all positions：不阻塞、Home 之後改變 |
 | `e2e_preview_speakers.py` | Devices 頁的喇叭區塊（`/preview` 和真的 API） |
+| `e2e_ask.py` | Ask before running：ACQUA 的作業在 Devices 頁和 3D 房間同時跳 Run / Cancel、關不掉、任一頁按都算數、Cancel 什麼都不動且 ACQUA 拿到原因、關掉開關後直接跑 |
+| `e2e_settings.py` | ⚙ Settings：存 ACQUA 的 IP 和 Token、Token 不顯示也不回傳、motion API 只認那個 Token、空 Token 欄保留原本的、Set up agents 還在 Monitoring 頁 |
 
 `python e2e/run_all.py` 依序跑完並彙總：每支印出 `PASS` / `FAIL` 行，有 `FAIL`、沒跑完或沒有任何檢查都算失敗。
 截圖在 `e2e/out/`（不進 git）。
 
-**已知限制**：`e2e_preview_check.py`、`e2e_preview_speakers.py` 讀凍結樣本；其他 7 支讀真的 `mcc/rig_survey.json` 的**複本**
+**已知限制**：`e2e_preview_check.py`、`e2e_preview_speakers.py`、`e2e_settings.py`、`e2e_ask.py` 讀凍結樣本；其他 7 支讀真的 `mcc/rig_survey.json` 的**複本**
 （只寫暫存資料夾，不會改到真檔），其中 `e2e_sidebar.py`、`e2e_tracking.py` 在複本裡固定了它們要比對的幾個值。
 所以重新量機台後，這 7 支的部分預期值可能要跟著改；`tests/` 不受影響。
 改成全部讀樣本需要先把樣本的規則與旋轉設定更新到現在的結構（天車 `gap`、`facing`、`zero` / `plus_90`），會連帶改到 pytest 的預期，待決定。

@@ -31,6 +31,15 @@ def home_cart(cart):
         if job and job['state'] not in ('running', 'aborting'): return job['state']
         time.sleep(0.1)
 
+def move_once():
+    """The two axes Home cannot tell (the camera elevator has no home switch, the Dixie camera may stop
+    between its switches) become known by moving them once: one Apply sets both (simulated)."""
+    post('/api/room/apply', {'name': 'move once', 'axes': {'dixie.camera': 'top', 'cameraLift.z': 60}})
+    for _ in range(300):
+        job = json.load(urllib.request.urlopen(MCC + '/api/room/live', timeout=5))['job']
+        if job and job['state'] not in ('running', 'aborting'): return job['state']
+        time.sleep(0.1)
+
 def val(page, aid): return page.inner_text(f'.ctl[data-id="{aid}"] .val')
 def limtext(page, aid): return page.locator(f'.lline[data-axis="{aid}"]').evaluate('e => e.textContent.replace(e.querySelector(".lname").textContent, "").trim()')
 def summ(page, cart): return page.locator(f'.card[data-cart="{cart}"] .csum').evaluate('e => e.textContent.replace(/\\s+/g, " ").trim()')
@@ -309,8 +318,9 @@ try:
         page.click('#modesw [data-mode="live"]')
         dialog(page).locator('[data-a="yes"]').click()
         page.wait_for_selector('#livestatus .lvbanner.sim', timeout=10000)
-        for c in ('frontCeiling', 'rearCeiling', 'hat', 'frontTable', 'rearTable'):
-            home_cart(c)
+        for c in ('frontCeiling', 'rearCeiling', 'hat', 'frontTable', 'rearTable', 'dixie', 'cameraLift'):
+            home_cart(c)                     # nothing moves until every cart is known
+        check(move_once() == 'done', 'every axis known')
         page.wait_for_timeout(2500)
         page.wait_for_timeout(500)
         check(not page.locator('.ctl[data-id="rearCeiling.y"]').evaluate('e => e.classList.contains("locked")'),

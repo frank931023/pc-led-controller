@@ -1,85 +1,91 @@
 """
-Motion jobs for ACQUA Automation (its docs/MCC_MOTION_API.md).
+The motion API for ACQUA Automation (its docs/MCC_MOTION_API.md). ACQUA only names a setup; which
+axes move, in what order, and every check before anything moves are decided here, by the same setup
+job the 3D room's Apply uses.
 
-  POST /api/motion/jobs          {"label": "location2",
-                                  "targets": {"pi-05": {"SZMA": 350, "SXMA": 1100, "RM": 0}, ...}}
-                                 -> 202 {"job_id"}
-  GET  /api/motion/jobs/<id>     -> {"job": {job_id, label, state, error, positions, ...}}
+  POST /api/motion/check         {"setup_id"}                              -> 200: it can run now
+  POST /api/motion/jobs          {"setup_id", "request_id", "report_url"}  -> 202 {"job_id"}
+  GET  /api/motion/jobs/<id>     -> {"job": {job_id, setup_id, request_id, state, error, ...}}
 
-ACQUA sends firmware values per Pi and absolute-move command, exactly what the firmware takes:
-SXMA / SYMA / SZMA (mm from the home switch), RM (degrees), ESP (cm), TO (mm). This is only a
-translation layer: every (device, command) is looked up in the axis table (built from
-mcc/rig_survey.json: pi-05 + SZMA = hat.z), turned back into room units and handed to the same setup
-job the 3D room uses. So the order (axis-table order, one axis at a time), homing after
-an Arduino restart, the checks before anything moves and simulation all apply as they are.
-
-Errors are a single human-readable "error" string: ACQUA records that text as the reason
-the setup was not applied.
+Every request needs "Authorization: Bearer <token>", the token of the ⚙ Settings page (mcc/acqua.py).
+setup_id is a setup's id or name, case not counted (ACQUA's names: letters, digits, _ and -, 1–32,
+starting with a letter or digit). Unknown fields are ignored. With "Ask before running" on (⚙
+Settings), a job is "queued" until someone presses Run (it is checked again then) or Cancel in the
+modal on a page; nobody within 5 minutes cancels it. When a job ends it is reported to ACQUA's PC
+(mcc/acqua.py). A refusal is {"status": "error", "error": "<reason>"}: ACQUA shows that
+text as the reason the setup was not applied.
 """
 
-import math
+import re
 
-from flask import Blueprint
+from flask import Blueprint, request
 
 from .. import services
+from ..acqua import LinkError
 from ..room import RoomError
-from ..room.axes import MOVE_KEYS
+from ..setups import SetupError
 from ..web import BAD_JSON, fail, json_object, ok
 
 bp = Blueprint('motion', __name__)
 
-STATES = {'running': 'running', 'aborting': 'running'}     # others map to themselves
-KNOWN_KEYS = ' / '.join(MOVE_KEYS)
+SETUP_ID_RE = re.compile(r'^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$')       # ACQUA's NAME_RE (acqua/mccsettings.py)
+STATES = {'queued': 'queued', 'running': 'running', 'aborting': 'running'}     # not ended yet
+MAX_REQUEST_ID = 64
 
 
-def to_room_targets(targets):
-    """
-    {device: {"SZMA": value}} -> ({axis id: room value}, problems).
-    Everything is checked before a single axis moves.
-    """
-    if not isinstance(targets, dict) or not targets:
-        return None, ['targets must be a non-empty object: {"<device id>": {"SZMA": 350, ...}}']
-    wiring = {(ax.device, ax.ch): ax for ax in services.room.axes() if ax.move_key}
-    devices = {device for device, _ in wiring}
-    out, problems = {}, []
-    for device, commands in targets.items():
-        if device not in devices:
-            problems.append(f'{device}: no such device (no cart of it in rig_survey.json)')
-            continue
-        if not isinstance(commands, dict) or not commands:
-            problems.append(f'{device}: no commands')
-            continue
-        for key, value in commands.items():
-            ch = MOVE_KEYS.get(str(key))
-            if ch is None:
-                problems.append(f'{device}: unknown command {key} (use {KNOWN_KEYS})')
-                continue
-            ax = wiring.get((device, ch))
-            if ax is None:
-                problems.append(f'{device} {key}: {device} has no {ch} axis in rig_survey.json')
-                continue
-            if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
-                problems.append(f'{device} {key}: not a number ({value!r})')
-                continue
-            low, high = ax.device_travel()
-            if not low <= value <= high:
-                problems.append(f'{device} {key},{value:g}: outside its travel {low} … {high} '
-                                f'{ax.firmware_unit} ({ax.id})')
-                continue
-            out[ax.id] = ax.to_room(round(value))
-    return out, problems
+@bp.before_request
+def acqua_only():
+    refused = services.acqua.refuse(request.headers.get('Authorization'))
+    if refused:
+        return fail(*refused)
+    return None
+
+
+class Refused(Exception):
+    def __init__(self, message, http_status, problems=()):
+        super().__init__(message)
+        self.http_status = http_status
+        self.problems = list(problems)
+
+
+def _setup(data):
+    """The setup a request names. Raises Refused."""
+    if data is None:
+        raise Refused(*BAD_JSON)
+    setup_id = data.get('setup_id')
+    if not isinstance(setup_id, str) or not setup_id:
+        raise Refused('setup_id is required', 400)
+    if not SETUP_ID_RE.match(setup_id):
+        raise Refused('setup_id: 1 to 32 letters, digits, _ or -, starting with a letter or digit', 400)
+    try:
+        setup = services.setups.find(setup_id)
+    except SetupError as e:
+        raise Refused(str(e), 409) from None
+    if setup is None:
+        raise Refused(f'No setup "{setup_id}" on the control center', 404)
+    return setup
+
+
+def _submit(setup, check, meta=None):
+    try:
+        return services.room.submit(setup.get('axes') or {}, name=setup.get('name') or setup['id'],
+                                    source='acqua', check=check, meta=meta, ask=services.acqua.asks())
+    except RoomError as e:
+        message = f'{e}: {"; ".join(e.problems)}' if e.problems else str(e)
+        raise Refused(message, e.http_status, e.problems) from None
 
 
 def motion_view(job):
-    """A setup job in the shape ACQUA polls for."""
-    finished = job['state'] not in STATES
+    """A setup job in the shape ACQUA polls for (it reads job_id, state and error)."""
+    meta = job.get('meta') or {}
     steps = job['steps']
     view = {
         'job_id': job['id'],
+        'setup_id': meta.get('setup_id'),
+        'request_id': meta.get('request_id'),
         'label': job['name'],
         'state': STATES.get(job['state'], job['state']),
         'error': job['error'] if job['state'] in ('error', 'aborted') else None,
-        # extras ACQUA may ignore: progress, time estimate, simulation
         'progress': {'done': sum(s['state'] == 'done' for s in steps), 'total': len(steps),
                      'unchanged': len(job['unchanged'])},
         'eta_seconds': job['eta'],
@@ -87,26 +93,36 @@ def motion_view(job):
     }
     if job['state'] == 'aborted' and not view['error']:
         view['error'] = 'Stopped from the control center'
-    if finished:
-        # where every requested axis really ended up (as far as the MCC knows)
+    if job['state'] not in STATES:
+        # where every axis of the setup ended up (as far as the control center knows), per Pi
         view['positions'] = services.room.device_positions(set(job['targets']), job['simulated'])
     return view
+
+
+@bp.post('/api/motion/check')
+def check_setup():
+    """Could this setup start now? Nothing moves; the same refusals as a job."""
+    try:
+        job = _submit(_setup(json_object()), check=True)
+    except Refused as e:
+        return fail(str(e), e.http_status, problems=e.problems)
+    return ok(setup_id=json_object()['setup_id'], steps=len(job['steps']), eta_seconds=job['eta'])
 
 
 @bp.post('/api/motion/jobs')
 def create_job():
     data = json_object()
-    if data is None:
-        return fail(*BAD_JSON)
-    axes, problems = to_room_targets(data.get('targets'))
-    if problems:
-        return fail('; '.join(problems), 400, problems=problems)
-    label = str(data.get('label') or '')[:120] or 'ACQUA setup'
     try:
-        job = services.room.submit(axes, name=label, source=str(data.get('source') or 'acqua')[:32])
-    except RoomError as e:
-        message = f'{e}: {"; ".join(e.problems)}' if e.problems else str(e)
-        return fail(message, e.http_status, problems=e.problems)
+        setup = _setup(data)
+        try:
+            report_url = services.acqua.report_url(data.get('report_url'))
+        except LinkError as e:
+            raise Refused(str(e), 400) from None
+        meta = {'setup_id': data['setup_id'], 'request_id': str(data.get('request_id') or '')[:MAX_REQUEST_ID] or None,
+                'report_url': report_url}
+        job = _submit(setup, check=False, meta=meta)
+    except Refused as e:
+        return fail(str(e), e.http_status, problems=e.problems)
     return ok(job_id=job['id'], job=motion_view(job)), 202
 
 

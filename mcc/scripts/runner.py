@@ -67,7 +67,7 @@ class Context:
         self._stop = stop
         self.room = room
         self.poll_interval = poll_interval
-        self.acqua = AcquaClient(app.test_client(), services.settings.api_token, self)
+        self.acqua = AcquaClient(app.test_client(), services.acqua.token(), self)
 
     # ----- log -----
 
@@ -185,8 +185,10 @@ class ScriptRunner:
         room = services.room
         before = room.sim.settings()
         try:
+            services.acqua.paused_asking = True
             room.set_simulation(on=True, mode=script.mode, speed=run['speed'])
             ctx.log(f'Simulation on ({script.mode}, {run["speed"]:g}× speed): no Pi is moved')
+            ctx.log('Ask before running: not for this run (the script plays ACQUA, nobody is asked)')
             room.home_all_simulated()
             ctx.log('Every axis homed (simulated), as someone homes them by hand on the rig before ACQUA runs')
             script.run(ctx)
@@ -201,6 +203,7 @@ class ScriptRunner:
             ctx.check(False, f'The script crashed: {e.__class__.__name__}: {e}')
             state = 'error'
         finally:
+            services.acqua.paused_asking = False
             room.sim.take_fault()              # a fault the script injected but never used
             self._settle(room)
             try:

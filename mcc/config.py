@@ -27,6 +27,9 @@ class Settings:
     setups_dir: str
     # Simulation switch + pretend positions (data/simulation.json), see mcc/room/state.py.
     simulation_file: str
+    # The link to ACQUA Automation: its PC and the token both sides use (data/acqua.json, set on the
+    # ⚙ Settings page; never in git), see mcc/acqua.py.
+    acqua_file: str
 
     # Seconds a single command may take. Each Pi reports its own COMMAND_TIMEOUT and
     # MAX_COMMAND_TIMEOUT in /api/status and those win; these are only used before the
@@ -59,6 +62,7 @@ def load_settings():
         room_state_file=os.path.join(data_dir, 'room_state.json'),
         setups_dir=os.path.join(data_dir, 'setups'),
         simulation_file=os.path.join(data_dir, 'simulation.json'),
+        acqua_file=os.path.join(data_dir, 'acqua.json'),
         default_command_timeout=float(os.getenv('DEFAULT_COMMAND_TIMEOUT', '130')),
         max_command_timeout=float(os.getenv('MAX_COMMAND_TIMEOUT', '300')),
         api_token=os.getenv('API_TOKEN', ''),

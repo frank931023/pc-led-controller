@@ -96,14 +96,10 @@ def test_broken_edit_keeps_the_last_good_table(tmp_path):
 
 # ----- running a setup -----
 
-def home_all(rig):
-    """Home every rail by hand, as someone would on the Devices page before a setup."""
-    rig.home('pi-01', 'SYH', 'SXH')
-    rig.home('pi-02', 'SZH')
 
 
 def test_setup_moves_in_table_order_once_homed(rig):
-    home_all(rig)
+    rig.ready()
     resp = apply(rig, {'b.z': 1.0, 'a.x': 0.0, 'a.lift': 1.0, 'a.cam': 1.5})
     assert resp.status_code == 202
     job = finished(rig, resp.get_json()['job']['id'])
@@ -124,12 +120,37 @@ def test_axes_not_homed_refuse_the_setup_and_nothing_moves(rig):
 
 
 def test_camera_elevator_needs_no_home(rig):
+    rig.ready()
     job = finished(rig, apply(rig, {'a.cam': 1.2}).get_json()['job']['id'])
     assert job['state'] == 'done' and rig.commands() == ['ESP,120']
+    assert [s['kind'] for s in job['steps']] == ['move']
+
+
+def test_nothing_moves_until_every_axis_of_every_cart_is_known(rig):
+    rig.home('pi-01', 'SYH', 'SXH')                 # cart A homed; its elevator and cart B not known
+    resp = apply(rig, {'a.lift': 1.0})
+    assert resp.status_code == 409
+    body = resp.get_json()
+    assert 'Check all positions' in body['error']
+    assert body['problems'] == ['Cart A: cam not known', 'Cart B: Z, lift not known']
+    assert rig.sent == []
+    assert apply(rig, {'a.lift': 1.0}, check=True).status_code == 409      # the check says the same
+    rig.ready()
+    assert finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])['state'] == 'done'
+
+
+def test_an_axis_not_known_can_be_set_by_the_job_itself(rig):
+    """The camera elevator (no home switch) or the Dixie camera between its switches is known only
+    after it moved once: a job that sets it may start; one that leaves it unknown may not."""
+    rig.ready('pi-01 E')
+    assert apply(rig, {'a.lift': 1.0}).get_json()['problems'] == ['Cart A: cam not known']
+    job = finished(rig, apply(rig, {'a.cam': 1.2}).get_json()['job']['id'])
+    assert job['state'] == 'done' and rig.commands() == ['ESP,120']
+    assert finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])['state'] == 'done'
 
 
 def test_homed_axes_are_not_homed_again_and_unchanged_axes_are_skipped(rig):
-    home_all(rig)
+    rig.ready()
     finished(rig, apply(rig, {'a.lift': 1.0, 'a.x': 0.0}).get_json()['job']['id'])
     rig.sent.clear()
     job = finished(rig, apply(rig, {'a.lift': 1.0, 'a.x': 0.5}).get_json()['job']['id'])
@@ -138,27 +159,27 @@ def test_homed_axes_are_not_homed_again_and_unchanged_axes_are_skipped(rig):
 
 
 def test_every_axis_already_there_finishes_at_once(rig):
-    home_all(rig)
+    rig.ready()
     finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
     job = apply(rig, {'a.lift': 1.0}).get_json()['job']
     assert job['state'] == 'done' and job['steps'] == []
 
 
 def test_arduino_restart_means_homing_again_by_hand(rig):
-    home_all(rig)
+    rig.ready()
     finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
     rig.session['pi-01'] = 's2'               # e.g. the Pi rebooted: the status poll shows a new session
     rig.sent.clear()
     resp = apply(rig, {'a.lift': 1.2})
     assert resp.status_code == 409 and resp.get_json()['problems'] == ['Not homed: a.lift (pi-01 SYH)']
     assert rig.sent == []
-    rig.home('pi-01', 'SYH')
+    rig.ready()          # every rail of that Arduino homed again, and its elevator read again
     finished(rig, apply(rig, {'a.lift': 1.2}).get_json()['job']['id'])
     assert rig.commands() == ['SYMA,700']
 
 
 def test_restart_during_a_move_fails_and_forgets_the_position(rig):
-    home_all(rig)
+    rig.ready()
     finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
     rig.sent.clear()
     rig.restart_on = 'SYMA,700'
@@ -171,7 +192,7 @@ def test_restart_during_a_move_fails_and_forgets_the_position(rig):
 
 
 def test_restart_between_two_axes_fails_the_later_one(rig, monkeypatch):
-    home_all(rig)
+    rig.ready()
     send = rig.send
 
     def restart_after(device, command, timeout):
@@ -189,15 +210,19 @@ def test_restart_between_two_axes_fails_the_later_one(rig, monkeypatch):
 
 
 def test_manual_home_counts(rig):
-    resp = rig.client.post('/api/pi/pi-01/command', json={'command': 'SYH'})
-    assert resp.status_code == 200
+    rig.ready()
+    rig.session['pi-01'] = 's2'                # pi-01's Arduino restarted: its homes and positions are gone
+    assert apply(rig, {'a.lift': 1.0}).status_code == 409
+    for command in ('SYH', 'SXH'):             # Home by hand on the Devices page
+        assert rig.client.post('/api/pi/pi-01/command', json={'command': command}).status_code == 200
+    services.room.read_position('pi-01', 'E', 120)      # and Check all positions reads the elevator
     rig.sent.clear()
     finished(rig, apply(rig, {'a.lift': 1.0}).get_json()['job']['id'])
     assert rig.commands() == ['SYMA,500']
 
 
 def test_exceeded_travel_fails_the_job_and_skips_the_rest(rig):
-    home_all(rig)
+    rig.ready()
     rig.failing['SYMA,500'] = ['Max Travel = -1', 'Exceeded Max travel.']
     job = finished(rig, apply(rig, {'a.lift': 1.0, 'b.z': 1.0}).get_json()['job']['id'])
     assert job['state'] == 'error'
@@ -249,7 +274,7 @@ def test_one_setup_at_a_time_and_manual_commands_wait(rig, monkeypatch):
         release.wait(5)
         return send(device, command, timeout)
 
-    home_all(rig)
+    rig.ready()
     monkeypatch.setattr(pi_client, 'send_command', slow)
     job = apply(rig, {'a.lift': 1.0}).get_json()['job']
     assert apply(rig, {'b.z': 1.0}).status_code == 409
@@ -269,7 +294,7 @@ def test_stop_skips_the_axes_not_started(rig, monkeypatch):
         release.wait(5)
         return send(device, command, timeout)
 
-    home_all(rig)
+    rig.ready()
     monkeypatch.setattr(pi_client, 'send_command', slow)
     job = apply(rig, {'a.lift': 1.0, 'b.z': 1.0}).get_json()['job']
     assert rig.client.post('/api/room/stop').status_code == 200
@@ -282,18 +307,19 @@ def test_stop_skips_the_axes_not_started(rig, monkeypatch):
 # ----- live view and saved setups -----
 
 def test_live_view_reports_positions_and_devices(rig):
-    rig.home('pi-01', 'SYH')
+    live = rig.client.get('/api/room/live').get_json()
+    assert live['axes']['a.x']['known'] is False and live['axes']['a.x']['estimated'] is True
+    assert live['axes']['a.x']['homed'] is False and live['axes']['a.cam']['homed'] is True   # no home switch
+    rig.ready()
     finished(rig, apply(rig, {'a.lift': 1.2}).get_json()['job']['id'])
     live = rig.client.get('/api/room/live').get_json()
     assert live['axes']['a.lift'] == {'value': 1.2, 'estimated': False, 'known': True, 'homed': True, 'ready': True}
-    assert live['axes']['a.x']['known'] is False and live['axes']['a.x']['estimated'] is True
-    assert live['axes']['a.x']['homed'] is False and live['axes']['a.cam']['homed'] is True   # no home switch
-    assert live['devices']['pi-01']['homed'] == ['SY']
+    assert sorted(live['devices']['pi-01']['homed']) == ['SX', 'SY']
     assert live['job']['state'] == 'done'
 
 
 def test_state_survives_a_restart_of_the_control_center(rig):
-    rig.home('pi-01', 'SYH')
+    rig.ready()
     finished(rig, apply(rig, {'a.lift': 1.2}).get_json()['job']['id'])
     state = RoomState(str(rig.tmp / 'room_state.json'))
     assert state.homed('pi-01', 'SY') and state.position('pi-01', 'SY') == 700
@@ -304,7 +330,7 @@ def test_saved_setup_round_trip_and_apply_by_id(rig):
     assert resp.status_code == 201
     setup = resp.get_json()['setup']
     assert setup['axes'] == {'a.lift': 1.0} and resp.get_json()['dropped'] == ['zzz']
-    home_all(rig)
+    rig.ready()
     job = rig.client.post('/api/room/apply', json={'setup_id': setup['id']}).get_json()['job']
     assert job['name'] == 'Near field'
     assert finished(rig, job['id'])['state'] == 'done'
@@ -318,7 +344,7 @@ def test_examples_are_listed_applicable_and_read_only(rig):
     listed = rig.client.get('/api/room/setups').get_json()['setups']
     example = next(s for s in listed if s['id'] == 'ex-01')
     assert example['readonly'] and example['source'] == 'library'
-    home_all(rig)
+    rig.ready()
     job = rig.client.post('/api/room/apply', json={'setup_id': 'ex-01'}).get_json()['job']
     assert finished(rig, job['id'])['state'] == 'done'
     assert rig.client.post('/api/room/setups/ex-01', json={'name': 'x', 'axes': {'a.lift': 1}}).status_code == 403
@@ -387,6 +413,6 @@ def test_estimated_axes_work_in_simulation(rig):
     job = apply(rig, {'b.lift': 0.5}).get_json()['job']
     assert [s['command'] for s in job['steps']] == ['SYMA,500']
     assert job['devices'] == ['pi-02']
-    assert motion(rig, {'pi-02': {'SYMA': 100}}).status_code == 409        # a job is waiting
+    assert motion(rig, {'b.lift': 0.1}).status_code == 409        # a job is waiting
     rig.client.post(f'/api/room/jobs/{job["id"]}/finish', json={'result': 'done'})
-    assert motion(rig, {'pi-02': {'SYMA': 100}}).status_code == 202
+    assert motion(rig, {'b.lift': 0.1}).status_code == 202

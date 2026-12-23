@@ -103,7 +103,7 @@ def test_wait_for_person_fails_when_marked_failed(rig):
 def test_library_sequence_sends_every_example(rig):
     run = run_to_end(rig, 'library-sequence', speed=100)
     text = log_text(run)
-    assert '"Example"' in text and '"Example 2"' in text and 'Setup 2 of 2' in text
+    assert all(f'POST /api/motion/jobs "ex-0{n}"' in text for n in (1, 2, 3)) and 'Setup 3 of 3' in text
 
 
 def test_scripts_work_with_an_api_token(rig, monkeypatch):
@@ -158,7 +158,7 @@ def test_not_while_a_real_setup_is_moving(rig, monkeypatch):
         release.wait(5)
         return rig.send(device, command, timeout)
 
-    rig.home('pi-01', 'SYH')
+    rig.ready()
     monkeypatch.setattr(pi_client, 'send_command', held_back)
     rig.client.post('/api/room/apply', json={'axes': {'a.lift': 1.0}})
     resp = start(rig, 'one-setup')
@@ -254,3 +254,11 @@ def test_runner_errors_carry_the_http_status(rig):
     with pytest.raises(ScriptError) as e:
         make_runner().start('missing', entry.app)
     assert e.value.http_status == 404
+
+
+def test_scripts_are_not_asked_and_asking_comes_back(rig):
+    rig.client.put('/api/settings/acqua', json={'ask': True})
+    run = run_to_end(rig, 'one-setup', speed=100)
+    assert run['state'] == 'passed', log_text(run)
+    assert 'Ask before running: not for this run' in log_text(run)
+    assert services.acqua.asks() is True

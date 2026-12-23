@@ -27,7 +27,9 @@ from .state import Simulation, SimulationError
 
 log = logging.getLogger('mcc.room')
 
-ACTIVE = ('running', 'aborting')
+ACTIVE = ('queued', 'running', 'aborting')      # queued: waiting for someone to press Run (ask=True)
+MOVING = ('running', 'aborting')
+APPROVAL_SECONDS = 300  # a queued job nobody answers is cancelled after this
 KEEP_JOBS = 20          # finished jobs kept for polling (memory only)
 # The command catalogs of the carts (a copy of the Pi project's commands.py, by cart type): what
 # Home sends while simulating. On the rig the Pi's own catalog is asked.
@@ -116,6 +118,30 @@ def check_homed(by_id, wanted, homed):
         raise RoomError('Some axes are not homed since their Arduino last restarted: home them first '
                         '(Home this cart in the 3D room, or Home on the Devices page), then try again', 409,
                         ['Not homed: ' + ', '.join(missing)])
+
+
+def check_all_known(by_id, wanted, positions):
+    """
+    Nothing moves until the control center knows where every axis of every cart is, not only the
+    ones the setup moves: whether carts collide depends on all of them, and a cart can be pushed by
+    hand while it is off. Two kinds need no position now: an axis this job sets (it is known once
+    it got there, and the only way to learn where the camera elevator or the Dixie camera is when
+    Check all positions cannot tell), and an axis a choice leaves out (a folded table has no
+    height). Axes in an order or facing rule are checked again there (check_order, job_moves).
+    positions: axis id -> position (a choice's option), None = not known. 409: Check all positions
+    (it asks each axis, nothing moves), or home the carts it cannot tell.
+    """
+    state = {aid: wanted.get(aid, positions.get(aid)) for aid in by_id}
+    left_out = {other for ax in by_id.values() if ax.is_choice and ax.options.get(state[ax.id])
+                for other in ax.by.values()}
+    unknown = {}
+    for aid, ax in by_id.items():
+        if positions.get(aid) is None and aid not in wanted and aid not in left_out:
+            unknown.setdefault(ax.label.split(' — ')[0], []).append(ax.short or ax.label)
+    if unknown:
+        raise RoomError('Where every cart is must be known before anything moves: Check all positions '
+                        '(nothing moves), or home the carts it cannot tell', 409,
+                        [f'{cart}: {", ".join(axes)} not known' for cart, axes in unknown.items()])
 
 
 def check_order(survey, by_id, wanted, now):
@@ -352,6 +378,8 @@ class Room:
         self._jobs = OrderedDict()          # id -> job (newest last)
         self._current = None                # id of the newest job
         self._runners = {'rig': RigRunner(self), 'auto': SimulatedRunner(self, sleep)}
+        self.on_finish = None               # called with the job's view once it ends (in its own thread)
+        self.approval_seconds = APPROVAL_SECONDS
 
     # ----- axes and positions -----
 
@@ -460,13 +488,16 @@ class Room:
                 self.sim.forget(ax.id)
 
     def home_all_simulated(self):
-        """Simulation only: every firmware axis homed at once, as someone homes each one by hand on
-        the rig (the test scripts start from there, as ACQUA does once the rig is homed)."""
+        """Simulation only: every firmware axis homed at once and every other axis known, as on the
+        rig after someone homed each cart by hand and pressed Check all positions (the test scripts
+        start from there, as ACQUA does once the rig is ready). An axis Home leaves unknown (nothing
+        to home, or a choice Home does not pick) is where it is if that is known, else at its default."""
         done = set()
         for ax in self.config.axes():
             if ax.needs_home and (ax.device, ax.ch) not in done:
                 done.add((ax.device, ax.ch))
                 self.simulate_command(ax.device, ax.home_command)
+        self.sim.arrive({ax.id: ax.default for ax in self.config.axes() if self.sim.position(ax.id) is None})
 
     def _home_fw(self, device_id, command):
         """Where Home leaves the channel this command homes (0 unless the survey says otherwise)."""
@@ -478,22 +509,36 @@ class Room:
         return ax.home_fw if ax and ax.home_fw is not None else 0
 
     def job_holding(self, device_id):
-        """Name of the running setup that owns this device, or None."""
+        """Name of the running setup that owns this device, or None. A queued one does not: while
+        it waits, the reason Run is refused can be fixed (Home, Check all positions)."""
         with self._lock:
             job = self._jobs.get(self._current)
-            if job and job['state'] in ACTIVE and device_id in job['devices']:
+            if job and job['state'] in MOVING and device_id in job['devices']:
                 return job['name']
             return None
 
     # ----- submitting -----
 
-    def submit(self, targets, name='', source='api', check=False):
+    def submit(self, targets, name='', source='api', check=False, meta=None, ask=False):
         """
         Check a setup completely and start moving. A setup that cannot be completed is
         refused before a single axis moves. Raises RoomError. Returns the job (state
         "done" right away when every axis is already there). check: only check and plan it (the
-        3D room asks this before its confirmation dialog); nothing is started.
+        3D room asks this before its confirmation dialog); nothing is started. meta: kept with the
+        job as it is (ACQUA's request_id, setup_id, where to report). ask: the job waits as
+        "queued" until someone presses Run (approve) or Cancel (abort) on a page, for at most
+        approval_seconds; a job with nothing to move is done at once, nothing to ask.
         """
+        with self._lock:
+            job = self._prepare(targets, name, source)
+            job['meta'] = dict(meta or {})
+            if check:
+                return self._view(job)
+            return self._hold(job) if ask and job['steps'] else self._begin(job)
+
+    def _prepare(self, targets, name, source, waiting=None):
+        """Caller holds the lock: every check, then the plan (job_moves). waiting: the id of the
+        queued job being approved (it is not "another setup")."""
         by_id = self._axis_table()
         wanted = check_targets(by_id, targets)
         settings = self.sim.settings()
@@ -502,18 +547,61 @@ class Room:
         if not simulated:
             check_ready_for_rig(by_id, wanted)
         devices = list(OrderedDict.fromkeys(by_id[aid].device for aid in by_id if aid in wanted))
+        self._check_idle(waiting)
+        if not simulated:
+            check_devices(devices)
+            self.sync_sessions(devices)
+        check_homed(by_id, wanted, lambda ax: self.homed(ax, simulated))
+        check_all_known(by_id, wanted, {aid: self.position(ax, simulated) for aid, ax in by_id.items()})
+        now = self.room_values(by_id, simulated)
+        check_order(self.config.survey(), by_id, wanted, now)
+        moves = job_moves(self.config.survey(), by_id, wanted, now)
+        return self._plan(by_id, moves, wanted, devices, name, source, mode, settings['speed'])
 
+    def _hold(self, job):
+        """Caller holds the lock: keep the job as "queued" until approve() or abort(); cancelled
+        by itself after approval_seconds. Its devices are not held (job_holding): Run checks again."""
+        job['state'], job['finished'] = 'queued', None
+        job['asked_until'] = time.time() + self.approval_seconds
+        self._jobs[job['id']] = job
+        self._current = job['id']
+        self._trim()
+        timer = threading.Timer(self.approval_seconds, self._expire, args=(job['id'],))
+        timer.daemon = True
+        timer.start()
+        return self._view(job)
+
+    def approve(self, job_id):
+        """Run a queued job. Checked and planned again first (the rig may have changed while it
+        waited): refused (RoomError), it stays queued, so the reason can be fixed and Run pressed again."""
         with self._lock:
-            self._check_idle()
-            if not simulated:
-                check_devices(devices)
-                self.sync_sessions(devices)
-            check_homed(by_id, wanted, lambda ax: self.homed(ax, simulated))
-            now = self.room_values(by_id, simulated)
-            check_order(self.config.survey(), by_id, wanted, now)
-            moves = job_moves(self.config.survey(), by_id, wanted, now)
-            job = self._plan(by_id, moves, wanted, devices, name, source, mode, settings['speed'])
-            return self._view(job) if check else self._begin(job)
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise RoomError('Job not found', 404)
+            if job['state'] != 'queued':
+                raise RoomError(f'"{job["name"]}" is not waiting to be run ({job["state"]})', 409)
+            fresh = self._prepare(job['targets'], job['name'], job['source'], waiting=job_id)
+            for key in ('mode', 'simulated', 'speed', 'state', 'steps', 'unchanged', 'devices', 'eta',
+                        'started', 'finished', 'index'):
+                job[key] = fresh[key]
+            return self._begin(job)
+
+    def cancel(self, job_id):
+        """Cancel in the modal: only a queued job (a running one is stopped with abort())."""
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is None:
+                raise RoomError('Job not found', 404)
+            if job['state'] != 'queued':
+                raise RoomError(f'"{job["name"]}" is not waiting to be run ({job["state"]})', 409)
+            return self.abort(job_id)
+
+    def _expire(self, job_id):
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job and job['state'] == 'queued':
+                job['error'] = f'No one pressed Run on the control center within {self.approval_seconds / 60:g} min'
+                self._finish(job, 'aborted', skip_from=0)
 
     def home(self, cart_id, source='api'):
         """
@@ -579,11 +667,15 @@ class Room:
         self._trim()
         view = self._view(job)
         self._start(job)
+        if job['state'] not in ACTIVE:              # every axis there already: done at once
+            self._ended(job)
         return view
 
-    def _check_idle(self):
+    def _check_idle(self, waiting=None):
         current = self._jobs.get(self._current)
-        if current and current['state'] in ACTIVE:
+        if current and current['state'] in ACTIVE and current['id'] != waiting:
+            if current['state'] == 'queued':
+                raise RoomError(f'Another setup is waiting for someone to press Run: "{current["name"]}"', 409)
             raise RoomError(f'Another setup is still moving: "{current["name"]}"', 409)
 
     def _plan(self, by_id, moves, wanted, devices, name, source, mode, speed):
@@ -629,7 +721,7 @@ class Room:
             'state': 'running' if steps else 'done', 'error': None,
             'created': now, 'started': now, 'finished': None if steps else now,
             'index': 0, 'steps': steps, 'unchanged': unchanged, 'targets': targets,
-            'devices': devices, 'eta': round(sum(s['seconds'] for s in steps) / speed, 1),
+            'devices': devices, 'eta': round(sum(s['seconds'] for s in steps) / speed, 1), 'meta': {},
         }
 
     def _trim(self):
@@ -684,6 +776,12 @@ class Room:
             for s in job['steps'][skip_from:]:
                 s['state'] = 'skipped'
         job['state'], job['finished'] = state, time.time()
+        self._ended(job)
+
+    def _ended(self, job):
+        """Caller holds the lock: on_finish gets the job in a thread of its own (a report may be slow)."""
+        if self.on_finish:
+            threading.Thread(target=self.on_finish, args=(self._view(job),), daemon=True, name='job-ended').start()
 
     def begin_phase(self, step, phase, goal, speed=1.0):
         """A step starts homing / moving towards goal. Returns how long it should take."""
@@ -746,7 +844,10 @@ class Room:
             job = self._jobs.get(job_id or self._current)
             if not job or job['state'] not in ACTIVE:
                 return None
-            if job['mode'] == 'manual':
+            if job['state'] == 'queued':
+                job['error'] = 'Cancelled on the control center'
+                self._finish(job, 'aborted', skip_from=0)
+            elif job['mode'] == 'manual':
                 self._finish(job, 'aborted', skip_from=0)
             else:
                 job['state'] = 'aborting'

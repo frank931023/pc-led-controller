@@ -17,6 +17,7 @@ Package layout:
   room/          axis table, homed state / positions, setup jobs (one axis at a time),
                  simulation (no Pis needed)
   scripts/       test scripts that play ACQUA against this control center (Scripts page)
+  acqua.py       the link to ACQUA Automation: its PC + token (⚙ Settings), reports of its jobs
   rig_survey.json  the rig as measured; the axis table is built from it (the 3D room's Settings write it)
   setups.py      saved setups (data/setups/) and bundled examples (setup_library/)
   storage.py     atomic JSON writes for the files in data/
@@ -94,8 +95,9 @@ def _install_hooks(app):
 
 
 def _needs_token():
-    """Writes, plus the agent settings (they contain the Beszel registration token)."""
-    if not request.path.startswith('/api/'):
+    """Writes, plus the agent settings (they contain the Beszel registration token). The motion API
+    has a token of its own: ACQUA's (routes/motion.py)."""
+    if not request.path.startswith('/api/') or request.path.startswith('/api/motion/'):
         return False
     return request.method not in ('GET', 'HEAD', 'OPTIONS') or request.path == '/api/beszel/agent-env'
 

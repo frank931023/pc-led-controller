@@ -12,7 +12,9 @@ The 3D room and setups.
   GET  /api/room/carts/<id>/home   what Home of one cart sends (the confirmation shows it)
   POST /api/room/carts/<id>/home   Home one cart: its device's Home sequence, as a job
   GET  /api/room/jobs[/<id>]       setup jobs (poll one until state is done / error / aborted)
-  POST /api/room/stop              stop the running job after the axis moving now
+  POST /api/room/stop              stop the running job after the axis moving now (a queued one: cancel it)
+  POST /api/room/jobs/<id>/run     run a queued job (one from ACQUA, "Ask before running" on): checked again
+  POST /api/room/jobs/<id>/cancel  cancel a queued job (ACQUA gets "aborted")
   GET  /api/room/current           the newest job (running or finished) + simulation settings
   GET  /api/room/simulation        simulation settings, and the manual job waiting to be marked done
   POST /api/room/simulation        any of {"on": bool, "mode": "auto" | "manual", "speed": 1 … 100}
@@ -170,6 +172,25 @@ def room_stop(job_id=None):
     if job is None:
         return fail('No setup is running', 409)
     return ok(job=job)
+
+
+@bp.post('/api/room/jobs/<job_id>/run')
+def room_run(job_id):
+    """Run in the modal: the queued job is checked again, then starts (202). Refused, it stays queued."""
+    try:
+        job = services.room.approve(job_id)
+    except RoomError as e:
+        message = f'{e}: {"; ".join(e.problems)}' if e.problems else str(e)
+        return fail(message, e.http_status, problems=e.problems)
+    return ok(job=job), 202
+
+
+@bp.post('/api/room/jobs/<job_id>/cancel')
+def room_cancel(job_id):
+    try:
+        return ok(job=services.room.cancel(job_id))
+    except RoomError as e:
+        return fail(str(e), e.http_status)
 
 
 # ----- simulation (no Pis yet) -----

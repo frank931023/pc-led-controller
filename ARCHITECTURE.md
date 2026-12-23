@@ -37,13 +37,16 @@ I/O                    pi_client（呼叫 Pi）、storage（原子寫檔）、in
 | 網頁上設的東西（顯示名稱、停車位置、監控綁定） | `data/device_settings.json` | 網頁 |
 | 存好的 setup | `data/setups/`；內建範例 `mcc/setup_library/`（唯讀） | 3D 房間 |
 | 歸位 / 位置狀態、模擬設定、告警設定 | `data/` 下的 JSON | 程式 |
+| ACQUA 那台電腦的 IP 和 Token | `data/acqua.json`（不進 git） | ⚙ Settings 頁（`mcc/acqua.py`） |
 
 程式碼裡**不寫機台數字**：新的量測值只改 `mcc/rig_survey.json`。測試用的是凍結的 `tests/rig_survey_sample.json`，
 所以重新量機台不會讓測試壞掉（見 [TESTING.md](TESTING.md)）。
 
 ## 一個 setup 怎麼走完
 
-3D 房間的 Apply、ACQUA 的 `POST /api/motion/jobs`、測試腳本，最後都呼叫同一個 `Room.submit()`（`mcc/room/jobs.py`）。
+3D 房間的 Apply、ACQUA 的 `POST /api/motion/jobs`（只送 `setup_id`：`SetupStore.find` 用 id 或名稱、大小寫不分找到 setup）、
+測試腳本，最後都呼叫同一個 `Room.submit()`（`mcc/room/jobs.py`）。`/api/motion/*` 先過 ACQUA 的 Token
+（`AcquaLink.refuse`；全域的 `API_TOKEN` 不管這段）。
 只要有一項檢查不過，**一根軸都不動**：
 
 | 順序 | 檢查 | 不過時 |
@@ -53,11 +56,20 @@ I/O                    pi_client（呼叫 Pi）、storage（原子寫檔）、in
 | 3 | `_check_idle`：沒有別的 job 在跑 | 409 |
 | 4 | `check_devices`（只有實機）：用到的 Pi 都在線、沒在跑別的指令 | 503；忙碌 409 |
 | 5 | `check_homed`：要 Home 的軸自從 Arduino 上次重開後有人 Home 過（從不自動 Home） | 409 |
-| 6 | `check_order`：順序規則在**每一步之後**都成立（含 `gap`） | 400；位置未知 409 |
-| 7 | `job_moves`：朝向規則，需要時先插入轉動（HAT 不背對靠近的桌子），最後轉回 setup 的角度 | 400（不能轉的地方、要同時面向兩邊）；位置未知 409 |
-| 8 | `_plan` → runner | 實機 `RigRunner`、模擬 `SimulatedRunner`，一次一軸，照軸對應表順序 |
+| 6 | `check_all_known`：**每一台車的每一根軸**位置都知道（不只這次要動的；選項排除的軸例外，例如收起的桌子沒有高度） | 409，列出每台車哪幾軸 |
+| 7 | `check_order`：順序規則在**每一步之後**都成立（含 `gap`） | 400；位置未知 409 |
+| 8 | `job_moves`：朝向規則，需要時先插入轉動（HAT 不背對靠近的桌子），最後轉回 setup 的角度 | 400（不能轉的地方、要同時面向兩邊）；位置未知 409 |
+| 9 | `_plan` → runner | 實機 `RigRunner`、模擬 `SimulatedRunner`，一次一軸，照軸對應表順序 |
 
-`"check": true` 跑完 1–7 只回計畫（3D 房間在確認視窗列出每一步和原因），不開始。
+ACQUA 的作業在 ⚙ Ask before running 開著時不直接開始：`Room.submit(ask=True)` 把它留成 `queued`
+（`_hold`，5 分鐘沒人按由 `_expire` 取消），每一頁的工作視窗（`static/motion.js`）跳 Run / Cancel；
+`Room.approve` 再跑一次 `_prepare`（同一串檢查、重新規劃），通過才開始，被拒絕就繼續等；`Room.cancel` 取消。
+等的時候它算「有 setup 在」（別的 setup 不收），但不鎖 Pi（`job_holding` 只看 `MOVING`），讓人能先修好再按 Run。
+
+job 結束（含一送來就 done 的）時 `Room.on_finish` 在另一個 thread 拿到 job；ACQUA 的 job 由 `AcquaLink.job_ended`
+回報給 ⚙ 綁定的 IP（`report_url` 只取 port 和路徑）。
+
+`"check": true`（ACQUA 的 `POST /api/motion/check` 也是）跑完 1–8 只回計畫（3D 房間在確認視窗列出每一步和原因），不開始。
 `review.refused()` 在列 setup 時用同樣的函式，標出 Apply 一定會拒絕的 setup。
 
 ## 房間座標

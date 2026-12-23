@@ -123,10 +123,26 @@ Apply（和 ACQUA 的移動作業）在動任何一軸之前把整個 setup 檢�
 | `Some devices cannot move right now` | 503 / 409 | 用到的 Pi 不在線（503）或正在跑別的指令（409）。看 Devices 頁那台的燈號 |
 | `Some axes are not homed since their Arduino last restarted` | 409 | 列出的車先 Home（不會自動 Home），再按一次 Apply |
 | `The setup breaks the order of the carts` | 400 | 順序規則（例如 Front table ≥ HAT ≥ Rear table）在最後或途中某一步不成立。`on the way` 表示途中：先把擋路的車移開，或改 setup |
+| `Where every cart is must be known before anything moves` | 409 | 列出的車有軸位置不知道（例如 `Cart B: Z not known`）。按 Check all positions（不會動）；還是不知道的就 Home 那台車或動那一軸一次 |
 | `The order of the carts cannot be checked` | 409 | 規則裡某台車的位置不知道：Home 它或按 Check all positions |
 | `The setup cannot keep a cart facing the carts it gets closer to` | 400 | HAT 需要先轉才不會背對靠近的桌子，但它在不能轉的地方（靠牆），或要同時面向兩邊。先把 HAT 移離牆邊 |
 | `Which way the carts face cannot be checked` | 409 | HAT 的位置或角度不知道：Home 它 |
 | `The axis table is not usable` | 503 | `mcc/rig_survey.json` 讀不進來或格式錯。訊息會說哪一行哪一欄；改好不用重啟 |
+
+### ACQUA 送不進來 / ⚙ 收不到回報
+
+| 現象 | 原因與處理 |
+|---|---|
+| ACQUA 拿到 `503 ACQUA is not set up on the control center` | 控制中心的 ⚙ 還沒存 IP 和 Token（或 PC 欄被清空）。存好就生效，不用重啟 |
+| ACQUA 拿到 `401 Missing or wrong token` | 兩邊的 Token 不一樣。ACQUA ⚙ 的 Token 要跟控制中心 ⚙ 存的同一個（不是 `.env` 的 `API_TOKEN`） |
+| ACQUA 拿到 `404 No setup "…"` | 控制中心沒有這個 id 或名稱的 setup（大小寫不分）。範例用 id，例如 `teams-v5-01` |
+| 測試腳本全部失敗、log 寫 HTTP 503 | 同第一列：腳本用 ⚙ 的 Token，先設定 ACQUA |
+| ⚙ Reports 寫 `not delivered: ConnectionError` | ACQUA 那台沒在聽區網：它的 `.env` 要 `ACQUA_WEB_HOST=0.0.0.0` 並重開；或 ⚙ 的 IP 填錯；或防火牆擋 5000 |
+| ⚙ Reports 寫 `HTTP 401` | ACQUA 那邊的 Token 跟這邊不一樣 |
+| ACQUA 一直是 `queued`、然後 `aborted: No one pressed Run…` | ⚙ 的 Ask before running 開著，沒人在控制中心按 Run。開著 Devices 頁或 3D 房間就會跳 modal；要全自動就取消勾選 |
+| 3D 房間 / 腳本回 `Another setup is waiting for someone to press Run` | ACQUA 的作業在等 Run / Cancel：先回答那個 modal |
+
+回報送不到不影響作業：ACQUA 仍以每秒輪詢為準。只看來源 IP 擋不住別人：Docker Desktop 把每個連線的來源都改成 `172.17.0.1`，所以靠 Token。
 
 ### 3D 房間的位置跟現場不一樣
 

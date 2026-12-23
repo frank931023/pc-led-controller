@@ -1,9 +1,11 @@
 """
 The test scripts on the Scripts page. Each one plays ACQUA Automation against the real
-motion API (in simulation, so no Pi is needed) and checks what ACQUA would rely on.
+motion API (in simulation, so no Pi is needed) and checks what ACQUA would rely on. ACQUA only
+names a setup, so the scripts send the example setups (e.g. the 14 MS Teams V5 ones) by their id,
+with the token of the ⚙ Settings page.
 
-Scripts only use the axis table and the example setups, never fixed axis names, so they
-keep working when the rig survey (mcc/rig_survey.json) changes. Add one by writing a function with @script.
+Scripts never use fixed axis or setup names, so they keep working when the rig survey
+(mcc/rig_survey.json) or the examples change. Add one by writing a function with @script.
 """
 
 from .runner import Script
@@ -22,42 +24,24 @@ def script(script_id, name, description, mode='auto', max_speed=None, interactiv
 #  Helpers
 # ════════════════════════════════════════════════════════════════════════════
 
-def acqua_axes(ctx):
-    """The axes ACQUA can address: every one with a value (not the two-position choices)."""
-    return [ax for ax in ctx.room.axes() if ax.move_key]
+def pick(ctx, min_steps=1):
+    """The first example setup the control center would start now and that moves at least
+    min_steps axes from where they are."""
+    for setup in ctx.library_setups():
+        answer = ctx.acqua.check(setup['id'])
+        if answer.status == 200 and answer.body['steps'] >= min_steps:
+            return setup
+    ctx.require(False, f'an example setup that can start now and moves {min_steps}+ axes')
+    return None
 
 
-def axis_targets(ctx, fraction):
-    """Every axis ACQUA can address at `fraction` of its travel, on the firmware's grid (mm / degree)."""
-    return {ax.id: ax.to_room(ax.to_device(ax.min + (ax.max - ax.min) * fraction)) for ax in acqua_axes(ctx)}
-
-
-def moves(ctx, room_targets):
-    """How many axes would really move (unknown positions count as moving)."""
-    by_id = {ax.id: ax for ax in ctx.room.axes()}
-    return sum(ctx.room.position(by_id[aid], simulated=True) != by_id[aid].to_device(v)
-               for aid, v in room_targets.items())
-
-
-def fresh_targets(ctx, min_moves=2):
-    """Targets that move at least min_moves axes from where they are now."""
-    targets = {}
-    for fraction in (0.3, 0.7, 0.5):
-        targets = axis_targets(ctx, fraction)
-        if moves(ctx, targets) >= min_moves:
-            break
-    return targets
-
-
-def send(ctx, label, room_targets):
-    """POST a setup the way ACQUA does. Returns (job_id, job, ACQUA-format targets)."""
-    targets = ctx.acqua.targets(ctx.room.axes(), room_targets)
-    count = sum(len(c) for c in targets.values())
-    ctx.step(f'POST /api/motion/jobs "{label}": {count} axes on {len(targets)} Pi(s)')
-    answer = ctx.acqua.post(label, targets)
+def send(ctx, setup_id):
+    """POST a setup the way ACQUA does. Returns (job_id, job)."""
+    ctx.step(f'POST /api/motion/jobs "{setup_id}"')
+    answer = ctx.acqua.post(setup_id)
     ctx.require(answer.status == 202 and answer.body.get('job_id'),
                 'accepted (HTTP 202 with a job_id)', f'HTTP {answer.status}: {answer.error}')
-    return answer.body['job_id'], answer.body['job'], targets
+    return answer.body['job_id'], answer.body['job']
 
 
 def finish(ctx, job_id, job, timeout=None):
@@ -67,10 +51,12 @@ def finish(ctx, job_id, job, timeout=None):
     return final
 
 
-def check_done(ctx, final, targets):
+def check_done(ctx, final, setup_id):
     ctx.check(final['state'] == 'done', 'ACQUA sees state "done"', f'{final["state"]}: {final["error"]}')
-    ctx.check(final.get('positions') == targets, 'reported positions = the targets sent',
-              f'{final.get("positions")}')
+    ctx.check(final['setup_id'] == setup_id, 'the job names the setup ACQUA sent', repr(final['setup_id']))
+    again = ctx.acqua.check(setup_id)
+    ctx.check(again.status == 200 and again.body['steps'] == 0, 'every axis is where the setup says',
+              f'HTTP {again.status}: {again.error or again.body.get("steps")} axes still to move')
 
 
 # ════════════════════════════════════════════════════════════════════════════
@@ -78,55 +64,53 @@ def check_done(ctx, final, targets):
 # ════════════════════════════════════════════════════════════════════════════
 
 @script('one-setup', 'ACQUA sends one setup',
-        'One setup change, end to end: POST the targets, poll every second like ACQUA, and '
-        'check it ends "done" with every axis reported where it was asked.')
+        'One setup change, end to end: check it, POST its setup_id, poll every second like ACQUA, '
+        'and check it ends "done" with every axis where the setup says.')
 def one_setup(ctx):
-    setups = ctx.library_setups()
-    if setups:
-        label, room_targets = setups[0]['name'], setups[0]['axes']
-    else:
-        label, room_targets = 'Spread', fresh_targets(ctx)
-    job_id, job, targets = send(ctx, label, room_targets)
-    check_done(ctx, finish(ctx, job_id, job), targets)
+    setup = pick(ctx)
+    job_id, job = send(ctx, setup['id'])
+    check_done(ctx, finish(ctx, job_id, job), setup['id'])
 
 
 @script('library-sequence', 'Every example setup, one after another',
-        'A batch run: each example setup (e.g. the 14 MS Teams V5 ones) is sent only after the '
-        'previous one is done, as ACQUA does between test items.')
+        'A batch run: each example setup (e.g. the 14 MS Teams V5 ones) is checked, then sent only after '
+        'the previous one is done, as ACQUA does between test items. A setup refused from where the '
+        'rig is then fails the run with the reason.')
 def library_sequence(ctx):
     setups = ctx.library_setups()
     ctx.require(setups, 'there are example setups to send')
     for number, setup in enumerate(setups, 1):
         ctx.log(f'Setup {number} of {len(setups)}')
-        job_id, job, targets = send(ctx, setup['name'], setup['axes'])
-        check_done(ctx, finish(ctx, job_id, job), targets)
+        answer = ctx.acqua.check(setup['id'])
+        if not ctx.check(answer.status == 200, f'"{setup["id"]}" can start', f'HTTP {answer.status}: {answer.error}'):
+            continue
+        job_id, job = send(ctx, setup['id'])
+        check_done(ctx, finish(ctx, job_id, job), setup['id'])
 
 
 @script('same-twice', 'The same setup twice',
-        'The second time, every axis is already in place: the job must be "done" at once '
-        'without moving anything.')
+        'The second time (sent in other letter case: names are not case sensitive), every axis is '
+        'already in place: the job must be "done" at once without moving anything.')
 def same_twice(ctx):
-    room_targets = fresh_targets(ctx)
-    job_id, job, targets = send(ctx, 'First time', room_targets)
-    check_done(ctx, finish(ctx, job_id, job), targets)
+    setup = pick(ctx)
+    job_id, job = send(ctx, setup['id'])
+    check_done(ctx, finish(ctx, job_id, job), setup['id'])
 
-    job_id, job, targets = send(ctx, 'Second time', room_targets)
+    job_id, job = send(ctx, setup['id'].upper())
     ctx.check(job['state'] == 'done', 'done straight away', job['state'])
     ctx.check(job['progress']['total'] == 0, 'no axis moved', f'{job["progress"]["total"]} moves')
-    ctx.check(job['progress']['unchanged'] == len(room_targets),
-              f'all {len(room_targets)} axes counted as already in place', f'{job["progress"]["unchanged"]}')
-    check_done(ctx, finish(ctx, job_id, job), targets)
+    check_done(ctx, finish(ctx, job_id, job), setup['id'].upper())
 
 
 @script('move-fails', 'A move fails halfway',
         'The firmware answers "Exceeded Max travel." on the second axis. ACQUA must get state '
         '"error" with a readable reason, the axes after it must not move, and the failed '
-        'axis must not be reported as arrived.')
+        'axis must not be where the setup says.')
 def move_fails(ctx):
-    room_targets = fresh_targets(ctx, min_moves=2)
+    setup = pick(ctx, min_steps=2)
     ctx.room.sim.inject_fault(1, 'Exceeded Max travel.')
     ctx.log('Fault injected: the 2nd axis fails with "Exceeded Max travel."')
-    job_id, job, targets = send(ctx, 'Fails on axis 2', room_targets)
+    job_id, job = send(ctx, setup['id'])
     final = finish(ctx, job_id, job)
 
     ctx.check(final['state'] == 'error', 'ACQUA sees state "error"', final['state'])
@@ -139,9 +123,9 @@ def move_fails(ctx):
     ctx.check(steps[0]['state'] == 'done' and failed['state'] == 'failed',
               'axis 1 arrived, axis 2 failed', f'{steps[0]["state"]}, {failed["state"]}')
     ctx.check(all(s['state'] == 'skipped' for s in steps[2:]), 'every axis after it was skipped')
-    key = next(k for k in targets.get(failed['device'], {}) if failed['command'].startswith(k))
-    ctx.check(key not in (final.get('positions') or {}).get(failed['device'], {}),
-              'the failed axis is not reported as arrived')
+    ax = next(a for a in ctx.room.axes() if a.id == failed['axis'])
+    ctx.check(ctx.room.room_value(ax, ctx.room.position(ax, simulated=True)) != failed['to'],
+              'the failed axis is not where the setup says')
 
 
 @script('stop-midway', 'Stop a setup halfway',
@@ -149,7 +133,7 @@ def move_fails(ctx):
         'firmware has no stop), every axis after it is skipped, ACQUA sees "aborted".',
         max_speed=5)
 def stop_midway(ctx):
-    job_id, job, _ = send(ctx, 'Stopped halfway', fresh_targets(ctx, min_moves=3))
+    job_id, job = send(ctx, pick(ctx, min_steps=3)['id'])
     ctx.step('Waiting for the first axis to arrive')
     halfway = ctx.acqua.wait(job_id, job['eta_seconds'] * 2 + 30, until=lambda j: j['progress']['done'] >= 1)
     ctx.require(halfway and halfway['state'] == 'running', 'caught the job while it was moving',
@@ -166,17 +150,18 @@ def stop_midway(ctx):
 
 
 @script('busy-409', 'A second setup while one is still moving',
-        'Only one job at a time: a second POST while the first runs must be refused with 409 '
-        '(ACQUA records it as "setup not applied"), and the first job is not disturbed.',
+        'Only one job at a time: a check or a second POST while the first runs must be refused with '
+        '409 (ACQUA records it as "setup not applied"), and the first job is not disturbed.',
         mode='manual')
 def busy_409(ctx):
-    job_id, _, _ = send(ctx, 'First', fresh_targets(ctx))
+    setup = pick(ctx)
+    job_id, _ = send(ctx, setup['id'])
     ctx.check(ctx.acqua.get(job_id).body['job']['state'] == 'running', 'the first job is running')
 
-    ctx.step('POST a second setup at once')
-    second = ctx.acqua.post('Second', ctx.acqua.targets(ctx.room.axes(), axis_targets(ctx, 0.9)))
-    ctx.check(second.status == 409, 'refused with HTTP 409', f'HTTP {second.status}')
-    ctx.check('still moving' in second.error, 'the reason says a setup is still moving', second.error)
+    ctx.step('Check and POST a setup at once')
+    for name, answer in (('check', ctx.acqua.check(setup['id'])), ('second job', ctx.acqua.post(setup['id']))):
+        ctx.check(answer.status == 409, f'{name}: refused with HTTP 409', f'HTTP {answer.status}')
+        ctx.check('still moving' in answer.error, f'{name}: the reason says a setup is still moving', answer.error)
     ctx.check(ctx.acqua.get(job_id).body['job']['state'] == 'running', 'the first job is still running')
 
     ctx.step('Stop the first job')
@@ -185,44 +170,31 @@ def busy_409(ctx):
 
 
 @script('bad-requests', 'Bad requests are refused',
-        'Broken or impossible requests: each must be refused with a clear reason, and no job '
-        'may start (nothing moves).')
+        'Broken or impossible requests, and requests without the token: each must be refused with a '
+        'clear reason, and no job may start (nothing moves).')
 def bad_requests(ctx):
-    ax = next((a for a in acqua_axes(ctx) if a.unit == 'cm'), None) or acqua_axes(ctx)[0]
-    low, high = ax.device_travel()
-
-    def one(value):
-        return {'label': 'bad', 'targets': {ax.device: {ax.move_key: value}}}
-
+    setup_id = pick(ctx)['id']
+    check = '/api/motion/check'
     cases = [
-        ('a Pi that does not exist', {'label': 'bad', 'targets': {'pi-999': {'SXMA': 0}}}, None, 'no such device'),
-        ('an unknown command', {'label': 'bad', 'targets': {ax.device: {'XYZ': 0}}}, None, 'unknown command'),
-        (f'1 past the far end ({high + 1})', one(high + 1), None, 'outside its travel'),
-        (f'1 before the near end ({low - 1})', one(low - 1), None, 'outside its travel'),
-        ('a number written as text', one(str(low)), None, 'not a number'),
-        ('true instead of a number', one(True), None, 'not a number'),
-        ('no targets at all', {'label': 'bad', 'targets': {}}, None, 'non-empty'),
-        ('a Pi with no commands', {'label': 'bad', 'targets': {ax.device: {}}}, None, 'no commands'),
-        ('not JSON', None, 'this is not json', 'JSON object'),
+        ('no setup_id', {'request_id': '1'}, None, None, None, 400, 'setup_id is required'),
+        ('setup_id with a space', {'setup_id': 'Teams V5'}, None, None, None, 400, 'setup_id:'),
+        ('setup_id that is not text', {'setup_id': 12}, None, None, None, 400, 'setup_id is required'),
+        ('a setup that does not exist', {'setup_id': 'no-such-setup'}, None, None, None, 404, 'No setup'),
+        ('check: a setup that does not exist', {'setup_id': 'no-such-setup'}, None, check, None, 404, 'No setup'),
+        ('a report_url that is not http', {'setup_id': setup_id, 'report_url': 'ftp://x/'}, None, None, None,
+         400, 'report_url'),
+        ('not JSON', None, 'this is not json', None, None, 400, 'JSON object'),
+        ('no token', {'setup_id': setup_id}, None, None, {}, 401, 'token'),
+        ('a wrong token', {'setup_id': setup_id}, None, None, {'Authorization': 'Bearer wrong-token'}, 401, 'token'),
+        ('check: no token', {'setup_id': setup_id}, None, check, {}, 401, 'token'),
     ]
     before = ctx.room.current()
-    for name, body, raw, reason in cases:
-        answer = ctx.acqua.send(body, raw)
-        ctx.check(answer.status == 400 and reason in answer.error,
-                  f'{name}: HTTP 400 "{reason}…"', f'HTTP {answer.status}: {answer.error}')
+    for name, body, raw, path, headers, status, reason in cases:
+        answer = ctx.acqua.send(body, raw, path=path or '/api/motion/jobs', headers=headers)
+        ctx.check(answer.status == status and reason in answer.error,
+                  f'{name}: HTTP {status} "{reason}…"', f'HTTP {answer.status}: {answer.error}')
     after = ctx.room.current()
     ctx.check((before or {}).get('id') == (after or {}).get('id'), 'no job was started')
-
-
-@script('travel-edges', 'Both ends of the travel',
-        'The exact ends of an axis\'s travel are valid targets: 0 mm (the home switch) and the '
-        'far end must both be accepted and reached.')
-def travel_edges(ctx):
-    ax = next((a for a in acqua_axes(ctx) if a.unit == 'cm'), None) or acqua_axes(ctx)[0]
-    low, high = ax.device_travel()
-    for value in (low, high):
-        job_id, job, targets = send(ctx, f'{ax.id} at {value}', {ax.id: ax.to_room(value)})
-        check_done(ctx, finish(ctx, job_id, job), targets)
 
 
 @script('wait-for-person', 'Wait for you: Mark as done',
@@ -230,6 +202,7 @@ def travel_edges(ctx):
         '"Mark as failed") there; ACQUA gets exactly that answer.',
         mode='manual', interactive=True)
 def wait_for_person(ctx):
-    job_id, job, targets = send(ctx, 'Waiting for you', fresh_targets(ctx))
+    setup = pick(ctx)
+    job_id, job = send(ctx, setup['id'])
     ctx.log('The job window has popped up: click ✓ Mark as done (up to 5 minutes)')
-    check_done(ctx, finish(ctx, job_id, job, timeout=300), targets)
+    check_done(ctx, finish(ctx, job_id, job, timeout=300), setup['id'])

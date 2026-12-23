@@ -411,3 +411,17 @@ h2 .n { font-size:10px; color:var(--faint); letter-spacing:0; }
 .pvbar a { color:inherit; margin-left:8px; }
 body.preview .shell, body.preview .work { height:calc(100vh - 34px); }
 .dv small.dup { color:var(--fail); }
+
+/* ── Settings ── */
+.set { display:flex; flex-direction:column; gap:14px; overflow-y:auto; max-width:520px; }
+.set-card { border:1px solid var(--line); border-radius:var(--r-sm); padding:12px 14px; }
+.set-card input[type=password] { width:100%; padding:6px 9px; border-radius:var(--r-sm);
+  border:1px solid var(--line); background:var(--panel); color:var(--fg); }
+.set-card .err { min-height:18px; margin-top:8px; font-size:12px; color:var(--fail); }
+.set-card label.set-check { display:flex; align-items:center; gap:7px; text-transform:none; letter-spacing:0;
+  font-size:12px; color:var(--fg); margin-top:12px; cursor:pointer; }
+.set-acts { display:flex; align-items:center; gap:10px; }
+.set-acts .n { font-size:11px; color:var(--faint); }
+.set-acts .sp { flex:1; }
+.set-rep { width:100%; border-collapse:collapse; font-size:12px; }
+.set-rep td { padding:4px 6px; border-top:1px solid var(--line); }

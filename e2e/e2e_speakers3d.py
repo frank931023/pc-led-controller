@@ -28,6 +28,15 @@ def set_height(page, v):
     page.click(f'{CARD} .spkgo')
 
 
+def move_once():
+    """The two axes Home cannot tell (the camera elevator has no home switch, the Dixie camera may stop
+    between its switches) become known by moving them once: one Apply sets both (simulated)."""
+    post('/api/room/apply', {'name': 'move once', 'axes': {'dixie.camera': 'top', 'cameraLift.z': 60}})
+    for _ in range(300):
+        job = json.load(urllib.request.urlopen(MCC + '/api/room/live', timeout=5))['job']
+        if job and job['state'] not in ('running', 'aborting'): return job['state']
+        time.sleep(0.1)
+
 def home_cart(cart):
     """Home one cart (simulated) and wait until its job is over: nothing moves before that."""
     post(f'/api/room/carts/{cart}/home', {})
@@ -193,7 +202,9 @@ try:
         page.click('#modesw [data-mode="live"]')
         dialog(page).locator('[data-a="yes"]').click()
         page.wait_for_selector('#livestatus .lvbanner.sim', timeout=10000)
-        home_cart('cameraLift')                  # the camera slider moves only once homed
+        for c in ('frontCeiling', 'rearCeiling', 'hat', 'frontTable', 'rearTable', 'dixie', 'cameraLift'):
+            home_cart(c)                         # nothing moves until every cart is known
+        check(move_once() == 'done', 'every axis known')
         page.wait_for_timeout(2500)
         page.wait_for_timeout(600)
         btn(page, 5).click()

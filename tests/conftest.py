@@ -2,6 +2,7 @@ import json
 import os
 import tempfile
 import time
+import types
 
 import pytest
 
@@ -15,7 +16,8 @@ os.environ['BESZEL_URL'] = ''
 import app as entry                                                     # noqa: E402
 from mcc import pi_client, services                                     # noqa: E402
 from mcc.devices import DeviceStore                                     # noqa: E402
-from helpers import FixedInventory                                      # noqa: E402
+from helpers import ACQUA_TOKEN, FixedInventory                         # noqa: E402
+from mcc.acqua import AcquaLink                                         # noqa: E402
 from mcc.monitor import StatusMonitor                                   # noqa: E402
 from mcc.room import Room, RoomConfig, RoomState, Simulation            # noqa: E402
 from mcc.scripts import SCRIPTS, ScriptRunner                           # noqa: E402
@@ -50,6 +52,7 @@ SURVEY = {
 LIBRARY = [
     {'id': 'ex-01', 'name': 'Example', 'group': 'Demo', 'axes': {'a.lift': 0.8}},
     {'id': 'ex-02', 'name': 'Example 2', 'group': 'Demo', 'axes': {'a.x': 0.5, 'b.z': 1.2}},
+    {'id': 'ex-03', 'name': 'Example 3', 'group': 'Demo', 'axes': {'a.lift': 1.2, 'a.x': -0.5, 'b.z': 0.4}},
 ]
 
 
@@ -67,6 +70,8 @@ class FakePis:
         self.session = {'pi-01': 's1', 'pi-02': 's1'}
         self.failing = {}                    # command -> what the firmware prints before its ERROR
         self.restart_on = None               # command that makes the Arduino restart
+        self.reports = []                    # what was POSTed to ACQUA's PC: (url, body, headers)
+        self.report_answer = 200             # ACQUA's answer; an exception is raised instead
 
     def send(self, device, command, timeout):
         device_id = device['name']
@@ -77,6 +82,13 @@ class FakePis:
         result = 'ERROR' if command in self.failing else 'OK'
         return {'arduino_result': result, 'arduino_response': self.failing.get(command, []) + [result],
                 'arduino_session': self.session[device_id]}
+
+    def report(self, url, json, timeout, headers):
+        """ACQUA's PC receiving a job report (requests.post)."""
+        self.reports.append((url, json, headers))
+        if isinstance(self.report_answer, Exception):
+            raise self.report_answer
+        return types.SimpleNamespace(status_code=self.report_answer)
 
     def commands(self, device_id=None):
         return [c for d, c in self.sent if device_id in (None, d)]
@@ -89,6 +101,24 @@ class FakePis:
             resp = self.client.post(f'/api/pi/{device_id}/command', json={'command': command})
             assert resp.status_code == 200, resp.get_json()
         del self.sent[before:]
+
+    def ready(self, *skip):
+        """What someone does on the rig before a setup: Home every cart by hand, then Check all
+        positions, which records every axis Home leaves unknown (here: at its default; the elevator,
+        the Dixie camera's top / bottom).
+        Nothing moves until every axis is known. Recorded as the answers of the Pis would be (also
+        for carts whose Pi is not in this fixture's inventory); nothing is added to `sent`.
+        skip: firmware channels left not homed and not known, e.g. 'pi-02 SX' (a test homes it)."""
+        room = services.room
+        axes = [ax for ax in room.axes() if f'{ax.device} {ax.ch}' not in skip]
+        for ax in axes:
+            if ax.needs_home:
+                room.observe(ax.device, ax.home_command, {'arduino_session': self.session.get(ax.device, 's1'),
+                                                          'arduino_result': 'OK', 'arduino_response': ['OK']})
+        for ax in axes:
+            if room.position(ax) is None:
+                room.read_position(ax.device, ax.ch, ax.options.get(ax.default) or ax.default if ax.is_choice
+                                   else ax.to_device(ax.default))
 
 
 @pytest.fixture
@@ -119,6 +149,10 @@ def rig(monkeypatch, tmp_path):
     monkeypatch.setattr(services, 'scripts', ScriptRunner(SCRIPTS, sleep=lambda s: time.sleep(min(s, 0.002)),
                                                           poll_interval=0.005))
     monkeypatch.setattr(services.settings, 'api_token', '')
+    link = AcquaLink(str(tmp_path / 'acqua.json'), post=fake.report)
+    link.update(host='acqua.test', token=ACQUA_TOKEN, ask=False)     # test_motion_api.py turns asking on
+    monkeypatch.setattr(services, 'acqua', link)
+    services.room.on_finish = link.job_ended
     entry.app.config['TESTING'] = True
     fake.client = entry.app.test_client()
     fake.tmp = tmp_path

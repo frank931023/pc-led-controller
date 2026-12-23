@@ -161,7 +161,7 @@ try:
         set_slider(page, 'frontCeiling.y', 300, 'change')
         page.wait_for_selector('.ov.on .bx h3.bad', timeout=5000)
         box = dialog(page).inner_text()
-        check('not possible now' in box and 'Rear ceiling cart — Y' in box and 'not known' in box, f'refusal says why: {box!r}')
+        check('not possible now' in box and 'Rear ceiling cart: X, Y, Z, Rotation not known' in box, f'refusal says why: {box!r}')
         page.screenshot(path=os.path.join(OUT, 'live_refused.png'))
         dialog(page).locator('[data-a="ok"]').click()
         page.wait_for_timeout(300)
@@ -180,10 +180,14 @@ try:
         tip = page.locator('.card[data-cart="cameraLift"] .cflag.unknown').get_attribute('title')
         check('known after its first move' in tip, f'tooltip: {tip!r}')
         open_card(page, 'dixie')
-        page.click('.ctl[data-id="dixie.camera"] [data-option="top"]')     # shown as top, but not known: still asks
-        dialog(page).locator('[data-a="yes"]').click()
-        page.wait_for_function("() => !document.querySelector('.card[data-cart=\"dixie\"]').classList.contains('unknown')", timeout=20000)
-        check(alerts(page) == 1, f'Dixie camera chosen: only the camera lift glows: {alerts(page)}')
+        page.click('.ctl[data-id="dixie.camera"] [data-option="top"]')     # alone: the elevator is still not known
+        page.wait_for_selector('.ov.on .bx h3.bad', timeout=5000)
+        box = dialog(page).inner_text()
+        check('Camera lift cart: Height not known' in box, f'one of the two alone is refused: {box!r}')
+        dialog(page).locator('[data-a="ok"]').click()
+        post('/api/room/apply', {'name': 'move once', 'axes': {'dixie.camera': 'top', 'cameraLift.z': 60}})
+        page.wait_for_function("() => !document.querySelector('.card.unknown')", timeout=20000)
+        check(alerts(page) == 0, f'both set by one Apply: nothing glows: {alerts(page)}')
         set_slider(page, 'frontCeiling.y', 300, 'change')
         box = dialog(page).inner_text()
         check('Yellow dot on the mic ring: 300 cm from the Dixie wall' in box and 'centre of the microphone ring at 280 cm' in box,

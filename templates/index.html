@@ -16,7 +16,7 @@
     <button class="navb" data-action="view" data-view="monitoring" id="nav-monitoring" title="Monitoring: health of every Pi">◔<span class="nbadge" id="nav-alerts" hidden></span></button>
     <a class="navb" href="/room" title="3D room: setups and live positions">⬚</a>
     <button class="navb" data-action="view" data-view="scripts" id="nav-scripts" title="Test scripts: try everything without Pis">▷</button>
-    <button class="navb" data-action="open-monitoring" title="Set up monitoring agents on the Pis">⚙</button>
+    <button class="navb" data-action="view" data-view="settings" id="nav-settings" title="Settings: the ACQUA PC">⚙</button>
     <div class="sp"></div>
     <div class="st" id="nav-dot" title="Server connection"></div>
   </nav>
@@ -46,6 +46,27 @@
           <select id="scr-speed" title="How much faster than the real rig the simulated moves run"></select></label>
       </div>
       <div class="grow scr" id="scr-body"><div class="empty">Loading…</div></div>
+    </div>
+  </div>
+
+  <!-- Settings view (rendered by settings.js) -->
+  <div class="work single" id="set-view" hidden>
+    <div class="panel">
+      <div class="top"><h1>Settings</h1></div>
+      <div class="grow set">
+        <form class="set-card" id="acqua-form" autocomplete="off">
+          <h2>ACQUA</h2>
+          <label for="acqua-host">PC</label>
+          <input type="text" id="acqua-host" placeholder="192.168.1.20" spellcheck="false">
+          <label for="acqua-token">Token</label>
+          <input type="password" id="acqua-token" autocomplete="new-password" spellcheck="false">
+          <label class="set-check"><input type="checkbox" id="acqua-ask"> Ask before running</label>
+          <div class="err" id="acqua-err"></div>
+          <div class="set-acts"><span class="n" id="acqua-state"></span><span class="sp"></span>
+            <button type="submit" class="primary">Save</button></div>
+        </form>
+        <div class="set-card"><h2>Reports</h2><div id="acqua-reports"></div></div>
+      </div>
     </div>
   </div>
 
@@ -210,7 +231,7 @@
 <div id="toasts"></div>
 
 <!-- Plain scripts sharing one global scope, in dependency order (see the header of core.js) -->
-{% for name in ['core'] + (['preview'] if preview else []) + ['devices', 'health', 'charts', 'monitoring', 'park', 'speakers', 'scripts', 'main'] %}
+{% for name in ['core'] + (['preview'] if preview else []) + ['devices', 'health', 'charts', 'monitoring', 'park', 'speakers', 'scripts', 'settings', 'main'] %}
 <script src="{{ url_for('static', filename='js/' ~ name ~ '.js') }}?v={{ v }}"></script>
 {% endfor %}
 {# Check all positions: its panel, shared with the 3D room; on /preview it asks through preview.js's api() #}

@@ -3,6 +3,8 @@
 
 # 裝置清單是執行期資料，每台機器不同
 # data/
+# 除了 ACQUA 的連線設定：裡面有 token（⚙ Settings 寫的）
+data/acqua.json
 
 __pycache__/
 *.py[cod]

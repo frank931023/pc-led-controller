@@ -10,7 +10,9 @@
  *
  * Once the window has been minimized, later jobs stay minimized too (until it is opened
  * again), so a batch of setups does not pop up over and over. A manual simulated job
- * always pops up: it waits for someone to answer it.
+ * always pops up: it waits for someone to answer it. So does a queued job from ACQUA ("Ask
+ * before running" in ⚙ Settings): it stays open on every page until someone presses Run or
+ * Cancel on any of them, or it is cancelled by itself after 5 minutes.
  *
  * Plain script (no modules) so both pages can include it. The <script> tag's
  * data-theme="dark|light" and data-place="bottom|top" fit it to the page.
@@ -30,7 +32,7 @@
   const DONE_CARD_MS = 10000;                      // a "done" card hides itself after this
   const QUIET_SOURCES = ['3d', 'ui'];              // the 3D room shows its own progress
   const SPEEDS = [1, 5, 10, 20, 50, 100];
-  const ACTIVE = ['running', 'aborting'];
+  const ACTIVE = ['queued', 'running', 'aborting'];
   const STEP_ICON = { done: '✓', homing: '⌂', moving: '▶', pending: '·', failed: '✗', skipped: '–' };
   const SOURCE_TEXT = { acqua: 'ACQUA', script: 'Test script', '3d': '3D room', ui: 'Web page', api: 'API' };
 
@@ -57,6 +59,7 @@
     (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const isActive = (job) => !!job && ACTIVE.includes(job.state);
   const isWaiting = (job) => !!job && job.mode === 'manual' && job.state === 'running';
+  const isQueued = (job) => !!job && job.state === 'queued';
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   // a room value: cm, degrees or a choice's option (null: not known)
   const fmt = (v, unit) => (v === null || v === undefined ? '?' : unit === 'deg' ? `${Math.round(v)}°`
@@ -106,6 +109,10 @@
   function statusLine(job) {
     const { done, total } = progress(job);
     const { elapsed, left } = timing(job);
+    if (isQueued(job)) {
+      const left = Math.max(0, (job.asked_until || 0) - Date.now() / 1000);
+      return `Run it now? Cancelled by itself in ${clock(left)}`;
+    }
     if (isWaiting(job)) return 'Waiting for you to mark it done or failed';
     if (job.state === 'aborting') return 'Stopping: the axis moving now finishes its move';
     if (isActive(job)) return `Axis ${Math.min(done + 1, total)} of ${total} · ${clock(elapsed)} · about ${clock(left)} left`;
@@ -142,6 +149,10 @@
   }
 
   function jobActions(job) {
+    if (isQueued(job)) {
+      return `<span class="sp"></span><button class="b bad" data-a="cancel">Cancel</button>
+        <button class="b ok" data-a="run">Run</button>`;
+    }
     if (isWaiting(job) && ui.failing) {
       return `<input class="why" data-k="why" placeholder="Why it failed (sent to whoever asked)" value="Simulated failure">
         <button class="b" data-a="fail-back">Back</button><button class="b badf" data-a="fail-send">Send failure</button>`;
@@ -165,7 +176,7 @@
     return `<div class="back" data-a="backdrop"><div class="box" role="dialog" aria-modal="true" aria-label="Setup job">
       <div class="hd">
         <div class="tags">${badges(job)}</div>
-        <button class="x" data-a="${isActive(job) ? 'minimize' : 'close'}" title="${isActive(job) ? 'Minimize' : 'Close'}">${isActive(job) ? '–' : '×'}</button>
+        ${isQueued(job) ? '' : `<button class="x" data-a="${isActive(job) ? 'minimize' : 'close'}" title="${isActive(job) ? 'Minimize' : 'Close'}">${isActive(job) ? '–' : '×'}</button>`}
         <h3>${esc(job.name)}</h3>
         <div class="sub">${statusLine(job)}</div>
         <div class="bar"><i class="b-${job.state}" style="width:${pct}%"></i></div>
@@ -208,10 +219,10 @@
 
   function card(job) {
     const { done, total, pct } = progress(job);
-    const icon = isWaiting(job) ? '⏸' : isActive(job) ? '▶' : { done: '✓', aborted: '■' }[job.state] || '✗';
-    const text = isWaiting(job) ? 'waiting for you' : isActive(job) ? `${done}/${total} axes` : job.state;
+    const icon = isQueued(job) || isWaiting(job) ? '⏸' : isActive(job) ? '▶' : { done: '✓', aborted: '■' }[job.state] || '✗';
+    const text = isQueued(job) ? 'Run?' : isWaiting(job) ? 'waiting for you' : isActive(job) ? `${done}/${total} axes` : job.state;
     const close = isActive(job) ? '' : '<span class="cx" data-a="dismiss" title="Hide">×</span>';
-    return `<button class="card c-${job.state}${isWaiting(job) ? ' wait' : ''}" data-a="expand" title="Open the job window">
+    return `<button class="card c-${job.state}${isWaiting(job) || isQueued(job) ? ' wait' : ''}" data-a="expand" title="Open the job window">
       <span class="ci">${icon}</span><span class="cn">${esc(job.name)}</span><span class="cs">${text}</span>${close}
       <i style="width:${pct}%"></i></button>`;
   }
@@ -275,6 +286,7 @@
       if (popUp && ui.open !== 'settings') { ui.open = 'job'; ui.failing = false; ui.error = ''; }
     }
     ui.job = job;
+    if (isQueued(job) && ui.open !== 'job') { ui.open = 'job'; ui.failing = false; ui.error = ''; }   // never hidden
     if (ui.open === 'job' && !job) ui.open = null;
   }
 
@@ -314,12 +326,19 @@
       if (ui.open === 'job' && ui.job) ui.dismissed.add(ui.job.id);
       ui.open = null; ui.error = '';
     },
-    backdrop() { ACTIONS[ui.open === 'job' && isActive(ui.job) ? 'minimize' : 'close'](); },
+    backdrop() {
+      if (ui.open === 'job' && isQueued(ui.job)) return;            // only Run or Cancel closes it
+      ACTIONS[ui.open === 'job' && isActive(ui.job) ? 'minimize' : 'close']();
+    },
     dismiss() { if (ui.job) ui.dismissed.add(ui.job.id); },
     settings() { ui.open = 'settings'; ui.draft = { ...ui.sim }; ui.error = ''; },
     fail() { ui.failing = true; },
     'fail-back'() { ui.failing = false; },
     async stop() { await post('/api/room/stop'); },
+    async run() { await post(`/api/room/jobs/${encodeURIComponent(ui.job.id)}/run`); },
+    async cancel() {             // whoever cancelled knows the result: the window closes, the card shows it
+      if (await post(`/api/room/jobs/${encodeURIComponent(ui.job.id)}/cancel`)) ui.open = null;
+    },
     async done() { await answer({ result: 'done' }); },
     async 'fail-send'() {
       await answer({ result: 'error', error: root.querySelector('[data-k="why"]')?.value || '' });

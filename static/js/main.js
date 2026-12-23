@@ -8,6 +8,7 @@ const VIEWS = {
   devices: { el: '#dev-view', nav: '#nav-devices', open: () => {} },
   monitoring: { el: '#mon-view', nav: '#nav-monitoring', open: () => { renderMonitoring(); loadAlertState(); } },
   scripts: { el: '#scr-view', nav: '#nav-scripts', open: () => (scripts.loaded ? pollRun() : loadScripts()) },
+  settings: { el: '#set-view', nav: '#nav-settings', open: loadSettings },
 };
 
 function setView(view) {
@@ -187,6 +188,7 @@ $('#charts').addEventListener('mouseleave', hideChartCursor);
 $('#rules-form').addEventListener('submit', saveRules);
 $('#park-form').addEventListener('submit', savePark);
 $('#spk-form').addEventListener('submit', saveSpeakers);
+$('#acqua-form').addEventListener('submit', saveAcqua);
 
 // Refresh right away when the tab becomes visible again; skip polling while hidden.
 document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
@@ -208,7 +210,7 @@ window.addEventListener('hashchange', () => {
   renderList();
   renderDetail();
 });
-const HASH_VIEWS = { '#health': 'monitoring', '#scripts': 'scripts' };
+const HASH_VIEWS = { '#health': 'monitoring', '#scripts': 'scripts', '#settings': 'settings' };
 setView(HASH_VIEWS[location.hash] || (linkedDevice ? 'devices' : savedView));
 loadCartCatalogs();
 refresh();
