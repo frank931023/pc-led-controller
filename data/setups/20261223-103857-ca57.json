@@ -1,0 +1,115 @@
+{
+  "id": "20261223-103857-ca57",
+  "name": "shared_space_speakerphone_RR_1",
+  "description": "build it on 26/12/23",
+  "created": "2026-12-23T10:38:57",
+  "updated": "2026-12-23T10:43:37",
+  "source": "setup",
+  "axes": {
+    "frontCeiling.x": 32.0,
+    "frontCeiling.y": 452.0,
+    "frontCeiling.z": 71.0,
+    "frontCeiling.rot": 0.0,
+    "rearCeiling.x": 30.0,
+    "rearCeiling.y": 130.0,
+    "rearCeiling.z": 71.0,
+    "rearCeiling.rot": 0.0,
+    "hat.x": 311.0,
+    "hat.y": 105.0,
+    "hat.z": 47.0,
+    "hat.rot": 0.0,
+    "frontTable.y": 436.0,
+    "frontTable.top": 72.0,
+    "frontTable.table": "folded",
+    "rearTable.y": 67.0,
+    "rearTable.top": 72.0,
+    "rearTable.table": "folded",
+    "dixie.camera": "top",
+    "cameraLift.z": 26.0,
+    "cameraLift.cameras": "left"
+  },
+  "key_points": {
+    "frontCeiling": {
+      "Yellow dot on the mic ring": [
+        32.0,
+        472.0,
+        71.0
+      ]
+    },
+    "rearCeiling": {
+      "Yellow dot on the mic ring": [
+        30.0,
+        150.0,
+        71.0
+      ]
+    },
+    "hat": {
+      "Mouth (HATS MRP)": [
+        311.0,
+        110.0,
+        120.0
+      ]
+    },
+    "frontTable": {
+      "table top": [
+        170.5,
+        436.0,
+        72.0
+      ]
+    },
+    "rearTable": {
+      "table top": [
+        170.5,
+        67.0,
+        72.0
+      ]
+    },
+    "cameraLift": {
+      "Speaker 1": [
+        170.5,
+        490.0,
+        116.0
+      ],
+      "Speaker 2": [
+        216.5,
+        490.0,
+        116.0
+      ],
+      "Speaker 3": [
+        170.5,
+        490.0,
+        92.0
+      ],
+      "Speaker 4": [
+        216.5,
+        490.0,
+        92.0
+      ],
+      "Speaker 5": [
+        170.5,
+        490.0,
+        63.0
+      ],
+      "Speaker 6": [
+        216.5,
+        490.0,
+        63.0
+      ],
+      "Speaker 7": [
+        170.5,
+        490.0,
+        31.0
+      ],
+      "Speaker 8": [
+        216.5,
+        490.0,
+        31.0
+      ]
+    }
+  },
+  "overlays": {
+    "points": [],
+    "circles": [],
+    "distances": []
+  }
+}

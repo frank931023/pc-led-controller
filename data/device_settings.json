@@ -3,49 +3,49 @@
   "devices": {
     "pi-01": {
       "alternative_name": "",
-      "beszel_system_id": "c1qoy2wcb9j2713",
+      "beszel_system_id": "462i96yliya2s0t",
       "beszel_name": "Camera lift cart",
       "park": {},
       "speakers": {}
     },
     "pi-02": {
       "alternative_name": "",
-      "beszel_system_id": "i6z2y1llm9as8d9",
+      "beszel_system_id": "a83k3v37fsatxcy",
       "beszel_name": "Front ceiling cart",
       "park": {},
       "speakers": {}
     },
     "pi-04": {
       "alternative_name": "",
-      "beszel_system_id": "8afegwjd0x13h9a",
+      "beszel_system_id": "wkgjsurast95voz",
       "beszel_name": "Dixie cart",
       "park": {},
       "speakers": {}
     },
     "pi-05": {
       "alternative_name": "",
-      "beszel_system_id": "mq3hljie0pqigpt",
+      "beszel_system_id": "wlmmwixa4ngdqzn",
       "beszel_name": "HAT cart",
       "park": {},
       "speakers": {}
     },
     "pi-03": {
       "alternative_name": "",
-      "beszel_system_id": "gy9vzi60e348749",
+      "beszel_system_id": "ivd46n3m6k7bw94",
       "beszel_name": "Rear ceiling cart",
       "park": {},
       "speakers": {}
     },
     "pi-06": {
       "alternative_name": "",
-      "beszel_system_id": "1bm133jxhfqivz5",
+      "beszel_system_id": "c6gbxmndf5t8byc",
       "beszel_name": "Front table cart",
       "park": {},
       "speakers": {}
     },
     "pi-07": {
       "alternative_name": "",
-      "beszel_system_id": "vv0wn7h6lgwx7lc",
+      "beszel_system_id": "v4bfbjlrf405jgl",
       "beszel_name": "Rear table cart",
       "park": {},
       "speakers": {}
